@@ -96,7 +96,7 @@ function AssigneePicker({
   onChange,
   extra = [],
 }: {
-  people: { userId: string; name: string | null }[] | undefined;
+  people: { userId: string; name: string | null; agent?: boolean }[] | undefined;
   value: string[];
   onChange: (next: string[]) => void;
   extra?: Assignee[]; // current assignees no longer offered (left the space): shown so they can be removed
@@ -116,6 +116,7 @@ function AssigneePicker({
             onClick={() => onChange(on ? value.filter((id) => id !== p.userId) : [...value, p.userId])}
           >
             {p.name ?? "؟"}
+            {"agent" in p && p.agent && <span className="ms-1 opacity-70">· وكيل</span>}
           </button>
         );
       })}

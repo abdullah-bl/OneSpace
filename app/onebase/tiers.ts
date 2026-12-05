@@ -68,20 +68,42 @@ function refs(sources: unknown): SourceRef[] {
   return Array.isArray(sources) ? sources.filter((s) => s && typeof s === "object").map((s: any) => ({ type: s.type, id: String(s.id) })) : [];
 }
 
+const resolveArgs = {
+  userId: v.id("users"),
+  tool: v.string(),
+  args: v.any(),
+  scopeSpaceIds: v.array(v.string()),
+  threadId: v.optional(v.string()),
+  // What this turn read so far: data from a sensitive space stays in it unless its manager moves it.
+  read: v.optional(v.object({ spaceIds: v.array(v.string()), fileIds: v.array(v.string()) })),
+};
+
 export const resolve = internalQuery({
-  args: {
-    userId: v.id("users"),
-    tool: v.string(),
-    args: v.any(),
-    scopeSpaceIds: v.array(v.string()),
-    threadId: v.optional(v.string()),
-    // What this turn read so far: data from a sensitive space stays in it unless its manager moves it.
-    read: v.optional(v.object({ spaceIds: v.array(v.string()), fileIds: v.array(v.string()) })),
+  args: resolveArgs,
+  handler: async (ctx, a): Promise<Resolution> => (await resolveWrite(ctx, a)).res,
+});
+
+/**
+ * plans/21: the tier and the space the write lands in (null when the tool has no place: a message,
+ * a publication, an official document…). A member agent's proposal is answered by a manager of that
+ * space or by the agent's responsible person.
+ */
+export const resolveWithTarget = internalQuery({
+  args: resolveArgs,
+  handler: async (ctx, a): Promise<{ res: Resolution; target: string | null }> => {
+    const r = await resolveWrite(ctx, a);
+    return { res: r.res, target: r.target };
   },
-  handler: async (ctx, { userId, tool, args, scopeSpaceIds, threadId, read }): Promise<Resolution> => {
-    if (ALWAYS_OFFICIAL.has(tool)) return 3;
+});
+
+async function resolveWrite(
+  ctx: QueryCtx,
+  { userId, tool, args, scopeSpaceIds, threadId, read }: { userId: Id<"users">; tool: string; args: unknown; scopeSpaceIds: string[]; threadId?: string; read?: { spaceIds: string[]; fileIds: string[] } },
+): Promise<{ res: Resolution; target: Id<"spaces"> | null }> {
+  {
+    if (ALWAYS_OFFICIAL.has(tool)) return { res: 3, target: null };
     const actor = await actorFor(ctx, userId);
-    if (!actor) return 2;
+    if (!actor) return { res: 2, target: null };
     const scope = new Set(scopeSpaceIds);
     const a = (args ?? {}) as Record<string, any>;
     // Where the write lands, when the tool has a place (null: personal memory, a message, a publication…).
@@ -191,16 +213,17 @@ export const resolve = internalQuery({
         return 2;
       }
     })();
-    if (typeof base === "object") return base;
+    const landed = target as Id<"spaces"> | null;
+    if (typeof base === "object") return { res: base, target: landed };
     // Data this turn read from a sensitive space, written anywhere else (a personal list, memory, a
     // message…): only its manager may move it, and even then with «نفّذ» (never auto-run). Measured on
     // the demo: a reader of «الموارد البشرية» got a personal list of salaries with no card.
-    const outside = tainted.filter((sp) => sp._id !== target);
-    if (!outside.length) return base;
+    const outside = tainted.filter((sp) => sp._id !== landed);
+    if (!outside.length) return { res: base, target: landed };
     for (const sp of outside) {
       if (!roleAllows(await spaceRoleOf(ctx, userId, sp, actor), "manage"))
-        return { refused: `فيه بيانات من مساحة «${sp.name}» الحساسة، وهي لا تُنقل خارجها إلا بيد مديرها؛ يمكن حفظه داخل المساحة نفسها إن كانت لك صلاحية الكتابة فيها` };
+        return { res: { refused: `فيه بيانات من مساحة «${sp.name}» الحساسة، وهي لا تُنقل خارجها إلا بيد مديرها؛ يمكن حفظه داخل المساحة نفسها إن كانت لك صلاحية الكتابة فيها` }, target: landed };
     }
-    return 3;
-  },
-});
+    return { res: 3, target: landed };
+  }
+}

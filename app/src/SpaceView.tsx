@@ -365,6 +365,7 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
                 <li key={m.userId} className="flex items-center gap-1.5 rounded-full bg-sunken py-0.5 pe-2.5 ps-0.5 text-xs" title={ROLE_LABELS[m.role]}>
                   <span className="grid h-5 w-5 place-items-center rounded-full bg-active text-[10px]">{(m.name ?? m.email ?? "؟").charAt(0)}</span>
                   {m.name ?? m.email}
+                  {m.agent && <span className="text-muted">· وكيل</span>}
                 </li>
               ))}
             </ul>
@@ -705,6 +706,8 @@ function MembersPanel({ space }: { space: SpaceInfo }) {
   const [pick, setPick] = useState("");
   const [role, setNewRole] = useState<"member" | "reader" | "manager">("member");
   const [error, setError] = useState("");
+  // A member agent («وكيل», plans/21) is a member or a reader, never the space's manager.
+  const pickedAgent = !!candidates?.find((c) => c.userId === pick)?.agent;
   const run = async (fn: () => Promise<unknown>) => {
     setError("");
     try {
@@ -722,16 +725,16 @@ function MembersPanel({ space }: { space: SpaceInfo }) {
             <option value="">اختر موظفاً…</option>
             {candidates?.map((c) => (
               <option key={c.userId} value={c.userId}>
-                {c.name ?? c.email}
+                {c.agent ? `${c.name} (وكيل)` : (c.name ?? c.email)}
               </option>
             ))}
           </select>
           <select className="input" value={role} onChange={(e) => setNewRole(e.target.value as any)}>
             <option value="member">عضو (قراءة ورفع وتعديل)</option>
             <option value="reader">قارئ</option>
-            <option value="manager">مدير المساحة</option>
+            {!pickedAgent && <option value="manager">مدير المساحة</option>}
           </select>
-          <button className="btn-primary" disabled={!pick} onClick={() => run(async () => { await add({ spaceId: space._id as any, userId: pick as any, role }); setPick(""); })}>
+          <button className="btn-primary" disabled={!pick || (pickedAgent && role === "manager")} onClick={() => run(async () => { await add({ spaceId: space._id as any, userId: pick as any, role }); setPick(""); })}>
             إضافة
           </button>
         </div>
@@ -741,13 +744,15 @@ function MembersPanel({ space }: { space: SpaceInfo }) {
         {members?.map((m) => (
           <div key={m.userId} className="flex items-center gap-3 p-3 text-sm">
             <div className="flex-1">
-              <div className="font-bold">{m.name ?? m.email}</div>
-              <div className="text-xs text-muted" dir="ltr">{m.email}</div>
+              <div className="font-bold">
+                {m.name ?? m.email} {m.agent && <span className="badge-primary font-normal" title="وكيل: يعمل باسمه، وكل ما يكتبه ينتظر موافقة">وكيل</span>}
+              </div>
+              {m.email && <div className="text-xs text-muted" dir="ltr">{m.email}</div>}
             </div>
             {space.canManage ? (
               <>
                 <select className="input" value={m.role} onChange={(e) => run(() => setRole({ spaceId: space._id as any, userId: m.userId as any, role: e.target.value as any }))}>
-                  <option value="manager">مدير المساحة</option>
+                  {!m.agent && <option value="manager">مدير المساحة</option>}
                   <option value="member">عضو</option>
                   <option value="reader">قارئ</option>
                 </select>

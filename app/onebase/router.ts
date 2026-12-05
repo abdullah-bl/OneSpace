@@ -69,7 +69,8 @@ export const candidates = internalQuery({
     const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", turn.threadId)).unique();
     if (!meta || !(await threadAllows(ctx, turn.userId, meta, "write"))) return { state: "gone", route: null };
     if (turn.state !== "queued") return { state: turn.state, route: null };
-    if (meta.agentId || meta.agentDraft || meta.test || turn.scheduleId || turn.afterProposal) return { state: turn.state, route: null };
+    // plans/21: a member agent's turn runs with its own configuration, never a routed one.
+    if (meta.agentId || meta.agentDraft || meta.test || turn.scheduleId || turn.afterProposal || turn.asAgent) return { state: turn.state, route: null };
 
     const msgs = (await threadMessages(ctx, turn.threadId)).filter((m) => (m.role === "user" || m.role === "assistant") && m.text);
     const lastUser = msgs.map((m) => m.role).lastIndexOf("user");
@@ -96,7 +97,7 @@ export const candidates = internalQuery({
 
     const out: Candidate[] = [];
     for (const a of await ctx.db.query("agents").collect()) {
-      if (!a.enabled || !a.live || !(await visibleTo(ctx, turn.userId, a.live))) continue;
+      if (a.userId || !a.enabled || !a.live || !(await visibleTo(ctx, turn.userId, a.live))) continue;
       if (pointsAtData) {
         // The question names files/spaces: only skills that can read them, inside their scope.
         if (!agentTools(a.live).some((t) => READ_TOOLS.includes(t))) continue;
