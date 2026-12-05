@@ -1,5 +1,7 @@
 # 20 — Tool calling: a few general tools over one workspace tree
 
+Status: steps 1–5 built (2026-12-05), behind a workspace option «الأدوات» (`toolMode`: `full` default, `simple` opt-in, admin console). `lib/paths.ts` holds the path table; delegation reads it through `generalSteps`. Every general call is lowered to today's tool before classify, tiers, delegation and proposals, so cards, «تراجع» and `auto` work as before. Bench (`bench/realtools`, 3 runs) on Qwen3.8-27B: first call ok, full 97.4 / names 92.3 / fs 79.5; multi-step finished, full 91.7 / names 87.5 / fs 91.7; tokens per multi task, full 34.1K / names 37.5K / fs 24.4K; no-call 0 in all of them. gemma-4-E2B: first call ok 73.5 / 70.9 / 37.6, finished 31.2 / 35.4 / 16.7. fs misses the go rule (finished ≥ full + 5) and loses on the first call, so step 6 (moving the default) is **not done** and the default stays `full`. Not built: a must-have-read-in-this-chat check (only plans/18's version pin), `/me/chats`, space skills and space memory edits by non-managers, new lists outside the chat's space, retuning `maxSteps`, and removing the old names.
+
 ## Why
 
 - **25 tools, most for one feature:** `write_app`, `create_list`, `query_records`, `fill_template`, `create_skill`… A full request is ~8.8K tokens, and roughly 7K of that is tool definitions (30K characters).

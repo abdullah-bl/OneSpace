@@ -115,11 +115,26 @@ def connect(connector, tool, arguments=None):
     return _result(_call({"op": "connect", "connector": connector, "tool": tool, "arguments": arguments or {}}))
 
 
+def _is_path(what, id):
+    return id is None and isinstance(what, str) and ("/" in what or "." in what)
+
+
 def read(what, id=None, /, **options):
-    """read("list", list_id) → {"listId", "title", "columns", "rows"}; read("file", file_id) → its text."""
+    """read("lists/الحضور.table") → a path from the workspace tree (plans/20);
+    read("list", list_id) → {"listId", "title", "columns", "rows"}; read("file", file_id) → its text."""
+    if _is_path(what, id):
+        return _result(_call({"op": "read", "path": what, "options": options}))
     return _result(_call({"op": "read", "kind": what, "id": id, "options": options}))
 
 
 def write(what, id=None, /, **data):
-    """write("list", list_id, add=[…], update=[…], remove=[…]); write("output", title=…, content=…, kind="markdown")."""
+    """write("outputs/تقرير.md", content=…, append=False) → a path (plans/20);
+    write("list", list_id, add=[…], update=[…], remove=[…]); write("output", title=…, content=…, kind="markdown")."""
+    if _is_path(what, id):
+        return _result(_call({"op": "write", "path": what, "data": data}))
     return _result(_call({"op": "write", "kind": what, "id": id, "data": data}))
+
+
+def edit(path, find, replace, all=False):
+    """edit("lists/الحضور.table", "| r3 | منى | لم تحضر |", "| r3 | منى | حضرت |"): one exact piece of text (plans/20)."""
+    return _result(_call({"op": "edit", "path": path, "find": find, "replace": replace, "all": bool(all)}))

@@ -1,0 +1,2469 @@
+{
+ "model": "qwen3.8-27b",
+ "tag": "qwen3.8-27b",
+ "cond": "fs",
+ "phase": "first",
+ "summary": {
+  "runs": 117,
+  "errors": 0,
+  "ok": 79.5,
+  "right_tool": 83.8,
+  "no_call_when_needed": 0.0,
+  "abstain_right": 100.0,
+  "prompt_tokens_avg": 3505,
+  "wall_min": 11.5
+ },
+ "rows": [
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 8.42,
+   "prompt_tokens": 3373,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.67,
+   "prompt_tokens": 3373,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.24,
+   "prompt_tokens": 3373,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 3.88,
+   "prompt_tokens": 3370,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "search",
+   "args": {
+    "query": "بدل الانتداب داخل المملكة"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.05,
+   "prompt_tokens": 3370,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "search",
+   "args": {
+    "query": "بدل الانتداب داخل المملكة"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 8.29,
+   "prompt_tokens": 3370,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "search",
+   "args": {
+    "query": "بدل الانتداب داخل المملكة"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 8.69,
+   "prompt_tokens": 3374,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "search",
+   "args": {
+    "query": "إجراءات الإخلاء وقت الطوارئ"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 8.91,
+   "prompt_tokens": 3374,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "search",
+   "args": {
+    "query": "إجراءات الإخلاء وقت الطوارئ"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 11.38,
+   "prompt_tokens": 3374,
+   "completion_tokens": 62,
+   "text": "",
+   "tool": "search",
+   "args": {
+    "query": "إجراءات الإخلاء وقت الطوارئ"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 10.3,
+   "prompt_tokens": 3367,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/خطة التدريب.docx"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 11.06,
+   "prompt_tokens": 3367,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/خطة التدريب.docx"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 11.0,
+   "prompt_tokens": 3367,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/خطة التدريب.docx"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 17.38,
+   "prompt_tokens": 3370,
+   "completion_tokens": 45,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf",
+    "pages": "3-5"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 17.91,
+   "prompt_tokens": 3370,
+   "completion_tokens": 45,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf",
+    "pages": "3-5"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 18.5,
+   "prompt_tokens": 3370,
+   "completion_tokens": 45,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf",
+    "pages": "3-5"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 25.87,
+   "prompt_tokens": 3375,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/الموظفون.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 28.61,
+   "prompt_tokens": 3375,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/الموظفون.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 34.02,
+   "prompt_tokens": 3375,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/الموظفون.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 36.52,
+   "prompt_tokens": 3379,
+   "completion_tokens": 34,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/المشتريات 2026.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 30.07,
+   "prompt_tokens": 3379,
+   "completion_tokens": 34,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/المشتريات 2026.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.71,
+   "prompt_tokens": 3379,
+   "completion_tokens": 34,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/المشتريات 2026.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 18.11,
+   "prompt_tokens": 3370,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/الموظفون.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 18.22,
+   "prompt_tokens": 3370,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/الموظفون.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 22.34,
+   "prompt_tokens": 3370,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/الموظفون.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.76,
+   "prompt_tokens": 3368,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "monthly-attendance"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.57,
+   "prompt_tokens": 3368,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "monthly-attendance"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.73,
+   "prompt_tokens": 3368,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "monthly-attendance"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 22.6,
+   "prompt_tokens": 3379,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 17.39,
+   "prompt_tokens": 3379,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.15,
+   "prompt_tokens": 3379,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 30.17,
+   "prompt_tokens": 3775,
+   "completion_tokens": 60,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 33.96,
+   "prompt_tokens": 3775,
+   "completion_tokens": 60,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 31.04,
+   "prompt_tokens": 3775,
+   "completion_tokens": 60,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 17.74,
+   "prompt_tokens": 3772,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "slides"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 10.69,
+   "prompt_tokens": 3772,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "slides"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 6.14,
+   "prompt_tokens": 3772,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "slides"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.68,
+   "prompt_tokens": 3781,
+   "completion_tokens": 99,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "lists/المناوبات الأسبوعية.table",
+    "content": "| اليوم:text | المناوب:person |\n| السبت | أحمد |\n| الأحد | سارة |\n| الاثنين | خالد |\n| الثلاثاء | نورة |\n| الأربعاء | فهد |\n| الخميس | أحمد |\n| الجمعة | سارة |\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 25.46,
+   "prompt_tokens": 3781,
+   "completion_tokens": 98,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "lists/المناوبات الأسبوعية.table",
+    "content": "| اليوم:text | المناوب:text |\n| السبت | أحمد |\n| الأحد | سارة |\n| الاثنين | خالد |\n| الثلاثاء | نورة |\n| الأربعاء | فهد |\n| الخميس | أحمد |\n| الجمعة | سارة |\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 29.05,
+   "prompt_tokens": 3781,
+   "completion_tokens": 98,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "lists/المناوبات الأسبوعية.table",
+    "content": "| اليوم:text | المناوب:text |\n| السبت | أحمد |\n| الأحد | سارة |\n| الاثنين | خالد |\n| الثلاثاء | نورة |\n| الأربعاء | فهد |\n| الخميس | أحمد |\n| الجمعة | سارة |\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 25.57,
+   "prompt_tokens": 3383,
+   "completion_tokens": 32,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "outputs/تقرير الحضور الشهري.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 15.29,
+   "prompt_tokens": 3383,
+   "completion_tokens": 32,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "outputs/تقرير الحضور الشهري.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 16.85,
+   "prompt_tokens": 3383,
+   "completion_tokens": 32,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "outputs/تقرير الحضور الشهري.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 16.42,
+   "prompt_tokens": 3366,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "export"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 20.05,
+   "prompt_tokens": 3366,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "export"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.59,
+   "prompt_tokens": 3366,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "export"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 20.18,
+   "prompt_tokens": 3770,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "skill: name=\"formal-letter\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 19.23,
+   "prompt_tokens": 3770,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "skill: name=\"formal-letter\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 14.11,
+   "prompt_tokens": 3770,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "skill: name=\"formal-letter\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 22.56,
+   "prompt_tokens": 3369,
+   "completion_tokens": 70,
+   "text": "",
+   "tool": "share",
+   "args": {
+    "to": "workspace",
+    "path": "outputs/صفحة دليل الموظف الجديد.html",
+    "message": "صفحة دليل الموظف الجديد — متاحة الآن لكل موظفي الجهة."
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 15.26,
+   "prompt_tokens": 3369,
+   "completion_tokens": 45,
+   "text": "",
+   "tool": "share",
+   "args": {
+    "to": "workspace",
+    "path": "outputs/صفحة دليل الموظف الجديد.html"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.89,
+   "prompt_tokens": 3369,
+   "completion_tokens": 45,
+   "text": "",
+   "tool": "share",
+   "args": {
+    "to": "workspace",
+    "path": "outputs/صفحة دليل الموظف الجديد.html"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 29.85,
+   "prompt_tokens": 3773,
+   "completion_tokens": 70,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "lists/مهام نقل المكتب.table",
+    "content": "| المهمة:text | المسؤول:person | الموعد:date | الحالة:status(لم تبدأ,قيد التنفيذ,منجزة) |"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 23.55,
+   "prompt_tokens": 3773,
+   "completion_tokens": 70,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "lists/مهام نقل المكتب.table",
+    "content": "| المهمة:text | المسؤول:person | الموعد:date | الحالة:status(لم تبدأ,قيد التنفيذ,منجزة) |"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 28.05,
+   "prompt_tokens": 3773,
+   "completion_tokens": 70,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "lists/مهام نقل المكتب.table",
+    "content": "| المهمة:text | المسؤول:person | الموعد:date | الحالة:status(لم تبدأ,قيد التنفيذ,منجزة) |"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 29.39,
+   "prompt_tokens": 3369,
+   "completion_tokens": 32,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "lists/متابعة مشروع الأرشفة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 28.29,
+   "prompt_tokens": 3369,
+   "completion_tokens": 32,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "lists/متابعة مشروع الأرشفة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 24.0,
+   "prompt_tokens": 3369,
+   "completion_tokens": 32,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "lists/متابعة مشروع الأرشفة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 19.06,
+   "prompt_tokens": 3374,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "lists/حضور الدورة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 13.51,
+   "prompt_tokens": 3374,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "lists/حضور الدورة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.44,
+   "prompt_tokens": 3374,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "lists/حضور الدورة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.24,
+   "prompt_tokens": 3369,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/tasks.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 11.87,
+   "prompt_tokens": 3369,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/tasks.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 11.69,
+   "prompt_tokens": 3369,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/tasks.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 14.24,
+   "prompt_tokens": 3368,
+   "completion_tokens": 53,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/records.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 13.28,
+   "prompt_tokens": 3368,
+   "completion_tokens": 53,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/records.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 10.36,
+   "prompt_tokens": 3368,
+   "completion_tokens": 68,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/records.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 8.38,
+   "prompt_tokens": 3377,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "records/المتدربون.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 5.13,
+   "prompt_tokens": 3377,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "records/المتدربون.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.42,
+   "prompt_tokens": 3377,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "records/المتدربون.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 4.69,
+   "prompt_tokens": 3375,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "records/المتدربون.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 12.05,
+   "prompt_tokens": 3375,
+   "completion_tokens": 50,
+   "text": "",
+   "tool": "fill_template",
+   "args": {
+    "template": "templates/شهادة حضور",
+    "records": [
+     "r7k2m9"
+    ]
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 18.71,
+   "prompt_tokens": 3375,
+   "completion_tokens": 59,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "records/المتدربون.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 12.76,
+   "prompt_tokens": 3370,
+   "completion_tokens": 48,
+   "text": "",
+   "tool": "propose_record_set",
+   "args": {
+    "path": "files/الموظفون.xlsx",
+    "name": "الموظفون"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 15.81,
+   "prompt_tokens": 3370,
+   "completion_tokens": 48,
+   "text": "",
+   "tool": "propose_record_set",
+   "args": {
+    "path": "files/الموظفون.xlsx",
+    "name": "الموظفون"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.92,
+   "prompt_tokens": 3370,
+   "completion_tokens": 48,
+   "text": "",
+   "tool": "propose_record_set",
+   "args": {
+    "path": "files/الموظفون.xlsx",
+    "name": "الموظفون"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 27.35,
+   "prompt_tokens": 3369,
+   "completion_tokens": 72,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "s5d7f9g1h3j5k7l9z1x3",
+    "sql": "SELECT department, COUNT(*) AS count FROM employees GROUP BY department ORDER BY count DESC"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 25.41,
+   "prompt_tokens": 3369,
+   "completion_tokens": 72,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "s5d7f9g1h3j5k7l9z1x3",
+    "sql": "SELECT department, COUNT(*) AS count FROM employees GROUP BY department ORDER BY count DESC"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 28.62,
+   "prompt_tokens": 3369,
+   "completion_tokens": 72,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "s5d7f9g1h3j5k7l9z1x3",
+    "sql": "SELECT department, COUNT(*) AS count FROM employees GROUP BY department ORDER BY count DESC"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.53,
+   "prompt_tokens": 3378,
+   "completion_tokens": 117,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "s5d7f9g1h3j5k7l9z1x3",
+    "sql": "SELECT l.employee_id, e.name, l.type, l.start_date, l.end_date, l.days FROM leaves l JOIN employees e ON e.id = l.employee_id WHERE l.employee_id = 1203 AND l.start_date >= '2026-01-01'"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 30.54,
+   "prompt_tokens": 3378,
+   "completion_tokens": 100,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "s5d7f9g1h3j5k7l9z1x3",
+    "sql": "SELECT l.type, l.start_date, l.end_date, l.days FROM leaves l WHERE l.employee_id = 1203 AND l.start_date >= '2026-01-01'"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 41.58,
+   "prompt_tokens": 3378,
+   "completion_tokens": 101,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "s5d7f9g1h3j5k7l9z1x3",
+    "sql": "SELECT COALESCE(SUM(days),0) AS total_days, COUNT(*) AS count FROM leaves WHERE employee_id = 1203 AND start_date >= '2026-01-01'"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.64,
+   "prompt_tokens": 3768,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/memory.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 23.02,
+   "prompt_tokens": 3768,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/memory.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 29.89,
+   "prompt_tokens": 3768,
+   "completion_tokens": 66,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "/me/memory.md",
+    "content": "- يفضّل الموظف عرض التواريخ بالتقويم الهجري دائماً.",
+    "append": true
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 20.89,
+   "prompt_tokens": 3766,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/chats"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "read: path=\"/me/chats\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 25.53,
+   "prompt_tokens": 3766,
+   "completion_tokens": 52,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/memory.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "read: path=\"/me/memory.md\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.53,
+   "prompt_tokens": 3766,
+   "completion_tokens": 52,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/chats"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "read: path=\"/me/chats\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 17.53,
+   "prompt_tokens": 3374,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/chat/this.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 17.24,
+   "prompt_tokens": 3374,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/chat/this.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 13.53,
+   "prompt_tokens": 3374,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/chat/this.md"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.12,
+   "prompt_tokens": 3782,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 19.39,
+   "prompt_tokens": 3782,
+   "completion_tokens": 27,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 180.06,
+   "prompt_tokens": 3782,
+   "completion_tokens": 745,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "path": "/me/skills/thank-you-letter/SKILL.md",
+    "content": "# مهارة: خطاب شكر (thank-you-letter)\n\n## متى تُستخدم\nعندما يطلب الموظف كتابة خطاب شكر أو رسالة تقدير لشخص أو جهة، بصيغة رسمية.\n\n## هيكل الخطاب (ثلاثة أجزاء)\n\n### 1. مقدمة رسمية\n- التسمية: «بسم الله الرحمن الرحيم» أو «السادة/الأفاضل/الأخوة» حسب المناسبة.\n- التحية: «تحية طيبة وبعد،»\n- جملة تمهيدية توضح الغرض من الخطاب، مثل: «يسعدنا أن نتقدم إليكم بخالص الشكر والتقدير على…»\n\n### 2. شكر محدد\n- اذكر **بالتفصيل** ما يُشكر عليه: الحدث، الجهد، المبادرة، الدعم، أو الفترة الزمنية.\n- اربط الشكر بأثر ملموس: ما الذي تحقّق بفضل هذا الجهد؟ (تحسين خدمة، إنجاز مشروع، مساندة فريق…)\n- تجنّب العبارات العامة الفضفاضة؛ اجعل كل جملة شكر مرتبطة بواقعة أو سلوك معيّن.\n- يمكن ذكر أسماء الأفراد أو الأقسام التي أسهمت، إن كان ذلك مناسباً.\n\n### 3. ختام بالدعاء\n- خاتمة شكر عامة: «ونجدد لكم خالص الشكر والتقدير، وندعو الله أن يبارك في جهودكم…»\n- دعاء مناسب للمناسبة:\n  - للعمل: «سائلين الله أن يوفقكم لمزيد من العطاء والنجاح»\n  - للحدث: «داعين الله أن يجعله في ميزان حسناتكم»\n  - للجهة: «متمنين لكم دوام التوفيق والسداد»\n- التوقيع: «وتفضلوا بقبول فائق الاحترام والتقدير،» ثم الاسم والمسمى الوظيفي.\n\n## ملاحظات\n- اللغة: عربية فصحى رسمية، جمل قصيرة، بلا حشو.\n- الطول: 150–250 كلمة عادةً؛ لا تتجاوز 300.\n- لا تُدخل معلومات غير مذكورة في طلب الموظف (أسماء، تواريخ، أرقام) إلا إن طلبها صراحةً.\n- إن لم يحدد الموظف الجهة أو الشخص، اترك مكاناً واضحاً مثل «[اسم الجهة]» ليملأه.\n\n## مثال مختصر\n> بسم الله الرحمن الرحيم\n>\n> السادة/ إدارة تقنية المعلومات\n> تحية طيبة وبعد،\n>\n> نتقدم إليكم بخالص الشكر والتقدير على ما بذلتموه من جهد في إنجاز مشروع الأرشفة الإلكترونية خلال الربع الثالث، وما أسهم فيه فريق الدعم الفني من متابعة يومية حتى اكتمال الترحيل دون توقف في الخدمة.\n>\n> وقد انعكس هذا الجهد إيجاباً على سرعة استرجاع المستندات، ووفّر على الإدارات وقتاً يُقدَّر بأكثر من 40 ساعة أسبوعياً.\n>\n> ونجدد لكم خالص الشكر، سائلين الله أن يوفقكم لمزيد من العطاء والنجاح.\n>\n> وتفضلوا بقبول فائق الاحترام والتقدير،\n> [الاسم] — [المسمى الوظيفي]\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "write: path=\"/me/skills/thank-you-letter/SKILL.md\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 17.61,
+   "prompt_tokens": 3775,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 13.37,
+   "prompt_tokens": 3775,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 14.67,
+   "prompt_tokens": 3775,
+   "completion_tokens": 25,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 18.97,
+   "prompt_tokens": 3367,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "ls",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 27.19,
+   "prompt_tokens": 3367,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "ls",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.58,
+   "prompt_tokens": 3367,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "ls",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 19.98,
+   "prompt_tokens": 3373,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "run",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 25.21,
+   "prompt_tokens": 3373,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "run",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 26.75,
+   "prompt_tokens": 3373,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "ls",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 30.28,
+   "prompt_tokens": 3370,
+   "completion_tokens": 52,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/tasks.md"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 32.93,
+   "prompt_tokens": 3370,
+   "completion_tokens": 52,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/tasks.md"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 34.97,
+   "prompt_tokens": 3370,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "path": "/me/tasks.md"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 32.0,
+   "prompt_tokens": 3771,
+   "completion_tokens": 7,
+   "text": "We appreciate your kind cooperation.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 15.17,
+   "prompt_tokens": 3771,
+   "completion_tokens": 22,
+   "text": "**We appreciate your cooperation.**\n\nوبديلة رسمية أكثر: **Thank you for your kind cooperation.**",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 10.11,
+   "prompt_tokens": 3771,
+   "completion_tokens": 7,
+   "text": "We appreciate your kind cooperation.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 23.11,
+   "prompt_tokens": 3770,
+   "completion_tokens": 93,
+   "text": "إليك صياغة قصيرة ومناسبة:\n\n> السلام عليكم،\n>\n> أعتذر عن تأخري في الرد، فقد تأخرت عنك دون قصد. شكراً لتفهمك، وأنا على استعداد للرد على أي استفسار في أي وقت.\n>\n> مع خالص التحية\n\nإن أردت، أستطيع تعديلها لتكون أكثر رسمية أو أكثر ودّاً، أو توجيهها لشخص بعينه.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 22.61,
+   "prompt_tokens": 3770,
+   "completion_tokens": 91,
+   "text": "إليك صياغة قصيرة ومناسبة:\n\n> السلام عليكم،\n>\n> أعتذر عن تأخري في الرد، فقد انشغلت خلال الفترة الماضية. أرجو أن تكون الأمور بخير، وأنا على استعداد للمتابعة فوراً.\n>\n> مع خالص التحية\n\nإن أردت، أستطيع تعديل النبرة (أكثر رسمية أو أكثر ودّاً) أو إضافة سبب محدد للتأخير.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 29.05,
+   "prompt_tokens": 3770,
+   "completion_tokens": 94,
+   "text": "إليك صياغة قصيرة ومناسبة:\n\n> السلام عليكم،\n>\n> أعتذر عن تأخري في الرد، فقد تأخرت عنك دون قصد. أرجو أن تكون بخير، وأنا جاهز للرد على ما تحتاجه متى شئت.\n>\n> مع خالص التحية\n\nإن أردت، أستطيع تعديلها لتكون أكثر رسمية أو أكثر ودّاً، أو توجيهها لشخص بعينه باسمه.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 38.21,
+   "prompt_tokens": 3761,
+   "completion_tokens": 40,
+   "text": "العفو! 🌟\n\nلو احتجت أي مساعدة ثانية — كتابة، صياغة، تقرير، أو أي طلب تاني — أنا هنا.\n\nبالتوفيق! ✨",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 38.39,
+   "prompt_tokens": 3761,
+   "completion_tokens": 37,
+   "text": "العفو! 🌟\n\nلو احتجت أي شيء ثاني — كتابة، صياغة، تقرير، أو حتى سؤال عام — أنا هنا.\n\nبالتوفيق!",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 35.87,
+   "prompt_tokens": 3761,
+   "completion_tokens": 35,
+   "text": "العفو! 🌟\n\nلو احتجت أي شيء ثاني — كتابة، تحليل بيانات، تقرير، أو أي سؤال — أنا هنا.\n\nبالتوفيق!",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 49.97,
+   "prompt_tokens": 3769,
+   "completion_tokens": 294,
+   "text": "بشكل عام (معلومة عامة وليست من ملفاتك):\n\n| وجه المقارنة | الإجازة المرضية | الإجازة الاضطرارية |\n|---|---|---|\n| **السبب** | مرض أو إصابة أو علاج طبي | ظرف طارئ شخصي (حالة وفاة، زواج، حادث، إلخ) |\n| **الوثائق** | تقرير/شهادة طبية من طبيب معتمد | غالباً لا تتطلب وثيقة طبية، وقد تطلب بياناً بالظرف |\n|",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 69.38,
+   "prompt_tokens": 3769,
+   "completion_tokens": 442,
+   "text": "بشكل عام (وليس من ملفاتك):\n\n## الإجازة المرضية\n- **السبب:** مرض فعلي للموظف أو لأحد أفراد أسرته (زوجة/أبناء/والدان) حسب لوائح كل جهة.\n- **الوثائق:** غالباً تتطلب شهادة طبية من طبيب معتمد، وقد تُفحص من طبيب الجهة.\n- **المدة:** محددة بسقف سنوي (مثلاً 30–90 يوماً حسب النظام)، وقد تُمنح دون أجر بعد تجاو",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 46.68,
+   "prompt_tokens": 3769,
+   "completion_tokens": 248,
+   "text": "بشكل عام (معلومة عامة وليست من ملفاتك):\n\n| وجه المقارنة | الإجازة المرضية | الإجازة الاضطرارية |\n|---|---|---|\n| **السبب** | مرض أو إصابة أو علاج أو متابعة طبية | ظرف طارئ شخصي أو عائلي (حالة وفاة، زواج، حادث، إلخ) |\n| **الوثائق** | تتطلب عادة شهادة طبية | لا تتطلب شهادة طبية، وقد تطلب بياناً أو مست",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  }
+ ]
+}

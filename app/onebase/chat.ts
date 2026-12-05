@@ -22,7 +22,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { onCompleteArgs } from "onebase/components/work-queue";
-import { actorFor, assertCan, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, isSharedThread, requireActive, requireUserId, roleAllows, taskRoleAllows, threadAllows, type Actor, type ThreadUse } from "./access";
+import { actorFor, assertCan, assertTaskCan, getWorkspace, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, isSharedThread, requireActive, requireUserId, roleAllows, taskRoleAllows, threadAllows, type Actor, type ThreadUse } from "./access";
 import { agentTools, effectiveScope, groundingOf, MAX_STEPS_LIMIT, MIN_STEPS, narrowByMentions, resolveAgent } from "./agents";
 import { notify } from "./notifications";
 import { keyed, msg, plainError, toolLabel, unkey } from "./lib/say";
@@ -39,7 +39,10 @@ export { makingRequest };
 import { writeAudit } from "./audit";
 import { langOf, type Lang } from "./account";
 import { searchDocuments, type Hit } from "./search";
-import { AGENT_TASK_TOOLS, COMPANION_TOOLS, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { AGENT_TASK_TOOLS, COMPANION_TOOLS, getTool, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { GENERAL_TOOLS, isGeneral, simpleTools } from "./lib/paths";
+import { contextTree } from "./workspaceTree";
+import { toolModeIn } from "./account";
 
 /** A tool that comes with another (connector_tools with connect) is offered whenever that one is. */
 const withCompanions = (list: string[]) => [...list, ...Object.entries(COMPANION_TOOLS).filter(([c, of]) => list.includes(of) && !list.includes(c)).map(([c]) => c)];
@@ -48,6 +51,8 @@ const withCompanions = (list: string[]) => [...list, ...Object.entries(COMPANION
 const SHARED_CHAT_BLOCKED = new Set(["my_records"]);
 /** Platform tools: a round that uses only these doesn't count against the agent's tool rounds. */
 const PLATFORM_STEP_FREE = new Set([...PERSONAL_TOOLS, ...MEMORY_TOOLS]);
+/** plans/20: finding one's way in the tree (as read_list, read_chat, use_skill were) doesn't use up the agent's steps. */
+const STEP_FREE_GENERAL = new Set(["ls", "read", "skill"]);
 /** Every tool round of one answer, whatever counts. */
 const HARD_STEPS = 24;
 import { maskSecrets } from "./lib/secrets";
@@ -110,7 +115,12 @@ const MARKUP_RE = /<tool_call>|<function=|<\/?think>/;
  */
 export function announcedTool(text: string, names: Iterable<string>): string | null {
   for (const n of names) {
-    if (new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(text)) return n;
+    // plans/20: read, write, run… are ordinary words (`f.read()` in a code sample): a general tool is
+    // announced only as a call, `read(` or a name followed by a path (`read lists/…`, "write /me/…").
+    const re = isGeneral(n)
+      ? new RegExp(`(^|[^A-Za-z0-9_.])${n}\\s*\\(|(^|[^A-Za-z0-9_.])${n}\\s+[«"'\`]?(/|[^\\s/]+/)`)
+      : new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`);
+    if (re.test(text)) return n;
   }
   return null;
 }
@@ -1135,7 +1145,7 @@ export const feedback = mutation({
  * to, and the task the thread works on. Each only if it is inside the turn's scope right now and
  * (for the task) the user can still view it.
  */
-async function turnExtraContext(ctx: QueryCtx, userId: Id<"users">, meta: Doc<"threadMeta">, spaceIds: Id<"spaces">[]): Promise<string[]> {
+async function turnExtraContext(ctx: QueryCtx, userId: Id<"users">, meta: Doc<"threadMeta">, spaceIds: Id<"spaces">[], simple = false): Promise<string[]> {
   const out: string[] = [];
   let taskSpaceId: Id<"spaces"> | null = null;
   if (meta.taskId) {
@@ -1159,7 +1169,8 @@ async function turnExtraContext(ctx: QueryCtx, userId: Id<"users">, meta: Doc<"t
     if (space?.instructions?.trim()) out.unshift(`تعليمات مساحة "${space.name}":\n${space.instructions.trim()}`);
     // A space chat carries the space's files (its knowledge) as context: names and ids, so the
     // model knows what exists and can search or read them. Only files of a space in scope.
-    if (meta.spaceId === instrSpace && space) {
+    // plans/20: with the general tools the context tree lists them by name instead.
+    if (meta.spaceId === instrSpace && space && !simple) {
       const files = (await ctx.db.query("files").withIndex("by_space", (q) => q.eq("spaceId", instrSpace)).collect()).filter((f) => f.status === "active");
       if (files.length) {
         const list = files
@@ -1279,7 +1290,9 @@ export const turnContext = internalQuery({
     // Scope = readable spaces right now ∩ the agent's data scope ∩ the thread's scope chips
     // (∩ what the question @mentions: narrowing only).
     const { spaceIds, fileIds } = await narrowByMentions(ctx, await effectiveScope(ctx, turn.userId, agent.config.dataScope, meta.scope), mentions);
-    const context = [languageFact(await langOf(ctx, turn.userId)), ...(await turnExtraContext(ctx, turn.userId, meta, spaceIds)), ...(await mentionContext(ctx, mentions, spaceIds, fileIds))];
+    // plans/20: the workspace's tool set: the general tools over one path tree, or today's named tools.
+    const simple = toolModeIn(await getWorkspace(ctx)) === "simple";
+    const context = [languageFact(await langOf(ctx, turn.userId)), ...(await turnExtraContext(ctx, turn.userId, meta, spaceIds, simple)), ...(await mentionContext(ctx, mentions, spaceIds, fileIds))];
     // plans/14: the space's members read this chat. Nothing personal of the asker goes in (their
     // memory, their records, sources given to them alone), and the model knows who asks.
     const askers = new Map<string, string>();
@@ -1308,7 +1321,13 @@ export const turnContext = internalQuery({
             : ""),
       );
     // Skills (plans/09 §2): one line each, mine and the chat's space's; use_skill loads one.
-    if (!meta.test) {
+    if (!meta.test && simple) {
+      // plans/20: one short tree in place of the files, lists, outputs and skills with their ids.
+      context.push(await contextTree(ctx, { userId: turn.userId, scopeSpaceIds: spaceIds as string[], threadId: turn.threadId, memory }));
+      const here = threadSpaceId(ctx, meta);
+      const index = await skillIndex(ctx, turn.userId, here && spaceIds.includes(here) ? here : null, true);
+      if (index) context.push(index);
+    } else if (!meta.test) {
       const here = threadSpaceId(ctx, meta);
       const index = await skillIndex(ctx, turn.userId, here && spaceIds.includes(here) ? here : null);
       if (index) context.push(index);
@@ -1402,6 +1421,7 @@ export const turnContext = internalQuery({
         ]),
         modelRole,
         maxSteps: agent.config.maxSteps,
+        simple,
         grounding: groundingOf(agent.config),
         lightRouting: !!agent.config.lightRouting,
       },
@@ -1845,6 +1865,9 @@ export const runTurn = internalAction({
     const answerTokens = aiConfig().answerMaxTokens + (think ? 4096 : 0);
     // The agent's tools: the only ones offered to the model, and the only ones that may execute.
     const allowed = new Set(agent.allowedTools.filter((t) => Object.hasOwn(registry, t)));
+    // plans/20: with toolMode "simple" the model is offered the general tools (and the few that stay
+    // named), converted from this list; a general call is lowered to one of `allowed` before it runs.
+    const offered = (): Set<string> => (agent.simple ? new Set(simpleTools(allowed)) : allowed);
     const writer = new DeltaWriter(ctx, streamId);
     // «إيقاف»: checked while streaming (at most every 600 ms) and before every step; aborting the
     // signal closes the model request, so generation stops on the server too.
@@ -1873,7 +1896,7 @@ export const runTurn = internalAction({
       agentId: agent.agentId ?? undefined,
       sharedSpaceId: (c.sharedSpaceId as Id<"spaces"> | null) ?? undefined,
       // plans/21 §6: a made tool's script may call what this turn may call, as this user, with what it read.
-      allowedTools: [...allowed],
+      allowedTools: [...allowed, ...(agent.simple ? GENERAL_TOOLS : [])],
       asAgent: !!c.asAgent,
       fromOutside: !!c.fromOutside,
       readSoFar: () => ({ spaceIds: [...readSpaceIds], fileIds: [...new Set(sources.map((s) => s.fileId))] }),
@@ -2077,7 +2100,7 @@ export const runTurn = internalAction({
 
       // 4. Generate, streaming, with the agent's tools running as the user.
       await ctx.runMutation(internal.chat.setLabel, { turnId, label: keyed(msg("step.writing")) });
-      const specs: ToolSpec[] = [...allowed].map((n) => registry[n]!).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+      const specs: ToolSpec[] = [...offered()].map((n) => getTool(n)!).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
       let prompt = c.question;
       if (parts.length)
         prompt =
@@ -2164,7 +2187,7 @@ export const runTurn = internalAction({
         mustCall = false;
         // It said which tool it would use and stopped: ask once for the call itself.
         // Only before its first call: an answer written after tools ran may name them in passing.
-        const meant = !res.toolCalls.length && !last && !announceRetried && !calledAny ? announcedTool(res.text, allowed) : null;
+        const meant = !res.toolCalls.length && !last && !announceRetried && !calledAny ? announcedTool(res.text, offered()) : null;
         if (meant) {
           announceRetried = true;
           mustCall = true;
@@ -2173,7 +2196,7 @@ export const runTurn = internalAction({
         }
         if (!res.toolCalls.length || last) break;
         calledAny = true;
-        if (!res.toolCalls.every((tc) => PLATFORM_STEP_FREE.has(tc.name))) agentSteps++;
+        if (!res.toolCalls.every((tc) => PLATFORM_STEP_FREE.has(tc.name) || (agent.simple && STEP_FREE_GENERAL.has(tc.name)))) agentSteps++;
         if (await stopped(true)) throw new Error("stopped");
         messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.rawArgs || "{}" } })) });
         // Each call is classified first: refused, a card waiting for «نفّذ» (tier 2–3), run now
@@ -2184,16 +2207,40 @@ export const runTurn = internalAction({
         const plans: Plan[] = [];
         // The ids the model was shown (prompt, question, tool results), to put back one it mistyped.
         const shownIds = idsIn(messages.filter((m) => m.role !== "assistant").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))));
+        const offeredNow = offered();
         for (const tc of res.toolCalls) {
-          const tool = Object.hasOwn(registry, tc.name) ? registry[tc.name] : undefined;
+          let tool = offeredNow.has(tc.name) ? getTool(tc.name) : Object.hasOwn(registry, tc.name) ? registry[tc.name] : undefined;
           if (tool) (tc as { args: unknown }).args = repairIds(tc.args, shownIds).args;
           // Arguments are checked against the tool's schema (and lightly repaired) before anything else reads them.
-          const argCheck = tool && allowed.has(tool.name) ? checkToolArgs(tool, tc.args) : null;
+          let argCheck = tool && (offeredNow.has(tool.name) || allowed.has(tool.name)) ? checkToolArgs(tool, tc.args) : null;
           if (argCheck && !argCheck.problems.length) (tc as { args: unknown }).args = argCheck.args;
+          // plans/20: a general call (a path) becomes the existing tool that does it (lib/paths.ts), with
+          // the ids code looked up, before anything decides whether it reads or writes. From here on it is
+          // that tool's call: its checks, tier, delegation, card and «تراجع». It must be one of this agent's.
+          if (tool?.lower && argCheck && !argCheck.problems.length) {
+            const l = await tool.lower(tctx, tc.args as any).catch((e) => ({ refused: plainError(e) }));
+            if (l && "refused" in l) {
+              plans.push({ tc, tool, kind: "refused", content: `لم يُنفَّذ ولم يتغيّر شيء: ${l.refused}` });
+              toolRuns.push({ name: tool.name, label: tool.label, args: tc.args, ok: false, summary: l.refused.slice(0, 200) });
+              continue;
+            }
+            if (l) {
+              const inner = Object.hasOwn(registry, l.tool) ? registry[l.tool] : undefined;
+              if (!inner || !allowed.has(inner.name)) {
+                plans.push({ tc, tool, kind: "refused", content: `لم يُنفَّذ: هذا العمل غير متاح لهذا الوكيل (${l.tool}).` });
+                toolRuns.push({ name: tool.name, label: tool.label, args: tc.args, ok: false, summary: "غير متاح لهذا الوكيل" });
+                continue;
+              }
+              tool = inner;
+              (tc as { args: unknown }).args = l.args;
+              argCheck = checkToolArgs(inner, l.args);
+              if (!argCheck.problems.length) (tc as { args: unknown }).args = argCheck.args;
+            }
+          }
           if (!tool) {
             plans.push({ tc, kind: "refused", content: `أداة غير معروفة: ${tc.name}` });
             toolRuns.push({ name: tc.name, label: tc.name, args: tc.args, ok: false, summary: "أداة غير معروفة" });
-          } else if (!allowed.has(tool.name)) {
+          } else if (!allowed.has(tool.name) && !offeredNow.has(tool.name)) {
             // Whatever the model emits, a tool outside the agent's list never runs (and is never proposed).
             plans.push({ tc, tool, kind: "refused", content: `الأداة ${tool.name} غير متاحة لهذا الوكيل ولم تُنفَّذ.` });
             toolRuns.push({ name: tool.name, label: tool.label, args: tc.args, ok: false, summary: "غير متاحة لهذا الوكيل" });
@@ -2731,9 +2778,11 @@ export const claimProposal = internalMutation({
     const agent = p.asAgent ? await resolveMemberAgent(ctx, runAs) : await resolveAgent(ctx, userId, { agentId: p.agentId ?? meta.agentId, agentDraft: p.agentDraft });
     if ("error" in agent) return await fail(agent.error);
     if ((agent.agentId ?? undefined) !== (p.agentId ?? undefined)) return await fail("تغيّر وكيل المحادثة منذ الاقتراح");
-    const tool = Object.hasOwn(registry, p.tool) ? registry[p.tool] : undefined;
+    const tool = getTool(p.tool);
     const memoryTool = PERSONAL_TOOLS.includes(p.tool) || (!p.asAgent && MEMORY_TOOLS.includes(p.tool) && (await memoryOn(ctx, userId, meta)));
-    if (!tool || !(tool.requiresConfirmation || tool.classify) || !(memoryTool || agentTools(agent.config).includes(p.tool))) return await fail("هذه الأداة لم تعد متاحة لهذا الوكيل");
+    // plans/20: a general tool's own write (a memory correction, a skill's file), while the workspace uses them.
+    const generalTool = isGeneral(p.tool) && toolModeIn(await getWorkspace(ctx)) === "simple";
+    if (!tool || !(tool.requiresConfirmation || tool.classify) || !(memoryTool || generalTool || agentTools(agent.config).includes(p.tool))) return await fail("هذه الأداة لم تعد متاحة لهذا الوكيل");
     if (isSharedThread(meta) && SHARED_CHAT_BLOCKED.has(p.tool)) return await fail("هذه الأداة لا تعمل في المحادثة المشتركة");
     // plans/18: an edit runs only on the version it was based on (the write checks again, atomically).
     const target = editTarget(p.tool, p.args);
@@ -2782,7 +2831,7 @@ export const finishProposal = internalMutation({
     await ctx.db.patch(p._id, { state: a.ok ? "executed" : "failed", result: a.result.slice(0, MAX_RUN_RESULT), display: a.display?.slice(0, 500), artifactIds: a.artifactIds, ...(a.ok && a.undo?.connector ? { undo: { connector: a.undo.connector } } : {}) });
     if (a.ok && a.version !== undefined) await moveLaterEdits(ctx, p, a.version);
     let messageId: string | null = null;
-    const tool = Object.hasOwn(registry, p.tool) ? registry[p.tool] : undefined;
+    const tool = getTool(p.tool);
     if (a.ok && tool?.answerAfterRun) {
       // The output is data (e.g. a pandas dump), not an answer: the agent reads it and replies to the
       // request. The raw output stays on the proposal card.
@@ -2833,7 +2882,7 @@ export const confirmProposal = action({
     if ("denied" in claim) throw new Denied();
     if ("error" in claim) throw new OneBaseError(claim.error!);
     const { proposal } = claim;
-    const tool = registry[proposal.tool]!;
+    const tool = getTool(proposal.tool)!;
     // Runs as the proposal's owner: me, or (plans/21) the member agent whose proposal I answered.
     const runAs = claim.runAs as Id<"users">;
     const tctx: ToolContext = {

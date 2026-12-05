@@ -39,6 +39,15 @@ export const forRun = internalQuery({
     const { own, shared } = await usableSkills(ctx, userId, await chatSpace(ctx, userId, threadId, scopeSpaceIds));
     const raw = name.trim().replace(/^\//, "");
     const [skillName, toolName] = raw.includes("/") ? (raw.split("/", 2) as [string, string]) : [null, raw];
+    // plans/20: run("skills/<name>/<script>.py"): a skill's plain script runs the same way, with the
+    // bridge, its arguments {inputs: [paths]} (it reads them with onespace.read(path)).
+    if (skillName && toolName.endsWith(".py")) {
+      const skill = [...shared, ...own].find((x) => x.name === skillName);
+      const file = ((skill?.files ?? []) as SkillFile[]).find((f) => f.name === toolName && f.kind === "script");
+      if (!skill || !file) return { error: `لا يوجد سكربت ${toolName} في /${skillName}` };
+      const decl = file.tool ?? { name: toolName.replace(/\.py$/, "").replace(/[^a-z0-9_]/gi, "_").toLowerCase() || "script", description: "", parameters: { type: "object" }, uses: { connectors: [], data: [] } };
+      return { skillId: skill._id as string, skillName: skill.name, version: skill.version ?? 1, tool: decl, code: file.content };
+    }
     const all = [...madeToolsIn(shared), ...madeToolsIn(own)];
     const hit = all.find((m) => m.file.tool.name === toolName && (!skillName || m.skill.name === skillName));
     if (!hit) return { error: `لا توجد أداة باسم ${raw} في هذه المحادثة${all.length ? ` (المتاح: ${[...new Set(all.map((m) => m.file.tool.name))].slice(0, 20).join("، ")})` : ""}` };
@@ -170,6 +179,13 @@ export function toToolCall(body: any): Call {
   const b = body && typeof body === "object" ? body : {};
   const obj = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
   const id = b.id === undefined || b.id === null ? undefined : String(b.id);
+  // plans/20: a path from the workspace tree, through the general tools (lowered like a direct call).
+  if (typeof b.path === "string" && b.path) {
+    const path = b.path.slice(0, 500);
+    if (b.op === "read") return { tool: "read", args: { path, ...(obj(b.options).pages !== undefined ? { pages: String(obj(b.options).pages) } : {}), ...(obj(b.options).lines !== undefined ? { lines: String(obj(b.options).lines) } : {}) } };
+    if (b.op === "write") return { tool: "write", args: { path, content: String(obj(b.data).content ?? ""), ...(obj(b.data).append ? { append: true } : {}) } };
+    if (b.op === "edit") return { tool: "edit", args: { path, find: String(b.find ?? ""), replace: String(b.replace ?? ""), ...(b.all ? { all: true } : {}) } };
+  }
   switch (b.op) {
     case "connect":
       return { tool: "connect", args: { connector: String(b.connector ?? ""), tool: String(b.tool ?? ""), arguments: obj(b.arguments) } };
@@ -190,7 +206,7 @@ export function toToolCall(body: any): Call {
       return { error: `لا يُكتب «${String(b.kind)}»: المتاح list و output` };
     }
     default:
-      return { error: "استدعاء غير معروف: المتاح connect و read و write" };
+      return { error: "استدعاء غير معروف: المتاح connect و read و write و edit" };
   }
 }
 
@@ -212,12 +228,12 @@ export const bridgeCall = internalAction({
       return { status: "refused", reason };
     };
     if ("error" in call) return await refuse(op, call.error);
-    const tool = getTool(call.tool) as AppTool;
+    let tool = getTool(call.tool) as AppTool;
     // A made tool can do nothing its runner can't (rule 4): only a tool this turn may call.
     if (!tool || !run.ctx.allowedTools.includes(call.tool)) return await refuse(call.tool, `الأداة ${call.tool} غير متاحة لمن يشغّل هذه الأداة`);
     const check = checkToolArgs(tool, call.args);
     if (check.problems.length) return await refuse(call.tool, check.problems.slice(0, 3).join("؛ "));
-    const args = check.args;
+    let args = check.args;
     const tctx: ToolContext = {
       ctx,
       userId: run.userId,
@@ -225,7 +241,27 @@ export const bridgeCall = internalAction({
       threadId: run.threadId,
       agentId: run.ctx.agentId,
       ...(run.ctx.sharedSpaceId ? { sharedSpaceId: run.ctx.sharedSpaceId as Id<"spaces"> } : {}),
+      allowedTools: run.ctx.allowedTools,
     };
+    // plans/20: a general call (a path) is the existing tool that does it, lowered as in chat.ts, so the
+    // tier, delegation and card below are that tool's. It must be one the runner may call.
+    if (tool.lower) {
+      let l;
+      try {
+        l = await tool.lower(tctx, args);
+      } catch (e) {
+        l = { refused: e instanceof Error ? e.message : String(e) };
+      }
+      if (l && "refused" in l) return await refuse(call.tool, l.refused);
+      if (l) {
+        const inner = getTool(l.tool);
+        if (!inner || !run.ctx.allowedTools.includes(l.tool)) return await refuse(call.tool, `${l.tool} غير متاحة لمن يشغّل هذه الأداة`);
+        const c2 = checkToolArgs(inner, l.args);
+        if (c2.problems.length) return await refuse(call.tool, c2.problems.slice(0, 3).join("؛ "));
+        tool = inner;
+        args = c2.args;
+      }
+    }
     // A read or a write, decided by code per call (a connector tool by the admin's permission).
     let kind: "read" | "write" | { refused: string };
     try {

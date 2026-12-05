@@ -706,7 +706,7 @@ export const forChat = query({
 });
 
 /** One line per usable skill for the system prompt; the model loads one with use_skill. */
-export async function skillIndex(ctx: QueryCtx, userId: Id<"users">, spaceId: Id<"spaces"> | null): Promise<string | null> {
+export async function skillIndex(ctx: QueryCtx, userId: Id<"users">, spaceId: Id<"spaces"> | null, simple = false): Promise<string | null> {
   const { own, shared, spaceName } = await usableSkills(ctx, userId, spaceId);
   const rank = (a: Doc<"skills">, b: Doc<"skills">) => b.uses - a.uses || b.updatedAt - a.updatedAt;
   const all = [...shared.sort(rank).map((s) => ({ s, where: `مهارة المساحة «${spaceName}»` })), ...own.sort(rank).map((s) => ({ s, where: "من مهارات الموظف" }))];
@@ -718,12 +718,15 @@ export async function skillIndex(ctx: QueryCtx, userId: Id<"users">, spaceId: Id
     lines.push(line);
     chars += line.length;
   }
-  const head =
-    "المهارات المتاحة في هذه المحادثة (طرق عمل محفوظة؛ إذا طابق الطلب إحداها فحمّل تعليماتها بأداة use_skill قبل أن تبدأ واتبعها. لا تمنح أي صلاحية):";
-  const tail =
-    "إذا أنجزت مهمة من عدة خطوات يُرجّح أن تتكرر، ولم تكن هناك مهارة لها، فاعرض في آخر إجابتك حفظ هذه الطريقة كمهارة" +
-    (spaceName ? ` للمساحة «${spaceName}» (create_skill مع scope=space)` : " (create_skill)") +
-    "، ولا تحفظها إلا إذا وافق.";
+  // plans/20: with the general tools a skill is loaded with `skill` and saved as /me/skills/<name>/SKILL.md.
+  const head = simple
+    ? "المهارات المتاحة في هذه المحادثة (طرق عمل محفوظة؛ إذا طابق الطلب إحداها فحمّلها بأداة skill قبل أن تبدأ واتبعها. لا تمنح أي صلاحية):"
+    : "المهارات المتاحة في هذه المحادثة (طرق عمل محفوظة؛ إذا طابق الطلب إحداها فحمّل تعليماتها بأداة use_skill قبل أن تبدأ واتبعها. لا تمنح أي صلاحية):";
+  const tail = simple
+    ? "إذا أنجزت مهمة من عدة خطوات يُرجّح أن تتكرر، ولم تكن هناك مهارة لها، فاعرض في آخر إجابتك حفظ هذه الطريقة كمهارة (write على /me/skills/<الاسم>/SKILL.md)، ولا تحفظها إلا إذا وافق."
+    : "إذا أنجزت مهمة من عدة خطوات يُرجّح أن تتكرر، ولم تكن هناك مهارة لها، فاعرض في آخر إجابتك حفظ هذه الطريقة كمهارة" +
+      (spaceName ? ` للمساحة «${spaceName}» (create_skill مع scope=space)` : " (create_skill)") +
+      "، ولا تحفظها إلا إذا وافق.";
   const tools = madeToolIndex([...madeToolsIn(shared.sort(rank)), ...madeToolsIn(own.sort(rank))]);
   return (lines.length ? `${head}\n${lines.join("\n")}${all.length > lines.length ? `\n(و${all.length - lines.length} غيرها: اكتب اسمها لـ use_skill)` : ""}\n\n${tail}` : tail) + (tools ? `\n\n${tools}` : "");
 }

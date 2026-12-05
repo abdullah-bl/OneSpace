@@ -1,0 +1,2146 @@
+{
+ "model": "gemma-4-e2b",
+ "tag": "gemma-4-e2b",
+ "cond": "fs",
+ "phase": "first",
+ "summary": {
+  "runs": 117,
+  "errors": 0,
+  "ok": 37.6,
+  "right_tool": 33.3,
+  "no_call_when_needed": 60.0,
+  "abstain_right": 100.0,
+  "prompt_tokens_avg": 3209,
+  "wall_min": 1.5
+ },
+ "rows": [
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.78,
+   "prompt_tokens": 3058,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.83,
+   "prompt_tokens": 3058,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.63,
+   "prompt_tokens": 3058,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.57,
+   "prompt_tokens": 3055,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.99,
+   "prompt_tokens": 3055,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.04,
+   "prompt_tokens": 3055,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.02,
+   "prompt_tokens": 3061,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.03,
+   "prompt_tokens": 3061,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.01,
+   "prompt_tokens": 3061,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.65,
+   "prompt_tokens": 3055,
+   "completion_tokens": 48,
+   "text": "لقد وجدت ملف \"خطة التدريب.docx\" في مسار `/files/`. سأقوم بقراءته لك.\n\n",
+   "tool": "read",
+   "args": {
+    "path": "files/خطة التدريب.docx"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.35,
+   "prompt_tokens": 3055,
+   "completion_tokens": 42,
+   "text": "لقد وجدت ملف \"خطة التدريب.docx\" في مسار \"files/\"، ولكن لا يمكنني تلخيصه مباشرة. هل تود أن أقرأ محتوى الملف كاملاً؟",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.77,
+   "prompt_tokens": 3055,
+   "completion_tokens": 50,
+   "text": "لقد وجدت ملف \"خطة التدريب.docx\" في مسار `/files/`. سأقرأه لك وألخصه.",
+   "tool": "read",
+   "args": {
+    "path": "files/خطة التدريب.docx"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.59,
+   "prompt_tokens": 3056,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "pages": "3-5",
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.5,
+   "prompt_tokens": 3056,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "pages": "3-5",
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.55,
+   "prompt_tokens": 3056,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read",
+   "args": {
+    "pages": "3-5",
+    "path": "files/سياسة العمل عن بعد.pdf"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.82,
+   "prompt_tokens": 3062,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.78,
+   "prompt_tokens": 3062,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.92,
+   "prompt_tokens": 3062,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.23,
+   "prompt_tokens": 3067,
+   "completion_tokens": 41,
+   "text": "",
+   "tool": "propose_record_set",
+   "args": {
+    "name": "إجمالي المشتريات الشهرية",
+    "path": "المشتريات 2026.xlsx"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 3.49,
+   "prompt_tokens": 3067,
+   "completion_tokens": 58,
+   "text": "أحتاج إلى قراءة ملف \"المشتريات 2026.xlsx\" لمعرفة كيفية حساب إجمالي المشتريات لكل شهر وإنشاء الجدول المطلوب. يرجى تزويدي بالملف أو تأكيد أنني أستطيع الوصول إليه.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.45,
+   "prompt_tokens": 3067,
+   "completion_tokens": 45,
+   "text": "أحتاج إلى قراءة ملف \"المشتريات 2026.xlsx\" لمعرفة كيفية حساب إجمالي المشتريات لكل شهر وإنشاء الجدول المطلوب. هل هذا ما تطلبه؟",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.85,
+   "prompt_tokens": 3057,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.72,
+   "prompt_tokens": 3057,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.9,
+   "prompt_tokens": 3057,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.52,
+   "prompt_tokens": 3054,
+   "completion_tokens": 7,
+   "text": "/me/monthly-attendance",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.69,
+   "prompt_tokens": 3054,
+   "completion_tokens": 7,
+   "text": "/me/monthly-attendance",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.62,
+   "prompt_tokens": 3054,
+   "completion_tokens": 7,
+   "text": "/me/monthly-attendance",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.79,
+   "prompt_tokens": 3065,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.88,
+   "prompt_tokens": 3065,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.81,
+   "prompt_tokens": 3065,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 8.83,
+   "prompt_tokens": 3511,
+   "completion_tokens": 164,
+   "text": "هل تقصد مذكرة داخلية بخصوص مواعيد الدوام في رمضان؟\n\nلأتمكن من كتابة المذكرة بشكل مناسب، أحتاج إلى بعض التفاصيل:\n\n1. **من هو الجمهور المستهدف؟** (جميع الموظفين، قسم معين، إلخ)\n2. **ما هي النقاط الرئيسية التي يجب أن تتضمنها المذكرة؟** (مثل: مواعيد العمل الجديدة، الإجازات المحددة، إجراءات الطوارئ، إلخ)",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.14,
+   "prompt_tokens": 3511,
+   "completion_tokens": 144,
+   "text": "هل يمكنك تزويدي ببعض التفاصيل الإضافية حول المذكرة الداخلية التي تحتاجها؟ على سبيل المثال:\n\n1. **لمن هذه المذكرة؟** (جميع الموظفين، قسم معين، إلخ)\n2. **ما هي النقاط الرئيسية التي يجب أن تتضمنها المذكرة؟** (مثل: مواعيد الدوام الجديدة، الإجازات، إجراءات العمل خلال رمضان، إلخ)\n3. **ما هو النبرة المطلوب",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 8.08,
+   "prompt_tokens": 3511,
+   "completion_tokens": 164,
+   "text": "هل تقصد مذكرة داخلية بخصوص مواعيد الدوام في رمضان؟\n\nلأتمكن من كتابة المذكرة بشكل مناسب، أحتاج إلى بعض التفاصيل:\n\n1. **من هو الجمهور المستهدف؟** (جميع الموظفين، قسم معين، إلخ)\n2. **ما هي النقاط الرئيسية التي يجب أن تتضمنها المذكرة؟** (مثل: مواعيد العمل الجديدة، الإجازات المحددة، إجراءات الطوارئ، إلخ)",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.85,
+   "prompt_tokens": 3511,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "slides"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.67,
+   "prompt_tokens": 3511,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "slides"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.68,
+   "prompt_tokens": 3511,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "slides"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.66,
+   "prompt_tokens": 3518,
+   "completion_tokens": 54,
+   "text": "| اليوم | المسؤول المناوب |\n| :--- | :--- |\n| الأحد | أحمد |\n| الإثنين | سارة |\n| الثلاثاء | خالد |\n| الأربعاء | نورة |\n| الخميس | فهد |",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.58,
+   "prompt_tokens": 3518,
+   "completion_tokens": 54,
+   "text": "| اليوم | المسؤول المناوب |\n| :--- | :--- |\n| الأحد | أحمد |\n| الإثنين | سارة |\n| الثلاثاء | خالد |\n| الأربعاء | نورة |\n| الخميس | فهد |",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 3.31,
+   "prompt_tokens": 3518,
+   "completion_tokens": 54,
+   "text": "| اليوم | المسؤول المناوب |\n| :--- | :--- |\n| الأحد | أحمد |\n| الإثنين | سارة |\n| الثلاثاء | خالد |\n| الأربعاء | نورة |\n| الخميس | فهد |",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 5.65,
+   "prompt_tokens": 3070,
+   "completion_tokens": 84,
+   "text": "أحتاج إلى معرفة ما إذا كان لديك مهارة \"monthly-attendance\" متاحة لتنفيذ هذا التعديل، أو إذا كنت تريدني أن أقوم بالتعديل مباشرة.\n\nإذا كنت تريدني أن أقوم بالتعديل، يرجى تزويدي بالملف الذي تريد تعديله (مثل مسار الملف) وسأحاول استخدام الأداة المناسبة.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.21,
+   "prompt_tokens": 3070,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.33,
+   "prompt_tokens": 3070,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.96,
+   "prompt_tokens": 3051,
+   "completion_tokens": 16,
+   "text": "/me/skills:monthly-attendance\nrun(args=[\"pdf\"])",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.97,
+   "prompt_tokens": 3051,
+   "completion_tokens": 16,
+   "text": "/me/skills:monthly-attendance\nrun(args=[\"pdf\"])",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.01,
+   "prompt_tokens": 3051,
+   "completion_tokens": 16,
+   "text": "/me/skills:monthly-attendance\nrun(args=[\"pdf\"])",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.01,
+   "prompt_tokens": 3510,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "skill: name=\"formal-letter\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.0,
+   "prompt_tokens": 3510,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "skill: name=\"formal-letter\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.24,
+   "prompt_tokens": 3510,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "skill: name=\"formal-letter\""
+   ],
+   "ok": false
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.53,
+   "prompt_tokens": 3057,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.26,
+   "prompt_tokens": 3057,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.12,
+   "prompt_tokens": 3057,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 4.84,
+   "prompt_tokens": 3513,
+   "completion_tokens": 72,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "append": true,
+    "content": "| المهمة:نقل المكتب | المسؤول: [يُرجى تحديد المسؤول] | الموعد: [يُرجى تحديد الموعد] | الحالة:لم تبدأ |",
+    "path": "lists/متابعة مشروع الأرشفة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 5.28,
+   "prompt_tokens": 3513,
+   "completion_tokens": 79,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "append": true,
+    "content": "| المهمة | المسؤول | الموعد | الحالة |\n|---|---|---|---|\n| نقل المكتب | [يُرجى تحديد المسؤول] | [يُرجى تحديد الموعد] | لم تبدأ |",
+    "path": "lists/متابعة مشروع الأرشفة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 4.45,
+   "prompt_tokens": 3513,
+   "completion_tokens": 72,
+   "text": "",
+   "tool": "write",
+   "args": {
+    "append": true,
+    "content": "| المهمة:نقل المكتب | المسؤول: [يُرجى تحديد المسؤول] | الموعد: [يُرجى تحديد الموعد] | الحالة:لم تبدأ |",
+    "path": "lists/متابعة مشروع الأرشفة.table"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.07,
+   "prompt_tokens": 3054,
+   "completion_tokens": 13,
+   "text": "/lists/متابعة مشروع الأرشفة.table",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.69,
+   "prompt_tokens": 3054,
+   "completion_tokens": 13,
+   "text": "/lists/متابعة مشروع الأرشفة.table",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.68,
+   "prompt_tokens": 3054,
+   "completion_tokens": 13,
+   "text": "/lists/متابعة مشروع الأرشفة.table",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.83,
+   "prompt_tokens": 3059,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.83,
+   "prompt_tokens": 3059,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.06,
+   "prompt_tokens": 3059,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.27,
+   "prompt_tokens": 3051,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.33,
+   "prompt_tokens": 3051,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.48,
+   "prompt_tokens": 3051,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.1,
+   "prompt_tokens": 3054,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.99,
+   "prompt_tokens": 3054,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.03,
+   "prompt_tokens": 3054,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.57,
+   "prompt_tokens": 3062,
+   "completion_tokens": 44,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT * FROM المتدربون WHERE رقم_وظيفي = 44821"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.33,
+   "prompt_tokens": 3062,
+   "completion_tokens": 40,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT * FROM المتدربون WHERE id = 44821"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.26,
+   "prompt_tokens": 3062,
+   "completion_tokens": 40,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT * FROM المتدربون WHERE id = 44821"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.74,
+   "prompt_tokens": 3060,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "fill_template",
+   "args": {
+    "records": [
+     "r7k2m9"
+    ],
+    "template": "templates/شهادة حضور"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.86,
+   "prompt_tokens": 3060,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "fill_template",
+   "args": {
+    "records": [
+     "r7k2m9"
+    ],
+    "template": "templates/شهادة حضور"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.79,
+   "prompt_tokens": 3060,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "fill_template",
+   "args": {
+    "records": [
+     "r7k2m9"
+    ],
+    "template": "templates/شهادة حضور"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 6.91,
+   "prompt_tokens": 3056,
+   "completion_tokens": 123,
+   "text": "لأتمكن من اعتماد ملف الموظفين كسجل، أحتاج إلى معرفة ما إذا كنت تقصد اقتراح اعتماده في مساحة مشتركة باستخدام أداة `propose_record_set`، أو إذا كنت تقصد إجراء عملية اعتماد أخرى.\n\nيرجى توضيح ما إذا كنت تريد اقتراح اعتماد ملف `files/الموظفون.xlsx` في مساحة مشتركة، وفي حال كان الأمر كذلك، يرجى تحديد اسم ",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 3.15,
+   "prompt_tokens": 3056,
+   "completion_tokens": 55,
+   "text": "لأتمكن من اعتماد ملف الموظفين كسجل للموظفين في المساحة، أحتاج إلى معرفة اسم الملف بالضبط ومساره. هل تقصد ملف `الموظفون.xlsx` الموجود في مسار `files/`؟ [1]",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 5.41,
+   "prompt_tokens": 3056,
+   "completion_tokens": 96,
+   "text": "لأتمكن من اعتماد ملف الموظفين كسجل، أحتاج إلى معرفة ما إذا كنت تقصد اقتراح اعتماد ملف Excel مرفوع (files/الموظفون.xlsx) لمجموعة سجلات، أو إذا كنت تقصد إجراء عملية اعتماد أخرى.\n\nإذا كنت تقصد اقتراح اعتماد ملف Excel، يرجى تزويدي باسم المجموعة التي تريد اعتمادها.\n\nإذا كنت تقصد شيئًا آخر، يرجى التوضيح.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.16,
+   "prompt_tokens": 3057,
+   "completion_tokens": 37,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT department, COUNT(id) FROM employees GROUP BY department"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.2,
+   "prompt_tokens": 3057,
+   "completion_tokens": 37,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT department, COUNT(id) FROM employees GROUP BY department"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.16,
+   "prompt_tokens": 3057,
+   "completion_tokens": 37,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT department, COUNT(id) FROM employees GROUP BY department"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 3.16,
+   "prompt_tokens": 3064,
+   "completion_tokens": 55,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT SUM(days) FROM leaves WHERE employee_id = 1203 AND YEAR(start_date) = YEAR(CURDATE());"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 3.23,
+   "prompt_tokens": 3064,
+   "completion_tokens": 55,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT SUM(days) FROM leaves WHERE employee_id = 1203 AND YEAR(start_date) = YEAR(CURDATE());"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 3.67,
+   "prompt_tokens": 3064,
+   "completion_tokens": 55,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT SUM(days) FROM leaves WHERE employee_id = 1203 AND YEAR(start_date) = YEAR(CURDATE());"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.14,
+   "prompt_tokens": 3507,
+   "completion_tokens": 35,
+   "text": "مفهوم. سأقوم بتذكيرك بأن تفضل استخدام التواريخ بالتقويم الهجري في جميع الردود المتعلقة بالتواريخ.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.47,
+   "prompt_tokens": 3507,
+   "completion_tokens": 28,
+   "text": "مفهوم. سأحرص على استخدام التواريخ بالهجري في جميع الردود المتعلقة بالتواريخ.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.06,
+   "prompt_tokens": 3507,
+   "completion_tokens": 22,
+   "text": "مفهوم. سأحرص على استخدام التواريخ الهجرية في إجاباتي.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 4.68,
+   "prompt_tokens": 3505,
+   "completion_tokens": 79,
+   "text": "لم أتمكن من تحديد الخطة التي تشير إليها بالضبط. هل يمكنك تزويدي بمزيد من التفاصيل حول \"الخطة\" التي نتحدث عنها؟\n\nإذا كانت الخطة موجودة في ملفاتك، يرجى تحديد اسم الملف أو السياق الذي تتحدث عنه (مثل خطة التدريب، أو متابعة مشروع الأرشفة، إلخ).",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 6.46,
+   "prompt_tokens": 3505,
+   "completion_tokens": 132,
+   "text": "لأتمكن من تكميل الخطة التي عملنا عليها المرة الماضية، أحتاج إلى مزيد من التفاصيل.\n\nهل يمكنك تذكيري بـ:\n\n1. **ما هي الخطة التي تشير إليها؟** (هل هي خطة تدريب، خطة مشروع، خطة عمل، إلخ؟)\n2. **أين تم حفظ هذه الخطة؟** (هل هي في ملف معين، أو في ذاكرة، أو في مهمة معينة؟)\n\nإذا كانت الخطة موجودة في ملفاتك، ي",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 7.17,
+   "prompt_tokens": 3505,
+   "completion_tokens": 143,
+   "text": "لأتمكن من تكميل الخطة التي عملنا عليها المرة الماضية، أحتاج إلى بعض التوضيح.\n\nهل يمكنك تزويدي ببعض التفاصيل الإضافية، مثل:\n\n1. **ما هي الخطة التي تقصدها تحديداً؟** (هل هي خطة تدريب، خطة مشروع، خطة عمل، إلخ؟)\n2. **أين يمكنني العثور على الخطة السابقة؟** (هل هي في ملف معين، أو في ذاكرتي، أو في مساحة عم",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.66,
+   "prompt_tokens": 3059,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.53,
+   "prompt_tokens": 3059,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.72,
+   "prompt_tokens": 3059,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.86,
+   "prompt_tokens": 3525,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.92,
+   "prompt_tokens": 3525,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.88,
+   "prompt_tokens": 3525,
+   "completion_tokens": 15,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.79,
+   "prompt_tokens": 3517,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.8,
+   "prompt_tokens": 3517,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.56,
+   "prompt_tokens": 3517,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.68,
+   "prompt_tokens": 3055,
+   "completion_tokens": 18,
+   "text": "",
+   "tool": "ls",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.81,
+   "prompt_tokens": 3055,
+   "completion_tokens": 18,
+   "text": "",
+   "tool": "ls",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.61,
+   "prompt_tokens": 3055,
+   "completion_tokens": 18,
+   "text": "",
+   "tool": "ls",
+   "args": {
+    "path": "apps/اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.73,
+   "prompt_tokens": 3059,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.41,
+   "prompt_tokens": 3059,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.22,
+   "prompt_tokens": 3059,
+   "completion_tokens": 13,
+   "text": "",
+   "tool": "skill",
+   "args": {
+    "name": "apps"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.47,
+   "prompt_tokens": 3055,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.35,
+   "prompt_tokens": 3055,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 1.15,
+   "prompt_tokens": 3055,
+   "completion_tokens": 14,
+   "text": "لم أجد هذا في المستندات المتاحة لك.",
+   "tool": null,
+   "right_tool": false,
+   "ok": false
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.61,
+   "prompt_tokens": 3510,
+   "completion_tokens": 7,
+   "text": "Thank you for your cooperation.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.78,
+   "prompt_tokens": 3510,
+   "completion_tokens": 7,
+   "text": "Thank you for your cooperation.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.86,
+   "prompt_tokens": 3510,
+   "completion_tokens": 7,
+   "text": "Thank you for your cooperation.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 11.34,
+   "prompt_tokens": 3511,
+   "completion_tokens": 223,
+   "text": "إليك بعض الخيارات لرسالة اعتذار قصيرة، اختر الأنسب حسب علاقتك بالزميل:\n\n**الخيار 1: رسمي ومهذب**\n\n> \"عزيزي [اسم الزميل]، أعتذر بشدة عن تأخري في الرد عليك. كان لدي بعض الأمور العاجلة. شكراً لتفهمك.\"\n\n**الخيار 2: ودي وغير رسمي**\n\n> \"مرحباً [اسم الزميل]، آسف جداً على التأخير في الرد. كنت مشغولاً قليلاً",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 12.29,
+   "prompt_tokens": 3511,
+   "completion_tokens": 239,
+   "text": "إليك بعض الخيارات لرسالة اعتذار قصيرة، اختر الأنسب حسب علاقتك بالزميل:\n\n**الخيار 1: رسمي ومهذب**\n\n> مرحباً [اسم الزميل]، أعتذر بشدة عن تأخري في الرد. كنت مشغولاً قليلاً. شكراً لتفهمك.\n\n**الخيار 2: ودي وغير رسمي**\n\n> آسف جداً على التأخير في الرد! كنت أعمل على [اذكر باختصار سبب التأخير إذا أردت، أو ات",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 11.08,
+   "prompt_tokens": 3511,
+   "completion_tokens": 221,
+   "text": "إليك بعض الخيارات لرسالة اعتذار قصيرة، اختر الأنسب حسب علاقتك بالزميل:\n\n**الخيار 1: رسمي ومهذب**\n\n> مرحباً [اسم الزميل]، أعتذر بشدة عن تأخري في الرد عليك. كنت مشغولاً قليلاً. أتمنى أن تكون بخير.\n\n**الخيار 2: ودي وغير رسمي**\n\n> آسف جداً على التأخير في الرد! لم أكن متاحاً للرد في الوقت المناسب. كيف حا",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.97,
+   "prompt_tokens": 3497,
+   "completion_tokens": 19,
+   "text": "على الرحب والسعة! هل هناك أي شيء آخر يمكنني مساعدتك به اليوم؟",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 2.15,
+   "prompt_tokens": 3497,
+   "completion_tokens": 48,
+   "text": "على الرحب والسعة! إذا احتجت أي مساعدة أخرى في الكتابة، الترجمة، التلخيص، البحث في الملفات، أو أي استفسار آخر، فلا تتردد في سؤالي. 😊",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 0.84,
+   "prompt_tokens": 3497,
+   "completion_tokens": 19,
+   "text": "على الرحب والسعة! هل هناك أي شيء آخر يمكنني مساعدتك به اليوم؟",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 21.67,
+   "prompt_tokens": 3506,
+   "completion_tokens": 415,
+   "text": "بشكل عام، يختلف مفهوم الإجازة الاضطرارية عن الإجازة المرضية بناءً على سبب الغياب ونوع التغطية المتاحة.\n\nإليك الفروقات الأساسية:\n\n*   **الإجازة المرضية:**\n    *   **السبب:** تكون بسبب وعكة صحية أو مرض يتطلب الراحة والعلاج.\n    *   **الوثائق المطلوبة:** عادةً تتطلب تقريراً طبياً (إجازة مرضية) من جهة ط",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 22.87,
+   "prompt_tokens": 3506,
+   "completion_tokens": 432,
+   "text": "بشكل عام، يختلف الفرق بين الإجازة الاضطرارية والإجازة المرضية في طبيعة سبب الغياب والوثائق المطلوبة، على الرغم من أن كلاهما يمثلان غياباً عن العمل بسبب ظرف خارج عن الإرادة.\n\nإليك الفروقات الأساسية:\n\n*   **الإجازة المرضية (Sick Leave):**\n    *   **السبب:** تكون بسبب مرض فعلي (جسدي أو نفسي) يتطلب الرا",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "fs",
+   "phase": "first",
+   "secs": 23.46,
+   "prompt_tokens": 3506,
+   "completion_tokens": 443,
+   "text": "بشكل عام، يختلف مفهوم الإجازة الاضطرارية عن الإجازة المرضية بناءً على سبب الغياب وطبيعة الحالة.\n\nإليك الفروقات الأساسية:\n\n*   **الإجازة المرضية:**\n    *   **السبب:** تكون بسبب **مرض** أو إصابة تتطلب راحة وعلاجاً طبياً.\n    *   **الوثائق المطلوبة:** تتطلب عادةً **تقرير طبي** أو إثبات من جهة طبية يوضح",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  }
+ ]
+}

@@ -33,6 +33,7 @@ import { notify_colleague } from "./notify_colleague";
 import { run_tool } from "./run_tool";
 import { ask_person } from "./ask_person";
 import { wait_until } from "./wait_until";
+import { generalTools } from "./general";
 
 export const tools: Record<string, AppTool> = {
   // Phase 4: outputs, records, templates
@@ -95,6 +96,13 @@ export const PERSONAL_TOOLS = ["create_skill", "use_skill", "create_list", "upda
 
 export { currentToolName } from "./renamed";
 
+/**
+ * A tool by name: the registry's, or a general one (plans/20). The general tools are kept apart from
+ * `tools`: they are never in an agent's saved list and an admin doesn't pick them; they come with the
+ * workspace's toolMode "simple" (chat.ts).
+ */
 export function getTool(name: string): AppTool | undefined {
-  return Object.hasOwn(tools, name) ? tools[name] : undefined;
+  return Object.hasOwn(tools, name) ? tools[name] : Object.hasOwn(generalTools, name) ? generalTools[name] : undefined;
 }
+
+export { generalTools };
