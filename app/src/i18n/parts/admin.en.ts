@@ -357,6 +357,7 @@ export const adminEn = {
   "tools.about.proposeRecordSet": "Proposes a record set from an Excel file in the chat: reads the columns, their types and who owns each row, and the user confirms.",
   "tools.about.exportDocument": "Makes a Word file, PDF or presentation, from an existing output or new text.",
   "tools.about.runAnalysis": "Writes Python code and runs it in an isolated sandbox with no internet, on the chosen files.",
+  "tools.about.python": "Writes Python code and runs it in an isolated sandbox with no internet, on the chosen files; its variables stay for the chat. What it makes shows as a preview, and what should stay is saved.",
   "tools.about.connect": "Uses connectors to outside systems (databases, systems, search engines and MCP servers): reads from them, and changes in them what the system admin allows for each tool.",
   "ops.page": "Operations",
   "ops.hint": "What each agent did today, and what waits or is stuck",

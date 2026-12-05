@@ -18,6 +18,7 @@ import { placeForTier } from "./lists";
 import { checkTaskCall } from "./tasks";
 import { exportTarget } from "./tools/export_document";
 import { plainError } from "./lib/say";
+import { findPending, pendingSources } from "./analysis";
 
 export type Tier = 1 | 2 | 3;
 /**
@@ -184,6 +185,15 @@ async function resolveWrite(
             }
             const placed = await place(ctx, actor, sources, new Set(), a.targetSpaceId, scope, { managerMayExport: true, home: await homeSpaceOf(ctx, userId, threadId) });
             return at(placed.space, sensitive);
+          }
+          case "save": {
+            // plans/23 step 5: a `python` output put in a space. Placed like a run's outputs, from every
+            // space its session had loaded: data from a sensitive space stays in it (managers too).
+            const hit = await findPending(ctx, { userId, threadId, name: String(a.output ?? ""), runId: a.runId ? String(a.runId) : undefined });
+            if (!hit) return { refused: "لا يوجد مخرج غير محفوظ بهذا الاسم في هذه المحادثة" };
+            const { sources, sensitive } = await pendingSources(ctx, hit.run);
+            const placed = await place(ctx, actor, sources, sensitive, a.spaceId ? String(a.spaceId) : undefined, scope, { home: await homeSpaceOf(ctx, userId, threadId) });
+            return at(placed.space, placed.classification === "sensitive");
           }
           case "connect": {
             // plans/21 §5: a connector's tool. The admin's permission decides: allow → 1 (runs now),

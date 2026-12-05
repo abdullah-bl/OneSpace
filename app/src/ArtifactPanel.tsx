@@ -187,6 +187,57 @@ function OutputChipInner({ artifactId, onOpen }: { artifactId: string; onOpen: (
   );
 }
 
+/**
+ * plans/23 step 5: a file a python run wrote and nobody saved yet, under the answer. It opens in place
+ * with the same views as an output (a table is React, a page or document only in the sandboxed frame);
+ * it is the asker's own (the server checks), and saving it is a separate step (`save`).
+ */
+export function OutputPreview({ runId, name, kind, size }: { runId: string; name: string; kind: "markdown" | "html" | "table" | null; size: number }) {
+  const load = useAction(api.analysis.preview);
+  const [open, setOpen] = useState(false);
+  const [got, setGot] = useState<{ kind: string | null; content: string | null } | "gone" | null>(null);
+  const toggle = async () => {
+    const next = !open;
+    setOpen(next);
+    if (next && got === null) {
+      try {
+        const r = await load({ runId, name });
+        setGot({ kind: r.kind, content: r.content });
+      } catch {
+        setGot("gone");
+      }
+    }
+  };
+  const html = useMemo(() => (got && got !== "gone" && got.content ? (got.kind === "markdown" ? (marked.parse(got.content, { async: false }) as string) : got.kind === "html" ? got.content : "") : ""), [got]);
+  return (
+    <div className="overflow-hidden rounded-lg border border-dashed border-line bg-surface">
+      <button className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-sunken" onClick={() => void toggle()} aria-expanded={open} title={t("preview.open", { name })}>
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-sunken text-muted">
+          <Icon name={kind ? (KIND_ICON[kind] ?? "file") : "file"} size={15} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium" dir="auto">{name}</span>
+          <span className="meta block">{t("preview.unsaved")} · <span className="num">{size.toLocaleString()}</span> B</span>
+        </span>
+        <Icon name={open ? "up" : "down"} size={14} className="text-faint" />
+      </button>
+      {open && (
+        <div className="border-t border-rule">
+          {got === null && <p className="p-3 text-sm text-muted">…</p>}
+          {got === "gone" && <p className="p-3 text-sm text-muted">{t("preview.gone")}</p>}
+          {got && got !== "gone" && !got.content && <p className="p-3 text-sm text-muted">{t("preview.noView")}</p>}
+          {got && got !== "gone" && got.content && got.kind === "table" && (
+            <div className="h-80">
+              <TableView content={got.content} />
+            </div>
+          )}
+          {got && got !== "gone" && got.content && got.kind !== "table" && <SandboxedFrame title={name} html={html} className="h-80" />}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const WIDTH_KEY = "onespace.outputPanelWidth";
 function readWidth() {
   try {

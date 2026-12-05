@@ -21,6 +21,7 @@ const ABOUT: Record<string, Key> = {
   propose_record_set: "tools.about.proposeRecordSet",
   export_document: "tools.about.exportDocument",
   run_analysis: "tools.about.runAnalysis",
+  python: "tools.about.python",
   connect: "tools.about.connect",
 };
 

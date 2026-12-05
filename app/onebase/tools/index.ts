@@ -5,6 +5,8 @@ import { readFileTool } from "./read_file";
 import { searchDocumentsTool } from "./search_documents";
 import type { AppTool } from "./types";
 import { runAnalysisTool } from "./run_analysis";
+import { python } from "./python";
+import { save } from "./save";
 import { create_artifact } from "./create_artifact";
 import { update_artifact } from "./update_artifact";
 import { query_records } from "./query_records";
@@ -45,8 +47,9 @@ export const tools: Record<string, AppTool> = {
   // plans/17 §5: an Excel file in the chat becomes a record set (the server proposes, the user confirms)
   propose_record_set,
   export_document,
-  // Phase 5: sandbox analysis
-  run_analysis: runAnalysisTool,
+  // Phase 5 → plans/23 step 5: Python in the chat's sandbox session (a read), and keeping what it made (a write).
+  python,
+  save,
   // Phase 2 (RAG)
   [searchDocumentsTool.name]: searchDocumentsTool,
   [readFileTool.name]: readFileTool,
@@ -91,10 +94,10 @@ export const AGENT_TASK_TOOLS = ["ask_person", "wait_until"];
 export const MEMORY_TOOLS = ["remember", "recall"];
 /** Tools every agent gets, whatever its tool list: the user's own skills and the lists they can write (checked per call). */
 /** Tools that come with another one (never in an agent's list): connector_tools with connect. */
-export const COMPANION_TOOLS: Record<string, string> = { connector_tools: "connect" };
+export const COMPANION_TOOLS: Record<string, string> = { connector_tools: "connect", save: "python" };
 export const PERSONAL_TOOLS = ["create_skill", "use_skill", "create_list", "update_list", "read_list", "read_chat", "read_tasks", "create_task", "update_task", "notify_colleague", "publish_output", "write_app", "read_app", "test_app", "run_tool"];
 
-export { currentToolName } from "./renamed";
+export { currentToolName, renamedCall } from "./renamed";
 
 /**
  * A tool by name: the registry's, or a general one (plans/20). The general tools are kept apart from
@@ -102,7 +105,14 @@ export { currentToolName } from "./renamed";
  * workspace's toolMode "simple" (chat.ts).
  */
 export function getTool(name: string): AppTool | undefined {
-  return Object.hasOwn(tools, name) ? tools[name] : Object.hasOwn(generalTools, name) ? generalTools[name] : undefined;
+  return Object.hasOwn(tools, name) ? tools[name] : Object.hasOwn(generalTools, name) ? generalTools[name] : Object.hasOwn(LEGACY_TOOLS, name) ? LEGACY_TOOLS[name] : undefined;
 }
+
+/**
+ * Tools under a name the model is no longer offered, kept so what was made with them still works: a
+ * «نفّذ» card proposed before the rename runs as proposed (plans/23: run_analysis saved its outputs).
+ * A new call by an old name goes to the new tool (renamed.ts).
+ */
+export const LEGACY_TOOLS: Record<string, AppTool> = { run_analysis: runAnalysisTool };
 
 export { generalTools };

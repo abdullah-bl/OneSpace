@@ -43,6 +43,8 @@ export type AnalysisOutcome = {
   skill?: { name: string; version: number; script: string };
   /** plans/23: the chat's session (null: a one-shot run). */
   session: SessionInfo | null;
+  /** plans/23 step 5 (`python`): the /output files kept unsaved with the run (none are in `outputs`). */
+  pending: { name: string; size: number; preview: "markdown" | "html" | "table" | null }[];
 };
 
 type Begun = { code: string; inputSpaceIds: string[]; inputs: { fileId: string; storageId: string; name: string; size: number }[] };
@@ -56,7 +58,7 @@ export type SessionInfo = { state: "new" | "continued"; restarted: boolean; ende
  * the missing ones again), and a busy or full runner, or one without sessions, gets today's one-shot
  * run instead. Outside a chat (the UI's «شغّل», tests) it is always one-shot.
  */
-async function runCode(t: Pick<ToolContext, "ctx" | "userId" | "threadId">, runId: string, begun: Begun, limits: typeof RUN_LIMITS): Promise<{ res: SandboxResult; inputSha256: string[]; session: SessionInfo | null }> {
+async function runCode(t: Pick<ToolContext, "ctx" | "userId" | "threadId">, runId: string, begun: Begun, limits: typeof RUN_LIMITS): Promise<{ res: SandboxResult; inputSha256: string[]; session: SessionInfo | null; fromSpaceIds: string[] }> {
   const { ctx } = t;
   // Export: only the files `begin` approved, read by storage id inside OneBase.
   const bytesOf = new Map<string, Uint8Array>();
@@ -79,7 +81,7 @@ async function runCode(t: Pick<ToolContext, "ctx" | "userId" | "threadId">, runI
     const files = [];
     for (const input of begun.inputs) files.push(await withData(input));
     const res = await callSandbox({ code: begun.code, files, limits });
-    return { res, inputSha256: begun.inputs.map((i) => shaOf.get(i.storageId) ?? ""), session: null };
+    return { res, inputSha256: begun.inputs.map((i) => shaOf.get(i.storageId) ?? ""), session: null, fromSpaceIds: begun.inputSpaceIds };
   };
   const s = t.threadId ? await ctx.runQuery(internal.sandboxSessions.forRun, { userId: t.userId, threadId: t.threadId }) : null;
   if (!s) return await oneShot();
@@ -118,7 +120,7 @@ async function runCode(t: Pick<ToolContext, "ctx" | "userId" | "threadId">, runI
     const storageId = fromHere.get(`${f.name}\u0000${f.sha256}`) ?? before.get(`${f.name}\u0000${f.sha256}`);
     return { name: f.name, sha256: f.sha256, ...(storageId ? { storageId } : {}) };
   });
-  const { restarted } = await ctx.runMutation(internal.sandboxSessions.ran, {
+  const { restarted, spaceIds } = await ctx.runMutation(internal.sandboxSessions.ran, {
     key: s.key,
     userId: t.userId,
     threadId: t.threadId!,
@@ -129,10 +131,15 @@ async function runCode(t: Pick<ToolContext, "ctx" | "userId" | "threadId">, runI
     spaceIds: begun.inputSpaceIds as Id<"spaces">[],
     ...(res.sessionEnded ? { sessionEnded: res.sessionEnded } : {}),
   });
-  return { res, inputSha256: begun.inputs.map((i) => shaOf.get(i.storageId) ?? ""), session: { state: res.session, restarted, ...(res.sessionEnded ? { ended: res.sessionEnded } : {}) } };
+  return { res, inputSha256: begun.inputs.map((i) => shaOf.get(i.storageId) ?? ""), session: { state: res.session, restarted, ...(res.sessionEnded ? { ended: res.sessionEnded } : {}) }, fromSpaceIds: spaceIds };
 }
 
-export async function executeAnalysis(t: Pick<ToolContext, "ctx" | "userId" | "scopeSpaceIds" | "threadId" | "agentId">, args: RunAnalysisArgs): Promise<AnalysisOutcome> {
+/**
+ * Runs code in the sandbox on files the person can read. `preview` (the `python` tool, plans/23 step 5):
+ * a read, whose /output files stay with the run unsaved until `save`; otherwise (`run_analysis`, the
+ * UI's «شغّل») the outputs are saved in the target space as before.
+ */
+export async function executeAnalysis(t: Pick<ToolContext, "ctx" | "userId" | "scopeSpaceIds" | "threadId" | "agentId">, args: RunAnalysisArgs, opts: { preview?: boolean } = {}): Promise<AnalysisOutcome> {
   const { ctx } = t;
   if (!Array.isArray(args?.fileIds)) throw new OneBaseError("fileIds مطلوبة");
   // A skill's saved script runs as saved: the model names it, the code comes from the skill.
@@ -156,41 +163,26 @@ export async function executeAnalysis(t: Pick<ToolContext, "ctx" | "userId" | "s
     threadId: t.threadId,
     agentId: t.agentId,
     skill,
+    ...(opts.preview ? { preview: true } : {}),
   });
   const runId = begun.runId as Id<"runs">;
   try {
-    const { res, inputSha256, session } = await runCode(t, runId, begun, limits);
-    const outputs = [];
-    const artifacts = [];
-    for (const f of res.files ?? []) {
-      const bytes = Buffer.from(f.b64, "base64");
-      const storageId = await ctx.storage.store(new Blob([bytes]));
-      const art = artifactForOutput(f.name, new Uint8Array(bytes));
-      if (art && artifacts.length < MAX_ARTIFACTS) artifacts.push({ output: outputs.length, ...art });
-      outputs.push({ storageId, name: f.name, size: bytes.length, sha256: f.sha256 });
-    }
-    const { files: saved, artifactIds } = await ctx.runMutation(internal.analysis.finish, {
+    const { res, inputSha256, session, fromSpaceIds } = await runCode(t, runId, begun, limits);
+    const result = {
+      ok: res.ok,
+      exitCode: res.exitCode,
+      timedOut: res.timedOut,
+      oomKilled: res.oomKilled,
+      durationMs: res.durationMs,
+      outputTruncated: res.outputTruncated,
+      ...(res.error ? { error: res.error } : {}),
+      stdout: res.stdout ?? "",
+      stderr: res.stderr ?? "",
+      runtime: res.runtime,
+      limits: res.limits,
+    };
+    const base = {
       runId,
-      inputSha256,
-      result: {
-        ok: res.ok,
-        exitCode: res.exitCode,
-        timedOut: res.timedOut,
-        oomKilled: res.oomKilled,
-        durationMs: res.durationMs,
-        outputTruncated: res.outputTruncated,
-        ...(res.error ? { error: res.error } : {}),
-        stdout: res.stdout ?? "",
-        stderr: res.stderr ?? "",
-        runtime: res.runtime,
-        limits: res.limits,
-      },
-      outputs,
-      artifacts,
-    });
-    return {
-      runId,
-      ok: res.ok && saved.length === outputs.length,
       exitCode: res.exitCode,
       timedOut: res.timedOut,
       oomKilled: res.oomKilled,
@@ -201,11 +193,31 @@ export async function executeAnalysis(t: Pick<ToolContext, "ctx" | "userId" | "s
       targetName: begun.targetName,
       inputSpaceIds: begun.inputSpaceIds,
       inputs: begun.inputs.map((i) => ({ fileId: i.fileId, name: i.name })),
-      outputs: saved,
-      artifactIds,
       skill,
       session,
     };
+    if (opts.preview) {
+      const outputs = [];
+      for (const f of res.files ?? []) {
+        const bytes = Buffer.from(f.b64, "base64");
+        const storageId = await ctx.storage.store(new Blob([bytes]));
+        const kind = artifactForOutput(f.name, new Uint8Array(bytes))?.kind;
+        outputs.push({ storageId, name: f.name, size: bytes.length, sha256: f.sha256, ...(kind ? { preview: kind as "markdown" | "html" | "table" } : {}) });
+      }
+      const done = await ctx.runMutation(internal.analysis.finishPreview, { runId, inputSha256, result, outputs, fromSpaceIds: fromSpaceIds as Id<"spaces">[] });
+      return { ...base, ok: res.ok, outputs: [], artifactIds: [], pending: done.outputs };
+    }
+    const outputs = [];
+    const artifacts = [];
+    for (const f of res.files ?? []) {
+      const bytes = Buffer.from(f.b64, "base64");
+      const storageId = await ctx.storage.store(new Blob([bytes]));
+      const art = artifactForOutput(f.name, new Uint8Array(bytes));
+      if (art && artifacts.length < MAX_ARTIFACTS) artifacts.push({ output: outputs.length, ...art });
+      outputs.push({ storageId, name: f.name, size: bytes.length, sha256: f.sha256 });
+    }
+    const { files: saved, artifactIds } = await ctx.runMutation(internal.analysis.finish, { runId, inputSha256, result, outputs, artifacts });
+    return { ...base, ok: res.ok && saved.length === outputs.length, outputs: saved, artifactIds, pending: [] };
   } catch (e) {
     const message = e instanceof SandboxUnavailable ? e.message : "فشل التشغيل";
     await ctx.runMutation(internal.analysis.fail, { runId, error: message });
@@ -233,11 +245,18 @@ export function summarize(r: AnalysisOutcome): string {
   lines.push(`المدخلات: ${r.inputs.map((i) => i.name).join("، ") || "لا شيء"}`);
   if (r.stdout.trim()) lines.push("المخرج النصي:", clip(r.stdout.trim(), 20_000));
   if (!r.ok && r.stderr.trim()) lines.push("الأخطاء:", clip(r.stderr.trim().split("\n").slice(-30).join("\n"), 6000));
-  if (r.outputs.length) lines.push(`ملفات المخرجات (حُفظت في ${r.targetName}):`, ...r.outputs.map((o) => `- ${o.name} (fileId: ${o.fileId}, ${o.size} بايت)`));
-  else if (r.ok) lines.push("لم يُحفظ أي ملف في هذا التشغيل (لم يُكتب شيء في /output).");
+  const pending = r.pending ?? [];
+  if (pending.length)
+    lines.push(
+      "ملفات جديدة في /output (لم تُحفظ بعد؛ يرى المستخدم معاينتها في المحادثة):",
+      ...pending.map((o) => `- ${o.name} (${o.size} بايت)`),
+      'لحفظ ملف منها في مساحة: save مع output="<اسمه>" (أو write على outputs/<اسمه> مع from="/output/<اسمه>"). احفظ ما طلبه المستخدم أو ما يلزم أن يبقى فقط.',
+    );
+  else if (r.outputs.length) lines.push(`ملفات المخرجات (حُفظت في ${r.targetName}):`, ...r.outputs.map((o) => `- ${o.name} (fileId: ${o.fileId}, ${o.size} بايت)`));
+  else if (r.ok) lines.push(r.session ? "لم يُكتب ملف جديد في /output في هذا التشغيل." : "لم يُحفظ أي ملف في هذا التشغيل (لم يُكتب شيء في /output).");
   if (r.artifactIds.length) lines.push(`مخرجات معروضة في اللوحة الجانبية: ${r.artifactIds.map((id) => `artifactId=${id}`).join("، ")}`);
   // The model can't see the images it made; without this it guesses (wrongly) that Arabic failed.
-  if (r.outputs.some((o) => /\.(png|jpe?g|svg|pdf)$/i.test(o.name)))
+  if ([...r.outputs, ...pending].some((o) => /\.(png|jpe?g|svg|pdf)$/i.test(o.name)))
     lines.push("ملاحظة: الخطوط العربية وربط الحروف واتجاه النص تُضبط تلقائياً في هذه البيئة، فالنصوص العربية في الرسوم تظهر صحيحة. لا تقل إنها لا تظهر أو تحتاج إصلاحاً.");
   return lines.join("\n");
 }

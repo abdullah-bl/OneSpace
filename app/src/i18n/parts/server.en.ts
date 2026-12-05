@@ -45,6 +45,8 @@ export const serverEn = {
   "tool.test_app": "Trying the app in a browser…",
   "tool.connect": "Using a connector…",
   "tool.run_tool": "Running a made tool…",
+  "tool.python": "Running Python…",
+  "tool.save": "Saving the output…",
 
   "note.taskNew": "New task: {title}",
   "note.taskAssigned": "A task was assigned to you: {title}",

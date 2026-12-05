@@ -96,6 +96,8 @@ export type ToolResult = {
   proposals?: PendingWrite[];
   /** plans/21 §6 (run_tool): writes the script made at once, each with its own «تراجع». */
   autoRuns?: AutoRun[];
+  /** plans/23 step 5 (python): what the run wrote to /output, unsaved; the chat shows the asker a preview. */
+  previews?: { runId: string; name: string; kind: "markdown" | "html" | "table" | null; size: number }[];
 };
 
 export type AppTool<Args = any> = {

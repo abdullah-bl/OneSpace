@@ -83,6 +83,9 @@ export function stepsOf(tool: string, args: unknown): Step[] | null {
       return [{ action: a.appId ? "edit" : "create", thing: "output", undo: true }];
     case "run_analysis":
       return [{ action: "run", thing: "output", undo: true }];
+    // plans/23 step 5: running python is a read (no steps); keeping one of its files is creating an output.
+    case "save":
+      return [{ action: "create", thing: "output", undo: true }];
     case "create_list":
       return [{ action: "create", thing: "list", undo: true }];
     case "update_list": {

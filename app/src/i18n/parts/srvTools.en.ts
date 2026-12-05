@@ -13,6 +13,9 @@ export const srvToolsEn = {
   "tool.share": "Sharing…",
 
   "srv.general.skillFileSaved": "Saved {file} in /{skill}",
+  "srv.save.saved": "Saved {name} in {space}",
+  "srv.save.mySpace": "My space",
+  "srv.save.gone": "This file is no longer there; run the analysis again.",
   "srv.general.skillFileEdited": "Edited {file} in /{skill}",
   "srv.general.memoryEdited": "Memory: corrected {changed}, removed {removed}.",
 } satisfies Partial<Record<keyof typeof srvToolsAr, string>>;

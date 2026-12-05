@@ -433,6 +433,11 @@ export default defineSchema({
     threadId: v.optional(v.string()),
     agentId: v.optional(v.string()),
     skill: v.optional(v.object({ id: v.string(), name: v.string(), version: v.number(), script: v.string() })), // a skill's saved script, rerun (plans/09 §2)
+    // plans/23 step 5: a `python` run is a read. Its /output files are kept here, unsaved, until `save`
+    // puts one in a space; `preview` is the kind the chat can show (lib/outputArtifacts.ts).
+    pending: v.optional(v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), sha256: v.string(), preview: v.optional(v.union(v.literal("markdown"), v.literal("html"), v.literal("table"))) }))),
+    // Every space whose files the run's session had loaded (its data may be in any output): what saving checks.
+    fromSpaceIds: v.optional(v.array(v.id("spaces"))),
     createdAt: v.number(),
     finishedAt: v.optional(v.number()),
   })
@@ -615,6 +620,8 @@ export default defineSchema({
     // another language; `text` keeps its exact Arabic for the model and Arabic readers.
     textMsg: v.optional(v.any()),
     parts: v.optional(v.array(v.object({ agent: v.string(), goal: v.string(), text: v.string(), ok: v.boolean(), ms: v.number() }))), // sub-agents' work this answer was merged from (plans/08 §A)
+    // plans/23 step 5: what a `python` run in this answer wrote and didn't save: shown to the asker as a preview.
+    previews: v.optional(v.array(v.object({ runId: v.string(), name: v.string(), kind: v.union(v.literal("markdown"), v.literal("html"), v.literal("table"), v.null()), size: v.number() }))),
     routed: v.optional(v.boolean()), // answered by an agent the router chose
     skillName: v.optional(v.string()), // the asker's "/name" skill applied to this answer
     steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))),

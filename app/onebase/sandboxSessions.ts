@@ -87,7 +87,7 @@ export const ran = internalMutation({
     else await ctx.db.insert("sandboxSessions", { key: a.key, userId: a.userId, threadId: a.threadId, ...(a.taskId ? { taskId: a.taskId } : {}), startedAt: now, ...patch });
     // This run ended it (timeout, out of memory…): the next run starts a new one and says so.
     if (a.sessionEnded) await writeAudit(ctx, { userId: a.userId, action: "sandbox.session.end", resourceType: "sandboxSession", resourceId: a.key, detail: { reason: a.sessionEnded, runs: patch.runs } });
-    return { restarted };
+    return { restarted, spaceIds: spaceIds as string[] };
   },
 });
 

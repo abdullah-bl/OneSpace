@@ -14,6 +14,10 @@ export const srvToolsAr = {
 
   // Result lines on the action card
   "srv.general.skillFileSaved": "حُفظ {file} في /{skill}",
+  // plans/23 step 5: a python output kept in a space.
+  "srv.save.saved": "حُفظ {name} في {space}",
+  "srv.save.mySpace": "مساحتي",
+  "srv.save.gone": "لم يعد هذا الملف موجوداً؛ شغّل التحليل من جديد.",
   "srv.general.skillFileEdited": "عُدّل {file} في /{skill}",
   "srv.general.memoryEdited": "الذاكرة: صُحّح {changed} سطراً وحُذف {removed}.",
 } as const;

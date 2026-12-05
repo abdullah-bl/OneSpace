@@ -7,6 +7,10 @@ import { ar } from "../src/i18n/ar";
 import { Server, must } from "./harness";
 import { addFile, buildFixture, type Fixture } from "./fixture";
 import { sandboxAvailable, startRunner, type Runner } from "./sandbox";
+import { aiEnv, startFakeAI, type FakeAI } from "./fake-ai";
+import { ask } from "./rag-helpers";
+import { publishedAgent, proposalsOf } from "./agents-helpers";
+import { SPACE_NAMES } from "./fixture";
 
 const HAS_SANDBOX = await sandboxAvailable();
 if (!HAS_SANDBOX) console.warn("[python-sessions] Docker or onespace-sandbox image missing: tests skipped");
@@ -14,16 +18,19 @@ if (!HAS_SANDBOX) console.warn("[python-sessions] Docker or onespace-sandbox ima
 let s: Server;
 let f: Fixture;
 let runner: Runner | undefined;
+let ai: FakeAI;
 
 beforeAll(async () => {
   if (HAS_SANDBOX) runner = await startRunner();
-  s = await new Server().start();
+  ai = startFakeAI();
+  s = await new Server(undefined, aiEnv(ai)).start();
   f = await buildFixture(s);
 }, 120_000);
 
 afterAll(async () => {
   await s?.stop();
   await runner?.stop();
+  ai?.stop();
 });
 
 const T = 120_000;
@@ -160,6 +167,118 @@ describe.skipIf(!HAS_SANDBOX)("sessions in the app (plans/23 step 4)", () => {
       expect(out.ok).toBe(true);
       expect(await runnerSessions()).toEqual(before);
       expect((await sessionsOf("mem")).some((x) => x.threadId === a)).toBe(false);
+    },
+    T,
+  );
+});
+
+describe.skipIf(!HAS_SANDBOX)("python runs, save keeps (plans/23 step 5)", () => {
+  let csv: string;
+  let sens: string;
+  const tok = (k: string) => f.tokens[k as keyof typeof f.tokens]!;
+  const NOTE = "open('/output/note.md','w').write('# ملخص\\n\\nالمجموع 40')\nprint('DONE')";
+  beforeAll(async () => {
+    csv = await addFile(s, f.tokens.mgr!, f.spaces.S_plain, "أسعار.csv", "item,price\nA,10\nB,30\n");
+    sens = await addFile(s, f.tokens.mgr!, f.spaces.S_sens, "سري.csv", "x\n1\n2\n");
+  });
+
+  /** An agent whose model calls `tool` with `args` once. */
+  const agent = (name: string, tool: string, args: unknown) =>
+    publishedAgent(s, tok("admin"), { name, allowedTools: ["python"], maxSteps: 2, instructions: `CALL_TOOL ${tool} ${JSON.stringify(args)}` });
+  const filesIn = async (sp: "S_plain" | "S_sens") => must(await s.call("query", "files:list", { spaceId: f.spaces[sp] }, tok("mgr"))) as { _id: string; name: string }[];
+
+  test(
+    "python in a shared chat runs without a card; its output is a preview only the asker sees, not a file",
+    async () => {
+      const id = await agent("محلل-PY1", "python", { code: NOTE, files: [csv] });
+      const t = must(await s.call("mutation", "chat:createThread", { spaceId: f.spaces.S_plain, agentId: id }, tok("mem")));
+      const a = await ask(s, tok("mem"), t, "حلّل PY-1", 60_000);
+      expect(await proposalsOf(s, tok("mem"), t)).toEqual([]);
+      expect(a.toolRuns.map((r: any) => r.name)).toContain("python");
+      const mine = a.raw.messages.at(-1);
+      expect(mine.previews.map((p: any) => p.name)).toEqual(["note.md"]);
+      const theirs = must(await s.call("query", "chat:messages", { threadId: t }, tok("mgr"))).messages.find((m: any) => m.id === mine.id);
+      expect(theirs.previews).toEqual([]);
+      expect((await filesIn("S_plain")).some((x) => x.name === "note.md")).toBe(false);
+      const p = must(await s.call("action", "analysis:preview", { runId: mine.previews[0].runId, name: "note.md" }, tok("mem")));
+      expect([p.kind, p.content]).toEqual(["markdown", "# ملخص\n\nالمجموع 40"]);
+      expect((await s.call("action", "analysis:preview", { runId: mine.previews[0].runId, name: "note.md" }, tok("mgr"))).ok).toBe(false);
+      expect((await audit("sandbox.run.done")).some((x: any) => x.detail?.outputNames?.includes("note.md"))).toBe(true);
+    },
+    T,
+  );
+
+  test(
+    "save to a shared space asks; to my own space it runs at once and «تراجع» removes the file; saving is audited",
+    async () => {
+      const id = await agent("حافظ-SV1", "save", { output: "note.md" });
+      const t = must(await s.call("mutation", "chat:createThread", { spaceId: f.spaces.S_plain, agentId: id }, tok("mem")));
+      must(await call("mem", "python", { code: NOTE, files: [csv] }, t));
+      await ask(s, tok("mem"), t, "احفظ SV-1", 60_000);
+      const [card] = await proposalsOf(s, tok("mem"), t);
+      expect([card.tool, card.state, card.auto]).toEqual(["save", "pending", false]);
+      expect(card.args.spaceId).toBe(f.spaces.S_plain);
+      must(await s.call("action", "chat:confirmProposal", { proposalId: card.id }, tok("mem")));
+      expect((await filesIn("S_plain")).some((x) => x.name === "note.md")).toBe(true);
+      expect((await audit("sandbox.save")).length).toBeGreaterThan(0);
+
+      const mineId = await agent("حافظ-SV2", "save", { output: "note.md", to: "/me", name: "ملخصي.md" });
+      const t2 = must(await s.call("mutation", "chat:createThread", { agentId: mineId }, tok("mem")));
+      must(await call("mem", "python", { code: NOTE, files: [csv] }, t2));
+      await ask(s, tok("mem"), t2, "احفظ SV-2", 60_000);
+      const [p] = await proposalsOf(s, tok("mem"), t2);
+      expect([p.tool, p.state, p.auto]).toEqual(["save", "executed", true]);
+      const own = async () => must(await s.call("query", "files:list", { spaceId: f.spaces.P_mem }, tok("mem"))) as { name: string }[];
+      expect((await own()).some((x) => x.name === "ملخصي.md")).toBe(true);
+      must(await s.call("mutation", "chat:undo", { proposalId: p.id }, tok("mem")));
+      expect((await own()).some((x) => x.name === "ملخصي.md")).toBe(false);
+    },
+    T,
+  );
+
+  test(
+    "a reader can run python on a space's file but not save into it; sensitive data is saved only in its space",
+    async () => {
+      const id = await agent("حافظ-SV3", "save", { output: "note.md", to: `/spaces/${SPACE_NAMES.S_plain}` });
+      const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("rdr")));
+      const run = must(await call("rdr", "python", { code: NOTE, files: [csv] }, t));
+      expect(run.content).toContain("DONE");
+      await ask(s, tok("rdr"), t, "احفظ SV-3", 60_000);
+      expect(await proposalsOf(s, tok("rdr"), t)).toEqual([]);
+
+      const before = (await filesIn("S_plain")).length;
+      const out = await agent("حافظ-SV4", "save", { output: "secret.md", to: `/spaces/${SPACE_NAMES.S_plain}` });
+      const t2 = must(await s.call("mutation", "chat:createThread", { agentId: out }, tok("mem")));
+      must(await call("mem", "python", { code: "import pandas as pd\nopen('/output/secret.md','w').write(str(pd.read_csv('/input/سري.csv')['x'].sum()))", files: [sens] }, t2));
+      await ask(s, tok("mem"), t2, "احفظ SV-4", 60_000);
+      expect(await proposalsOf(s, tok("mem"), t2)).toEqual([]);
+      expect((await filesIn("S_plain")).length).toBe(before);
+      // With no `to`, it goes where it came from: a card for the sensitive space.
+      const home = await agent("حافظ-SV5", "save", { output: "secret.md" });
+      const t3 = must(await s.call("mutation", "chat:createThread", { agentId: home }, tok("mem")));
+      must(await call("mem", "python", { code: "open('/output/secret.md','w').write('x')", files: [sens] }, t3));
+      await ask(s, tok("mem"), t3, "احفظ SV-5", 60_000);
+      const [c] = await proposalsOf(s, tok("mem"), t3);
+      expect([c.tool, c.state, c.args.spaceId]).toEqual(["save", "pending", f.spaces.S_sens]);
+    },
+    T,
+  );
+
+  test(
+    "an old run_analysis call (fileIds) runs as python, with no card",
+    async () => {
+      const id = await publishedAgent(s, tok("admin"), { name: "قديم-RA1", allowedTools: ["python"], maxSteps: 2, instructions: `CALL_TOOL run_analysis ${JSON.stringify({ code: "print('OLD', 1+1)", fileIds: [csv] })}` });
+      const t = must(await s.call("mutation", "chat:createThread", { spaceId: f.spaces.S_plain, agentId: id }, tok("mem")));
+      await ask(s, tok("mem"), t, "قديم RA-1", 60_000);
+      expect(await proposalsOf(s, tok("mem"), t)).toEqual([]);
+      expect(JSON.stringify(ai.requests.filter((r) => JSON.stringify(r.body.messages ?? []).includes("قديم RA-1")))).toContain("OLD 2");
+
+      // write on outputs/<name> with `from` is save.
+      const t2 = await thread("mem", f.spaces.S_plain);
+      must(await call("mem", "python", { code: "open('/output/from.md','w').write('# من الجلسة')", files: [] }, t2));
+      const w = must(await call("mem", "write", { path: "outputs/من-الجلسة.md", from: "/output/from.md" }, t2));
+      expect(w.undo.deleteFiles.length).toBe(1);
+      expect((await filesIn("S_plain")).some((x) => x.name === "من-الجلسة.md")).toBe(true);
     },
     T,
   );

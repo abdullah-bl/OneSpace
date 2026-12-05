@@ -21,7 +21,7 @@ export const create_artifact: AppTool<Args> = {
     "a few short bullets per slide (not paragraphs). Presenter notes for a slide go after a line starting \"ملاحظات:\". The user presents it full screen from the panel " +
     "and can download it as PowerPoint. Raw HTML in slides is shown as text. " +
     "Every table in an output is interactive automatically: a search box, sortable columns and a row count. So for a searchable or sortable page of data, " +
-    "make a table output (or an HTML page with a <table>) — never paste page code into the chat. For a whole spreadsheet, use run_analysis to write the HTML/CSV to /output. " +
+    "make a table output (or an HTML page with a <table>) — never paste page code into the chat. For a whole spreadsheet, use python to write the HTML/CSV to /output (and save to keep it). " +
     "List the files/record sets/artifacts it was built from in `sources`; it is saved in their space (or the user's personal space). " +
     "Outputs are not official documents: certificates are only produced with fill_template. " +
     "Anything people must answer, fill in, choose or compute (a quiz, placement test, survey, registration, calculator) is NOT an output: its scripts don't run here. " +
