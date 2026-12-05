@@ -18,10 +18,12 @@ import { effectiveLimits, type Config, type Limits } from "./config";
 
 export const MARKER = "@@ONESPACE_RESULT@@";
 const CONTAINER_UID = "10001:10001";
-// Containers carry this runner's label, and start-up cleanup removes only containers with it. Each
-// runner process on one Docker host needs its own SANDBOX_INSTANCE (tests start several at once);
-// otherwise a starting runner would remove the containers another one is running.
-const LABEL = `onespace.sandbox=${(process.env.SANDBOX_INSTANCE ?? "1").replace(/[^\w.-]/g, "_")}`;
+/**
+ * Containers (one-shot runs and sessions) carry this runner's label, and start-up cleanup removes only
+ * containers with it. Each runner process on one Docker host needs its own SANDBOX_INSTANCE (tests
+ * start several at once); otherwise a starting runner would remove the containers another one runs.
+ */
+export const instanceLabel = (cfg: Pick<Config, "instance">) => `onespace.sandbox=${cfg.instance}`;
 /** Time Docker needs to create/start/stop a container, on top of the code's own limit. */
 const STARTUP_GRACE_MS = 8_000;
 /**
@@ -78,7 +80,7 @@ export function dockerEnv(): Record<string, string | undefined> {
   return { ...env, DOCKER_HOST: dockerHost };
 }
 
-async function docker(args: string[], timeoutMs = 30_000): Promise<{ code: number; stdout: string; stderr: string }> {
+export async function docker(args: string[], timeoutMs = 30_000): Promise<{ code: number; stdout: string; stderr: string }> {
   const p = Bun.spawn(["docker", ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: dockerEnv() });
   const timer = setTimeout(() => p.kill(9), timeoutMs);
   const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
@@ -169,9 +171,10 @@ export function parseImageLabels(json: string): ImageInfo {
   return { version: Number.isInteger(v) && v > 0 ? v : null, features };
 }
 
-/** Removes containers left behind by a previous runner process (crash, kill -9). */
-export async function removeStaleContainers() {
-  const r = await docker(["ps", "-aq", "--filter", `label=${LABEL}`]);
+/** Removes containers left behind by a previous runner process with this instance label (crash,
+ *  kill -9, restart): one-shot runs and every session container alike. */
+export async function removeStaleContainers(cfg: Pick<Config, "instance">) {
+  const r = await docker(["ps", "-aq", "--filter", `label=${instanceLabel(cfg)}`]);
   const ids = r.stdout.split(/\s+/).filter(Boolean);
   if (ids.length) await docker(["rm", "-f", ...ids]);
 }
@@ -191,7 +194,7 @@ export function safeInputName(name: string, taken: Set<string>): string {
 }
 
 /** Reads a stream up to `max` bytes; returns what was read and whether more was discarded. */
-async function readCapped(stream: ReadableStream<Uint8Array>, max: number, onOverflow: () => void) {
+export async function readCapped(stream: ReadableStream<Uint8Array>, max: number, onOverflow: () => void) {
   const chunks: Uint8Array[] = [];
   let size = 0;
   let overflow = false;
@@ -224,6 +227,52 @@ export function expectations(limits: Limits, runtime: string) {
     // gVisor is its own kernel: its seccomp/cgroup view differs and it enforces those from outside.
     kernelChecks: runtime !== "runsc",
   };
+}
+
+/**
+ * `docker run` arguments, the same isolation for a one-shot run and a session: every mount read-only
+ * (`mounts`: container path → host directory), tmpfs /tmp, /output and /dev/shm with size caps, the
+ * label of this runner instance, and what entry.py must find applied (SANDBOX_EXPECT). `command`
+ * follows the image (a session passes `--session`).
+ */
+export function containerArgs(
+  cfg: Pick<Config, "image" | "instance">,
+  o: { name: string; limits: Limits; runtime: string; mounts: Record<string, string>; labels?: string[]; command?: string[] },
+): string[] {
+  const outputBytes = o.limits.outputMb * 1024 * 1024;
+  const { limits, runtime } = o;
+  return [
+    "run",
+    "--name", o.name,
+    "--label", instanceLabel(cfg),
+    ...(o.labels ?? []).flatMap((l) => ["--label", l]),
+    "--runtime", runtime,
+    "--init",
+    "--network", "none",
+    "--read-only",
+    "--user", CONTAINER_UID,
+    "--cap-drop", "ALL",
+    "--security-opt", "no-new-privileges",
+    "--memory", `${limits.memoryMb}m`,
+    "--memory-swap", `${limits.memoryMb}m`,
+    "--cpus", String(limits.cpus),
+    "--pids-limit", String(runtime === "runsc" ? limits.pids + GVISOR_PIDS_OVERHEAD : limits.pids),
+    "--ulimit", "nofile=256:256",
+    "--ulimit", "core=0:0",
+    "--ipc", "none",
+    "--log-driver", "none",
+    "--hostname", "sandbox",
+    "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777",
+    "--tmpfs", `/output:rw,nosuid,nodev,noexec,size=${limits.outputMb}m,mode=1777`,
+    // Some engines (kiri) still give a 64 MB /dev/shm with --ipc none: replace it with a 1 MB one.
+    "--tmpfs", "/dev/shm:rw,nosuid,nodev,noexec,size=1m,mode=1777",
+    ...Object.entries(o.mounts).flatMap(([target, source]) => ["--mount", `type=bind,source=${source},target=${target},readonly`]),
+    "--env", `SANDBOX_TIMEOUT_MS=${limits.timeoutMs}`,
+    "--env", `SANDBOX_OUTPUT_MAX=${outputBytes}`,
+    "--env", `SANDBOX_EXPECT=${JSON.stringify(expectations(limits, runtime))}`,
+    cfg.image,
+    ...(o.command ?? []),
+  ];
 }
 
 export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunResult> {
@@ -270,38 +319,12 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
     if (bridgeSpec) bridge = await openBridge(dir, bridgeSpec);
 
     const outputBytes = limits.outputMb * 1024 * 1024;
-    const args = [
-      "run",
-      "--name", name,
-      "--label", LABEL,
-      "--runtime", runtime,
-      "--init",
-      "--network", "none",
-      "--read-only",
-      "--user", CONTAINER_UID,
-      "--cap-drop", "ALL",
-      "--security-opt", "no-new-privileges",
-      "--memory", `${limits.memoryMb}m`,
-      "--memory-swap", `${limits.memoryMb}m`,
-      "--cpus", String(limits.cpus),
-      "--pids-limit", String(runtime === "runsc" ? limits.pids + GVISOR_PIDS_OVERHEAD : limits.pids),
-      "--ulimit", "nofile=256:256",
-      "--ulimit", "core=0:0",
-      "--ipc", "none",
-      "--log-driver", "none",
-      "--hostname", "sandbox",
-      "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777",
-      "--tmpfs", `/output:rw,nosuid,nodev,noexec,size=${limits.outputMb}m,mode=1777`,
-      // Some engines (kiri) still give a 64 MB /dev/shm with --ipc none: replace it with a 1 MB one.
-      "--tmpfs", "/dev/shm:rw,nosuid,nodev,noexec,size=1m,mode=1777",
-      "--mount", `type=bind,source=${inputDir},target=/input,readonly`,
-      "--mount", `type=bind,source=${codeDir},target=/code,readonly`,
-      ...(bridge ? ["--mount", `type=bind,source=${bridge.dir},target=/bridge,readonly`] : []),
-      "--env", `SANDBOX_TIMEOUT_MS=${limits.timeoutMs}`,
-      "--env", `SANDBOX_OUTPUT_MAX=${outputBytes}`,
-      "--env", `SANDBOX_EXPECT=${JSON.stringify(expectations(limits, runtime))}`,
-      cfg.image,
-    ];
+    const args = containerArgs(cfg, {
+      name,
+      limits,
+      runtime,
+      mounts: { "/input": inputDir, "/code": codeDir, ...(bridge ? { "/bridge": bridge.dir } : {}) },
+    });
     const proc = Bun.spawn(["docker", ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: dockerEnv() });
     let killedByRunner = false;
     const kill = () => {

@@ -1,6 +1,7 @@
 # sandbox-runner
 
-A small standalone Bun HTTP service that runs analysis code in a fresh Docker container per run.
+A small standalone Bun HTTP service that runs analysis code in a fresh Docker container per run, or
+in a session that keeps its variables between runs (see *Sessions*).
 It is the **only** process with Docker access: OneBase never gets the Docker socket. OneBase sends
 the code plus the bytes of files it already checked with `access.ts`; the runner never sees the
 database (plans/02 rule 7).
@@ -10,7 +11,7 @@ database (plans/02 rule 7).
 ```bash
 cd sandbox-runner
 bun install
-bun run build-image                       # docker build -t onespace-sandbox:6 image  (needs internet once)
+bun run build-image                       # docker build -t onespace-sandbox:7 image  (needs internet once)
 export SANDBOX_SECRET="$(openssl rand -hex 32)"
 bun run start                             # http://127.0.0.1:8787
 ```
@@ -31,12 +32,15 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 |---|---|---|
 | `SANDBOX_SECRET` | — (required, ≥16 chars) | shared secret, `Authorization: Bearer …` |
 | `SANDBOX_HOST` / `SANDBOX_PORT` | `127.0.0.1` / `8787` | keep it on loopback |
-| `SANDBOX_IMAGE` | `onespace-sandbox:6` | the run image; its real version is read from its labels |
+| `SANDBOX_IMAGE` | `onespace-sandbox:7` | the run image; its real version is read from its labels |
 | `SANDBOX_DOCKER_HOST` | — (the docker CLI's default) | engine API socket, e.g. `unix:///run/kiri/docker.sock` (see *Other engines*) |
 | `SANDBOX_RUNTIME` | `auto` | `auto` uses gVisor (`runsc`) when the engine lists it, else the engine's default; `runc`/`runsc` are refused (503, `/health` `ok: false`) if the engine doesn't list them |
 | `SANDBOX_REQUIRE_GVISOR` | `off` | `on`: every run is refused (503, `reason: "gvisorRequired"`) and `/health` says `ok: false` unless the runtime is `runsc`; can't be combined with `SANDBOX_RUNTIME=runc` |
 | `SANDBOX_MAX_CONCURRENCY` | `2` | containers at once; extra runs wait |
-| `SANDBOX_INSTANCE` | `1` | this runner's container label; give each runner on one Docker host its own |
+| `SANDBOX_INSTANCE` | `1` | this runner's container label (runs and sessions); give each runner on one Docker host its own |
+| `SANDBOX_MAX_SESSIONS` | `8` | sessions at once; a new one ends the longest-idle session, never a busy one; all busy: 503 `sessionsFull` |
+| `SANDBOX_SESSION_IDLE_MS` / `SANDBOX_SESSION_MAX_AGE_MS` | 1200000 / 7200000 | a session ends after 20 min without a run, or 2 h after it started (never during a run) |
+| `SANDBOX_SESSION_DISK_MB` | `SANDBOX_MAX_INPUT_MB` + `SANDBOX_MAX_OUTPUT_MB` | a session's `/input` and `/output` together |
 | `SANDBOX_MAX_TIMEOUT_MS` / `_MEMORY_MB` / `_CPUS` / `_PIDS` / `_OUTPUT_MB` | 120000 / 2048 / 2 / 256 / 50 | ceilings; request limits are clamped to them |
 | `SANDBOX_MAX_INPUT_MB` | `100` | total input bytes per run |
 | `SANDBOX_WORKDIR` | `$TMPDIR/onespace-sandbox` | per-run input/code dirs, deleted after each run |
@@ -84,6 +88,60 @@ and `/health`'s `gvisor.bridge` is `false` (see *gVisor*).
 - `POST /run` with `Authorization: Bearer $SANDBOX_SECRET`, body
   `{ code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb }, bridge?: { url, token } }` →
   `{ ok, exitCode, timedOut, oomKilled, durationMs, stdout, stderr, stdoutTruncated, files: [{ name, size, sha256, b64 }], outputBytes, outputTruncated, error?, limits, runtime, image, inputs: [{ name, size, sha256 }] }`.
+- `POST /sessions/:key/run` (protocol 2, image 7): the same body and result as `/run`, plus
+  `session: "new" | "continued"`, `received` (the names this run wrote into `/input`), `removed` (the
+  `/output` files gone since the last run), `exception?` (the cell's error in one line) and
+  `sessionEnded?` (`timeout`, `oom`, `exited`, `output`, …: this run ended the session). A file the session
+  already has may be sent as `{ name, sha256 }`; `inputs` lists every file in the session's `/input`,
+  `files` only the `/output` files new or changed since the last run. Refusals carry a `reason`:
+  409 `missingFiles` (`missing: [names]`, `session`: send those with `b64`), 413 `sessionDiskFull`,
+  503 `sessionsFull` (every session busy), 503 `sessionsUnsupported` (the image has no sessions).
+  `:key` is an opaque hash from the app, `[A-Za-z0-9_-]{16,128}`.
+- `DELETE /sessions/:key` → `{ ended }` (ends it even during a run; that run says the session ended).
+- `GET /sessions` → `{ sessions: [{ key, ageMs, idleMs, busy, runs, memoryBytes, memoryLimitBytes }], max }`:
+  no code, no files, no output.
+
+## Sessions (image 7, plans/23 step 3)
+
+A session is one container that keeps its Python variables between runs (one per chat and person;
+the app makes the key). The first run with a key starts it: the same `docker run` isolation as a
+one-shot run (`containerArgs` in `src/docker.ts`), with `entry.py --session` and no `/code`. The memory,
+CPU, pids and `/output` size of the first run are held for the session's life; each run has its own
+time limit. Mounted read-only: `/input` (the session's files), `/bridge` and `/session`.
+
+- **Isolation check once, first.** `entry.py --session` runs the same check as a one-shot run before
+  anything else (`/session` must be read-only, there is no `/code`). A session that fails it reports
+  the failures and exits: it never runs a cell, and the run's result is
+  `error: "sandbox isolation check failed: …"`.
+- **Cells.** The runner listens on `/session/session.sock` in the session's own folder; the container
+  connects (under gVisor this needs `--host-uds=open`, as the bridge does), says hello, and gets one cell
+  (one JSON line) at a time. It runs with `exec` in one namespace (a module named `__main__`), with
+  stdout and stderr captured at the file-descriptor level (64 KB each, subprocesses included); like a
+  notebook, a last line that is an expression prints its value. An error goes to stderr as a traceback
+  of the cell's own lines and does not end the session; neither does `sys.exit`. Processes a cell leaves
+  running are killed and reaped after it: a session keeps variables, not processes (threads stay).
+  Environment, fonts and the Arabic chart hook (`sitecustomize.py`) are the same as in a one-shot run.
+- **Time.** A run that outlives its limit (+1.5 s) ends the whole session: the container is removed,
+  never just the cell, and the next run says `session: "new"`. Out of memory, the process ending, or
+  an output over the limit end it the same way.
+- **Files.** Runs send only what the session lacks; the rest by `sha256`. Same name and hash: nothing is
+  written; same hash under another name: copied; same name with new bytes: replaced. `/input` and
+  `/output` together are held to `SANDBOX_SESSION_DISK_MB`.
+- **The bridge.** A session run that carries `bridge` opens its own socket in the session's `/bridge`
+  with that run's token, and removes it when the run ends. Between runs there is no socket, and nothing
+  in the runner or the container keeps a token (the container never sees it).
+- **Room.** At most `SANDBOX_MAX_SESSIONS`; a new session ends the one idle the longest, never a busy one
+  (a run going or queued); when every session is busy the run is refused (`sessionsFull`). Runs into
+  one session are serialized; all running code shares `SANDBOX_MAX_CONCURRENCY`.
+- **Idle and age.** A session with no run for `SANDBOX_SESSION_IDLE_MS` (20 min) ends, and one older
+  than `SANDBOX_SESSION_MAX_AGE_MS` (2 h) ends after its current run.
+- **Restarts.** Sessions are kept in memory only. At start-up the runner removes every container with
+  its instance label (`SANDBOX_INSTANCE`), sessions included, and its session folders
+  (`$SANDBOX_WORKDIR/sessions-<instance>`); a clean stop (SIGTERM) ends them first. The next run says
+  `session: "new"`.
+
+Measured on the development machine under runsc: the first run of a session ~0.4 s, a continued run
+a few ms (a one-shot run ~0.6 s).
 
 ## Isolation (every run)
 
@@ -134,8 +192,12 @@ at most once a minute. `SANDBOX_REQUIRE_GVISOR=on` refuses runs on anything but 
 
 Under runsc the container's pids cgroup also counts gVisor's own threads: a run with `--pids-limit`
 33 or less did not start at all on the development machine. The runner therefore adds
-`GVISOR_PIDS_OVERHEAD` (64) to the pids limit under runsc; inside, the code's limit still holds (the
-fork-bomb test passes under runsc). `entry.py` reads the interfaces with `socket.if_nameindex()`
+`GVISOR_PIDS_OVERHEAD` (64) to the pids limit under runsc. A fork bomb is still contained, but not
+the way it is under runc: the code's processes fill the cgroup gVisor's own threads share, gVisor
+can't make a thread and the whole sandbox exits (a Go fatal, exit 2), so the run (or the session) ends
+instead of the code getting `EAGAIN` (found 2026-12-06 in plan 23 step 3; the one-shot fork-bomb test
+had been passing without output under runsc and now says so). gVisor doesn't enforce
+`RLIMIT_NPROC` either. `entry.py` reads the interfaces with `socket.if_nameindex()`
 (gVisor has no `/sys/class/net`).
 
 Tried on the development machine (2026-12-06, runsc release-20261130.0 from the apt repository,
@@ -146,7 +208,7 @@ container test runs under whichever runtime `auto` picks.
 ## Other engines (kiri)
 
 Any engine with Docker's API works through `SANDBOX_DOCKER_HOST`; the image has to be in that engine
-(`docker save onespace-sandbox:6 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
+(`docker save onespace-sandbox:7 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
 tests against it before using it: `SANDBOX_DOCKER_HOST=unix:///run/kiri/docker.sock bun test tests`.
 
 [kiri](https://runkiri.com) 0.2.2 on Linux runs containers on the host kernel (no VM): the same
@@ -177,6 +239,16 @@ loop / signal-ignoring forked loop / memory bomb / fork bomb killed within limit
 leftover containers, output size cap, stdout flood, killing the reporter, and the image (pandas,
 openpyxl, matplotlib with an Arabic font).
 
+`tests/sessions.test.ts` (each with its own runner instance and port): two runs share a variable and
+another key doesn't; runs into one session are serialized; a timeout ends the session and the next run
+says new; files sent once are reused by sha256 and a missing one is asked for by name; `/output` reports
+only new or changed files; no network inside a session; processes are killed between runs; fork and
+memory bombs are contained; Arabic charts; `GET`/`DELETE /sessions`; each run's bridge token works for
+that run only; eviction of the longest-idle, never a busy session; idle and age expiry; the disk quota;
+a restart leaves no session container; image 6 refuses sessions and still runs `/run`; and a session that
+fails the isolation check never runs a cell. The test files use their own `SANDBOX_INSTANCE`, so they
+never remove the containers of a runner already running on the same host.
+
 ## Arabic in charts
 
 `image/sitecustomize.py` loads before every run (it is on `PYTHONPATH`).
@@ -189,4 +261,6 @@ openpyxl, matplotlib with an Arabic font).
 
 Image `onespace-sandbox:4` also adds these libraries: scipy, seaborn, scikit-learn, statsmodels, xlsxwriter, pypdf, tabulate and hijridate.
 
-Image `onespace-sandbox:6` adds nothing to run; it carries its own version and features as labels (`onespace.sandbox.version`, `onespace.sandbox.features`), which `/health` reports. Bump the version label (and the tag in `deploy/docker-compose.yml`, `src/config.ts`, `package.json`, and `EXPECTED_IMAGE` in the app) when the image changes.
+Image `onespace-sandbox:6` adds nothing to run; it carries its own version and features as labels (`onespace.sandbox.version`, `onespace.sandbox.features`), which `/health` reports. Bump the version label (and the tag in `deploy/docker-compose.yml`, `src/config.ts`, `package.json`, `app/tests/sandbox.ts`, and `EXPECTED_IMAGE` in the app) when the image changes.
+
+Image `onespace-sandbox:7` adds sessions (`entry.py --session`, feature `sessions`; see *Sessions*). It runs one-shot runs exactly as 6 did; a runner of protocol 2 with image 6 still runs `/run` and refuses sessions (`sessionsUnsupported`).

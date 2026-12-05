@@ -30,10 +30,24 @@ export type Config = {
    *  and every run is refused (503, reason "gvisorRequired"). plans/23 What 6 leaves the choice to production. */
   requireGvisor: boolean;
   workdir: string;
+  /** SANDBOX_INSTANCE: this runner's container label. Start-up cleanup removes only containers with it,
+   *  so each runner on one Docker host needs its own. */
+  instance: string;
   maxConcurrency: number;
   maxInputMb: number;
   defaults: Limits;
   ceilings: Limits;
+  /** plans/23 step 3: sessions (one container that keeps its Python variables between runs). */
+  sessions: {
+    /** SANDBOX_MAX_SESSIONS: sessions at once; when full the longest-idle one ends, never a busy one. */
+    max: number;
+    /** SANDBOX_SESSION_IDLE_MS: a session with no run for this long ends. */
+    idleMs: number;
+    /** SANDBOX_SESSION_MAX_AGE_MS: a session ends this long after it started (never during a run). */
+    maxAgeMs: number;
+    /** SANDBOX_SESSION_DISK_MB: a session's /input and /output together. */
+    diskMb: number;
+  };
 };
 
 const num = (v: string | undefined, d: number) => {
@@ -69,15 +83,22 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     secret,
     host: env.SANDBOX_HOST ?? "127.0.0.1",
     port: num(env.SANDBOX_PORT, 8787),
-    image: env.SANDBOX_IMAGE ?? "onespace-sandbox:6",
+    image: env.SANDBOX_IMAGE ?? "onespace-sandbox:7",
     dockerHost: env.SANDBOX_DOCKER_HOST || undefined,
     runtime,
     requireGvisor,
     workdir: env.SANDBOX_WORKDIR ?? join(tmpdir(), "onespace-sandbox"),
+    instance: (env.SANDBOX_INSTANCE || "1").replace(/[^\w.-]/g, "_"),
     maxConcurrency: Math.floor(num(env.SANDBOX_MAX_CONCURRENCY, 2)),
     maxInputMb: num(env.SANDBOX_MAX_INPUT_MB, 100),
     defaults: clamp({ timeoutMs: 30_000, memoryMb: 512, cpus: 1, pids: 64, outputMb: 20 }, ceilings),
     ceilings,
+    sessions: {
+      max: Math.floor(num(env.SANDBOX_MAX_SESSIONS, 8)),
+      idleMs: num(env.SANDBOX_SESSION_IDLE_MS, 20 * 60_000),
+      maxAgeMs: num(env.SANDBOX_SESSION_MAX_AGE_MS, 2 * 60 * 60_000),
+      diskMb: num(env.SANDBOX_SESSION_DISK_MB, num(env.SANDBOX_MAX_INPUT_MB, 100) + ceilings.outputMb),
+    },
   };
 }
 

@@ -15,7 +15,7 @@ name: onespace
 
 # The run image's tag, in one place: the image sandbox-image builds and the one the runner starts.
 # (The runner reads the image's real version from its labels; the admin console says when it's old.)
-x-sandbox-image: &sandbox-image onespace-sandbox:6
+x-sandbox-image: &sandbox-image onespace-sandbox:7
 
 services:
   app:
@@ -53,6 +53,11 @@ services:
       SANDBOX_RUNTIME: auto
       # on: refuse every run unless the runtime is gVisor (default off: the admin console only warns).
       SANDBOX_REQUIRE_GVISOR: ${SANDBOX_REQUIRE_GVISOR:-off}
+      # Sessions (one container per chat that keeps its variables): at most this many at once, each
+      # ended after 20 minutes without a run or 2 hours after it started. Kept in memory only.
+      SANDBOX_MAX_SESSIONS: ${SANDBOX_MAX_SESSIONS:-8}
+      SANDBOX_SESSION_IDLE_MS: ${SANDBOX_SESSION_IDLE_MS:-1200000}
+      SANDBOX_SESSION_MAX_AGE_MS: ${SANDBOX_SESSION_MAX_AGE_MS:-7200000}
       # Run inputs are written here and bind-mounted into each run's container by the host's
       # Docker, so the path must be the same inside this container and on the host.
       SANDBOX_WORKDIR: /var/lib/onespace-sandbox

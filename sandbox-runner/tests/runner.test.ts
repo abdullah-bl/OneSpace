@@ -12,7 +12,10 @@ import { bridgeSelfTest, checkGvisor, hostUdsFromArgs } from "../src/gvisor";
 import { RUNNER_PROTOCOL, startServer } from "../src/server";
 
 const SECRET = "test-secret-" + crypto.randomUUID();
-const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:6";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:7";
+// This file's own runner instance: start-up cleanup removes only containers with its label, so the
+// tests never touch the containers of a runner already running on this host (instance "1").
+const INSTANCE = `runner-test-${process.pid}`;
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
 const hasDocker = await dockerAvailable();
@@ -53,7 +56,7 @@ let base = "";
 beforeAll(async () => {
   if (!canRun) return;
   const port = 30000 + Math.floor(Math.random() * 20000);
-  server = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
+  server = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: INSTANCE, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
   base = `http://127.0.0.1:${port}`;
 });
 
@@ -82,7 +85,7 @@ async function probe(code: string, opts: Parameters<typeof run>[1] = {}) {
 }
 
 async function leftoverContainers() {
-  const p = Bun.spawn(["docker", "ps", "-aq", "--filter", "label=onespace.sandbox=1"], { stdout: "pipe", env: dockerEnv() });
+  const p = Bun.spawn(["docker", "ps", "-aq", "--filter", `label=onespace.sandbox=${INSTANCE}`], { stdout: "pipe", env: dockerEnv() });
   return (await new Response(p.stdout).text()).trim();
 }
 
@@ -112,8 +115,8 @@ describe.skipIf(!canRun)("HTTP service", () => {
     expect(h.runner).toBe(RUNNER_PROTOCOL);
     expect(typeof h.runtime).toBe("string");
     // The image read from its labels (image/Dockerfile), not from its tag.
-    expect(h.imageVersion).toBeGreaterThanOrEqual(6);
-    expect(h.features).toEqual(expect.arrayContaining(["checks", "bridge"]));
+    expect(h.imageVersion).toBeGreaterThanOrEqual(7);
+    expect(h.features).toEqual(expect.arrayContaining(["checks", "bridge", "sessions"]));
     expect(h.checks).toBe(true);
     // Secret-free: nothing but these fields.
     expect(Object.keys(h).sort()).toEqual(["checks", "docker", "features", "gvisor", "image", "imageVersion", "ok", "requireGvisor", "runner", "runtime"]);
@@ -240,7 +243,7 @@ describe.skipIf(!canRun || !hasRunsc)("under gVisor (runsc)", () => {
   test(
     "the self-test run reaches the bridge socket; the isolation check passes; still no network",
     async () => {
-      const cfg = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_IMAGE: IMAGE, SANDBOX_RUNTIME: "runsc" });
+      const cfg = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_IMAGE: IMAGE, SANDBOX_RUNTIME: "runsc", SANDBOX_INSTANCE: INSTANCE });
       expect(await bridgeSelfTest(cfg)).toEqual({ ok: true });
       const res = await fetch(`${url}/run`, {
         method: "POST",
@@ -405,7 +408,7 @@ res["bridge_writable"] = os.access("/bridge", os.W_OK)
   test(
     "the gVisor bridge self-test (gvisor.ts) answers true under any runtime that lets the socket through",
     async () => {
-      const cfg = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: "1", ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) });
+      const cfg = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: INSTANCE, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) });
       expect(await bridgeSelfTest(cfg)).toEqual({ ok: true });
       // No image: nothing known, with the reason.
       const none = await bridgeSelfTest({ ...cfg, image: "onespace-sandbox:no-such-tag" });
@@ -507,16 +510,26 @@ describe.skipIf(!canRun)("limits", () => {
   );
 
   test(
-    "a fork bomb hits the pids limit",
+    "a fork bomb hits the pids limit (under gVisor: ends its own sandbox)",
     async () => {
       const r = await run(
         "import os\nn = 0\nerr = None\ntry:\n    for _ in range(10000):\n        if os.fork() == 0:\n            import time; time.sleep(30); os._exit(0)\n        n += 1\nexcept OSError as e:\n    err = type(e).__name__\nprint(n, err)",
         { limits: { pids: 32, timeoutMs: 5000 } },
       );
       expect(r.status).toBe(200);
-      const [n, err] = r.body.stdout.trim().split(" ");
-      expect(Number(n)).toBeLessThan(32);
-      expect(err).not.toBe("None");
+      if (r.body.runtime === "runsc") {
+        // gVisor's own threads share the container's pids cgroup: when the code's processes fill it,
+        // gVisor can't make a thread and the sandbox exits (2026-12-06, runsc release-20261130.0),
+        // instead of the code getting EAGAIN. Contained all the same: only this run ends.
+        if (r.body.exitCode === null) expect(r.body.error).toContain("without a result");
+        else expect(Number(r.body.stdout.trim().split(" ")[0])).toBeLessThan(32);
+      } else {
+        const [n, err] = r.body.stdout.trim().split(" ");
+        expect(n).toMatch(/^\d+$/);
+        expect(Number(n)).toBeLessThan(32);
+        expect(err).not.toBe("None");
+      }
+      expect(((await (await fetch(`${base}/health`)).json()) as any).ok).toBe(true);
       expect(await leftoverContainers()).toBe("");
     },
     T,
