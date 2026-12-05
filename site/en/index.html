@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OneSpace: a workspace for your team and its AI assistant, inside your network</title>
+  <meta name="description" content="OneSpace is a workspace installed on your own servers and run on your own models. Files with permissions, an assistant that cites its sources, lists, tasks and documents, and an audit log of every action.">
+  <link rel="alternate" hreflang="ar" href="../index.html">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="OneSpace, top of page">
+      <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h12l6 6v12H3z" fill="#141414"/><path d="M15 3v6h6" fill="#8a8a8a"/><path d="M7 12h8M7 16h5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+      OneSpace
+    </a>
+    <nav class="nav" aria-label="Page sections">
+      <a href="#how">How it works</a>
+      <a href="#features">What's in it</a>
+      <a href="#systems">Your systems</a>
+      <a href="#security">Security</a>
+      <a href="#examples">Examples</a>
+      <a href="#roadmap">Coming soon</a>
+    </nav>
+    <div class="header-actions">
+      <a class="lang" href="../index.html" hreflang="ar" lang="ar">العربية</a>
+      <a class="btn btn-primary btn-sm" href="#contact">Request a demo</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- Hero. The product today is the assistant and the team; agents are on the roadmap only. -->
+  <section class="hero" id="top">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div>
+          <span class="eyebrow">For organizations that can't send their data to an outside cloud</span>
+          <h1>A workspace for your team and its AI assistant, <em>inside your network</em></h1>
+          <p class="lead">OneSpace is a workspace where employees work around their files and tasks, with an assistant that reads the organization's regulations, guides and records. It answers questions, drafts letters and prepares documents. It sees only what the employee asking is allowed to see.</p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#contact">Request a demo</a>
+            <a class="btn btn-secondary" href="#how">How it works</a>
+          </div>
+        </div>
+
+        <figure>
+          <div class="mock" role="img" aria-label="Illustration: an employee asks the assistant in the HR space; it answers with numbered sources and proposes a document that waits for approval.">
+            <div class="mock-bar">
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h12l6 6v12H3z" fill="#141414"/><path d="M15 3v6h6" fill="#8a8a8a"/><path d="M7 12h8M7 16h5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span class="mock-title">Human Resources</span>
+              <span class="mock-meta">Shared space</span>
+              <span class="badge badge-warning">Sensitive</span>
+            </div>
+            <div class="mock-body">
+              <div class="bubble">Summarize the emergency leave policy, and draft a reply to an employee's request in our house style.</div>
+              <div class="answer">
+                <p><strong>Summary:</strong></p>
+                <ul>
+                  <li>Request it before it starts, or on its first day<span class="cite">1</span></li>
+                  <li>It comes from its own balance, not annual leave<span class="cite">1</span><span class="cite">2</span></li>
+                  <li>The direct manager approves it, and it is recorded in the system<span class="cite">2</span></li>
+                </ul>
+              </div>
+              <div class="sources">
+                <span class="source"><span class="cite">1</span> Leave regulation.pdf</span>
+                <span class="source"><span class="cite">2</span> HR procedures.docx</span>
+              </div>
+              <div class="action">
+                <div class="action-text">
+                  <strong>Create a Word document: reply to a leave request</strong>
+                  <span>In a shared space, so it waits for your approval</span>
+                </div>
+                <span class="btn btn-primary btn-sm" aria-hidden="true">Run</span>
+                <span class="btn btn-secondary btn-sm" aria-hidden="true">Decline</span>
+              </div>
+            </div>
+          </div>
+          <figcaption class="mock-caption">An illustration of how it works, not a screenshot from a real organization. File names are examples.</figcaption>
+        </figure>
+      </div>
+
+      <div class="pillars">
+        <div class="pillar">
+          <h3>Data stays in the organization</h3>
+          <p>OneSpace is installed on your servers and runs on models your administrator chooses. Files, database and models all stay inside the network.</p>
+        </div>
+        <div class="pillar">
+          <h3>Every answer has a source</h3>
+          <p>The assistant answers from your files and cites them with a number that opens the text and page. If the files don't hold the answer, it says so instead of guessing.</p>
+        </div>
+        <div class="pillar">
+          <h3>People decide</h3>
+          <p>The assistant writes nothing in a shared space until the employee presses Run, and every action is recorded under the person who took it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="alt" id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">How it works</span>
+        <h2 class="section-title">Three steps from installation to daily work</h2>
+      </div>
+      <ol class="grid grid-3 steps" role="list">
+        <li class="card step">
+          <span class="step-num">1</span>
+          <h3>Install it inside your network</h3>
+          <p>On your own servers. The administrator picks the models in the admin console: a local model, or any OpenAI-compatible model server added by its address.</p>
+        </li>
+        <li class="card step">
+          <span class="step-num">2</span>
+          <h3>A space for each department</h3>
+          <p>The department's files, members and their roles in one place. The administrator connects the systems it needs and decides who can reach them.</p>
+        </li>
+        <li class="card step">
+          <span class="step-num">3</span>
+          <h3>The team works with the assistant</h3>
+          <p>Employees ask in their own language. The assistant answers from the files with sources, analyses, writes and creates tasks. What works, the team saves as a skill to reuse.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- What is in it today. Every card here exists in the product now. -->
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">What's in it today</span>
+        <h2 class="section-title">General tools each team uses to build its own way of working</h2>
+        <p class="lead">There are no ready-made modules per department. OneSpace gives your team general tools, and the team builds what fits its work.</p>
+      </div>
+      <div class="grid grid-3">
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+          <h3>Spaces and roles</h3>
+          <p>A personal space for every employee, and shared spaces for teams. Each member has one role: space manager, member or reader.</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></span>
+          <h3>Files and cited search</h3>
+          <p>PDF, Word, Excel and images, scanned ones included. The assistant searches what you may read, and cites the source.</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></span>
+          <h3>The assistant</h3>
+          <p>Answers, summarizes and drafts letters, and analyses tables with code that runs in an isolated sandbox with no internet. It works with your permissions.</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg></span>
+          <h3>Lists</h3>
+          <p>Live tables the team edits and the assistant fills in: a request log, contract follow-up, or whatever your work needs.</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></svg></span>
+          <h3>Tasks and scheduled tasks</h3>
+          <p>Tasks with assignees, due dates and priority, reviewed by the space manager. And questions that repeat on their own: a weekly summary or a monthly report.</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg></span>
+          <h3>Outputs</h3>
+          <p>Documents, slides, pages and small apps people open from a link. Export to Word and PDF, and a visual editor for changes.</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v16l-5-3-5 3z"/></svg></span>
+          <h3>Memory and skills</h3>
+          <p>The assistant remembers your preferences and your team's decisions, and you control what is kept. What worked in your own work you save as a skill and call with "/".</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M10 17h4"/></svg></span>
+          <h3>Certificates and letters in batches</h3>
+          <p>A Word template with fields filled from a record, issued as PDFs, each with a serial number and a verification code.</p>
+        </article>
+        <article class="card">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+          <h3>Levels per employee</h3>
+          <p>Each employee has a level that sets the model, the tools, the data sources and the number of questions a day.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Works with your systems -->
+  <section class="alt" id="systems">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">Your systems</span>
+        <h2 class="section-title">Reads from your systems, signs in with your accounts</h2>
+        <p class="lead">The administrator adds a source and decides who reaches it: all employees, or members of chosen spaces, and by each employee's level.</p>
+      </div>
+      <div class="systems">
+        <div class="system">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
+          <div>
+            <h3>Databases</h3>
+            <p>The assistant reads only the tables and columns the administrator made available, through a read-only account.</p>
+            <p class="examples">PostgreSQL, MySQL / MariaDB, SQLite</p>
+          </div>
+        </div>
+        <div class="system">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5"/></svg></span>
+          <div>
+            <h3>Internal systems over REST</h3>
+            <p>A direct connection to any internal system's API, such as the HR system, so the assistant answers from live data.</p>
+          </div>
+        </div>
+        <div class="system">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span>
+          <div>
+            <h3>MCP servers</h3>
+            <p>Your systems' tools over the Model Context Protocol. The administrator checks the server and picks which of its tools are allowed.</p>
+          </div>
+        </div>
+        <div class="system">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span>
+          <div>
+            <h3>Single sign-on</h3>
+            <p>Employees sign in with the organization's account over OpenID Connect. Self sign-up is closed: the administrator creates accounts, or approves them.</p>
+            <p class="examples">Microsoft Entra ID, AD FS, Keycloak, Okta</p>
+          </div>
+        </div>
+        <div class="system">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></span>
+          <div>
+            <h3>Model servers</h3>
+            <p>Any OpenAI-compatible server. The administrator picks a model for each role: chat, light tasks, reading images, and searching files.</p>
+            <p class="examples">llama.cpp, vLLM, Ollama</p>
+          </div>
+        </div>
+        <div class="system">
+          <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></span>
+          <div>
+            <h3>Internal search engine</h3>
+            <p>A search engine that returns JSON, for the assistant to search when it needs to.</p>
+          </div>
+        </div>
+      </div>
+      <p class="note">Connections to systems are read-only today, and every query is recorded in the audit log.</p>
+    </div>
+  </section>
+
+  <!-- Security and data sovereignty -->
+  <section id="security">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">Security and data sovereignty</span>
+        <h2 class="section-title">Permissions apply to the assistant itself, on every question</h2>
+      </div>
+      <div class="security-grid">
+        <ul class="checks">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+            <div><strong>Nothing leaves the network</strong><span>The platform, files, database and models run on your servers. No fonts, libraries or connections from outside.</span></div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+            <div><strong>Permission before search</strong><span>Search doesn't fetch results and filter them afterwards: it only searches the spaces the employee may read. The check is in the server's code, not in the model's instructions or the interface.</span></div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+            <div><strong>The assistant inherits the asker's role</strong><span>It sees only what the employee sees. Even the platform administrator can't read the files of a space they are not a member of.</span></div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+            <div><strong>Sensitive spaces</strong><span>Data in a space such as HR or Finance leaves it only with its manager's approval.</span></div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+            <div><strong>An audit log of every action</strong><span>Who did what, in which space, and when. The log is append-only: nothing is edited or deleted. Each space manager sees their space's log.</span></div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+            <div><strong>Analysis in a sandbox</strong><span>The code the assistant writes for analysis runs with no internet, on the files you chose and nothing else.</span></div>
+          </li>
+        </ul>
+        <div class="card">
+          <h3>Each member has one role</h3>
+          <table class="roles">
+            <thead><tr><th scope="col">Role</th><th scope="col">Read</th><th scope="col">Write</th><th scope="col">Manage</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Space manager</th><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+              <tr><th scope="row">Member</th><td class="yes">✓</td><td class="yes">✓</td><td class="no">—</td></tr>
+              <tr><th scope="row">Reader</th><td class="yes">✓</td><td class="no">—</td><td class="no">—</td></tr>
+            </tbody>
+          </table>
+          <p class="callout">This is what sets OneSpace apart from a general AI chat: permissions are enforced by the server, not the interface.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Examples by department: things a team builds itself with the general tools. -->
+  <section class="alt" id="examples">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">Examples by department</span>
+        <h2 class="section-title">What a team builds for itself</h2>
+        <p class="lead">These are not ready-made modules. They are examples of what a team makes with the same tools: its files, lists, skills and scheduled tasks.</p>
+      </div>
+      <div class="grid grid-3">
+        <article class="card example">
+          <span class="dept">Human Resources</span>
+          <h3>Answering questions in the house style</h3>
+          <ul>
+            <li>The team uploads regulations and guides to its sensitive space</li>
+            <li>It saves a <b>skill</b> that drafts the reply and names the article</li>
+            <li>It issues employment letters from the staff <b>record</b> with a Word template</li>
+          </ul>
+        </article>
+        <article class="card example">
+          <span class="dept">Procurement</span>
+          <h3>Comparing bids and the committee minutes</h3>
+          <ul>
+            <li>The assistant compares bids against the tender's criteria</li>
+            <li>It turns the evaluation into <b>Word minutes</b> after Run</li>
+            <li>A <b>list</b> to follow contracts and their renewal dates</li>
+          </ul>
+        </article>
+        <article class="card example">
+          <span class="dept">Customer service</span>
+          <h3>Answers from the service guide</h3>
+          <ul>
+            <li>Staff answer from the guide, each figure next to its source</li>
+            <li>A ready reply in the house style, reviewed before sending</li>
+            <li>An FAQ <b>page</b> colleagues open from a link</li>
+          </ul>
+        </article>
+        <article class="card example">
+          <span class="dept">Finance</span>
+          <h3>A monthly summary from the finance system</h3>
+          <ul>
+            <li>The assistant reads from a <b>database</b> the administrator made available</li>
+            <li>A <b>scheduled task</b> prepares the summary each month</li>
+            <li>Charts from analysis that runs in a sandbox</li>
+          </ul>
+        </article>
+        <article class="card example">
+          <span class="dept">Executive office</span>
+          <h3>From the meeting to the follow-up</h3>
+          <ul>
+            <li>The assistant summarizes the minutes and pulls out the decisions</li>
+            <li>Decisions become <b>tasks</b> with owners and due dates</li>
+            <li>A weekly report of what is done and what is late</li>
+          </ul>
+        </article>
+        <article class="card example">
+          <span class="dept">IT</span>
+          <h3>Support requests in one place</h3>
+          <ul>
+            <li>A <b>small app</b> employees open from a link to file a request</li>
+            <li>Requests land in a <b>list</b> the team follows</li>
+            <li>Answers from internal system guides, with sources</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Roadmap: plans/21-autonomous-agents.md. NOT built. Keep it labelled as coming. -->
+  <section id="roadmap" class="roadmap">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="soon">Coming soon, not built yet</span>
+        <h2 class="section-title">A workspace run by AI agents, inside your network</h2>
+        <p class="lead">What we are working on: a department's recurring work runs without a person starting each step, inside limits an administrator sets. Details may change before release.</p>
+      </div>
+      <div class="grid grid-2">
+        <article class="card">
+          <h3>An agent is a member of the space</h3>
+          <p>A space manager adds it like any member, with a role and a level, and a named person responsible for it. It shows in the member list, and has a page with what it did, what it waits for, and a stop switch.</p>
+        </article>
+        <article class="card">
+          <h3>Delegation set by the administrator</h3>
+          <p>Each action is one of three: always allowed, needs approval, or blocked. No rule means ask, and the limits live in code, not in instructions.</p>
+        </article>
+        <article class="card">
+          <h3>Work starts where it arrives</h3>
+          <p>A task assigned to the agent, a mention in a chat, a time, or an event in the space such as a new file or a row added to a list.</p>
+        </article>
+        <article class="card">
+          <h3>Connectors that read and write</h3>
+          <p>Every outside system through MCP, with a permission on each tool. Every call is recorded with the tool, the target and what changed.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Contact. No backend: the form opens the visitor's email program (see ../contact.js).
+       TODO: replace TODO-sales-address@example.invalid here and in contact.js with the real address. -->
+  <section class="alt" id="contact">
+    <div class="wrap">
+      <div class="contact-grid">
+        <div>
+          <span class="eyebrow">Request a demo</span>
+          <h2 class="section-title">See it on files like yours</h2>
+          <p class="lead">Tell us about your organization and what you want to try. We arrange a demo, then a trial inside your network with two departments, their files and their members.</p>
+          <ul class="contact-points">
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+              <span>The trial runs on your servers, not ours.</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>
+              <span>We measure answer accuracy and speed on your hardware before you scale.</span>
+            </li>
+          </ul>
+        </div>
+        <form class="card form" id="contact-form" action="mailto:TODO-sales-address@example.invalid" method="post" enctype="text/plain" data-subject="Demo request: OneSpace">
+          <div class="row">
+            <div class="field">
+              <label for="c-name">Name</label>
+              <input id="c-name" name="name" type="text" autocomplete="name" required>
+            </div>
+            <div class="field">
+              <label for="c-org">Organization</label>
+              <input id="c-org" name="organization" type="text" autocomplete="organization" required>
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="c-email">Email</label>
+              <input id="c-email" name="email" type="email" autocomplete="email" required>
+            </div>
+            <div class="field">
+              <label for="c-size">Number of employees, roughly</label>
+              <select id="c-size" name="size">
+                <option value="">Choose</option>
+                <option>Fewer than 100</option>
+                <option>100 to 1,000</option>
+                <option>More than 1,000</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="c-msg">What would you like to try?</label>
+            <textarea id="c-msg" name="message" placeholder="For example: answers from HR regulations, or a monthly summary from the finance system"></textarea>
+          </div>
+          <div class="form-foot">
+            <p>The button opens your email program with a ready message. This page sends nothing by itself.</p>
+            <button class="btn btn-primary" type="submit">Request a demo</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h12l6 6v12H3z" fill="#141414"/><path d="M15 3v6h6" fill="#8a8a8a"/><path d="M7 12h8M7 16h5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+      OneSpace
+    </a>
+    <span>A workspace that runs inside your network.</span>
+    <nav aria-label="Footer links">
+      <a href="#security">Security</a>
+      <a href="#contact">Contact</a>
+      <a href="../index.html" hreflang="ar" lang="ar">العربية</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../contact.js"></script>
+</body>
+</html>
