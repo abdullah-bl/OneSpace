@@ -431,7 +431,7 @@ function Sidebar(props: { me: Me; spaces: SpaceInfo[]; route: string[]; section:
         </NavLink>
         {waiting > 0 && (
           <NavLink href="#/waiting" icon="clock" on={section === "waiting"} count={waiting}>
-            بانتظارك
+            {t("nav.waiting")}
           </NavLink>
         )}
         {props.isAdmin && (
@@ -564,7 +564,7 @@ function UserMenu({ me, isAdmin, managesAny, go }: { me: Me; isAdmin: boolean; m
         </div>
       )}
       <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start hover:bg-active" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-active text-sm font-medium">{(me.name ?? me.email ?? "؟").trim().charAt(0)}</span>
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-active text-sm font-medium">{(me.name ?? me.email ?? "?").trim().charAt(0)}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{me.name ?? me.email}</span>
           <span className="block truncate text-xs text-muted">{t(ROLE_KEY[me.workspaceRole ?? ""] ?? "role.employee")}</span>

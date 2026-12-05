@@ -10,13 +10,13 @@ import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type C
 import { marked } from "marked";
 import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
+import { joinList, t, tn, type Key } from "./i18n";
 import { frameAttributes } from "./sandbox";
 import { PublishBox } from "./PublishView";
 import { SlidesView } from "./SlidesView";
 import { Icon, type IconName } from "./icons";
 import { EmptyState, Menu, type MenuItem, ask, askText, tell } from "./ui";
 import { leaveUnsaved, setUnsaved } from "./unsaved";
-import { t } from "./i18n";
 import type { VisualEditorHandle } from "./editor/VisualEditor";
 
 const VisualEditor = lazy(() => import("./editor/VisualEditor"));
@@ -39,7 +39,8 @@ type Kind = "markdown" | "html" | "table" | "app" | "slides";
 type Opened = { _id: string; title: string; kind: Kind; version: number; currentVersion: number; content: string; sha256: string; classification: string };
 type Format = "docx" | "pdf" | "pptx";
 
-const KIND_LABEL: Record<string, string> = { markdown: "مستند", html: "صفحة HTML", table: "جدول", app: "تطبيق", slides: "عرض شرائح" };
+const KIND_LABEL: Record<string, Key> = { markdown: "artifact.kind.markdown", html: "artifact.kind.html", table: "artifact.kind.table", app: "artifact.kind.app", slides: "artifact.kind.slides" };
+const kindLabel = (kind: string): string => (KIND_LABEL[kind] ? t(KIND_LABEL[kind]) : kind);
 const KIND_ICON: Record<string, IconName> = { markdown: "file", html: "code", table: "table", app: "code", slides: "play" };
 const FORMAT_LABEL: Record<Format, string> = { docx: "Word", pdf: "PDF", pptx: "PowerPoint" };
 /** What each kind can download as (mirrors onebase/lib/docExport.ts formatsFor). */
@@ -88,9 +89,9 @@ function AppView({ artifactId, version, content, canTest, onAskEdit }: { artifac
                   (e: unknown) => (w?.close(), setErr(errorText(e))),
                 );
               }}
-              title="يفتح التطبيق كما يراه الزائر؛ ما ترسله فيه لا يُحفظ"
+              title={t("artifact.tryItHint")}
             >
-              <Icon name="eye" size={14} /> جرّبه
+              <Icon name="eye" size={14} /> {t("artifact.tryIt")}
             </button>
           )}
           {onAskEdit && (
@@ -109,16 +110,16 @@ function AppView({ artifactId, version, content, canTest, onAskEdit }: { artifac
               <Icon name="bot" size={14} /> {t("editAsk.button")}
             </button>
           )}
-          {info?.handlers.length ? <span className="text-muted">معالجات الخادم: {info.handlers.join("، ")}</span> : null}
+                    {info?.handlers.length ? <span className="text-muted">{t("artifact.serverHandlers", { list: joinList(info.handlers) })}</span> : null}
         </div>
-        {info && (info.grants.length ? <ul className="list-inside list-disc text-muted">{info.grants.map((g) => <li key={g}>{g}</li>)}</ul> : <p className="text-muted">لا يكتب في أي قائمة ولا يقرأ منها.</p>)}
+        {info && (info.grants.length ? <ul className="list-inside list-disc text-muted">{info.grants.map((g) => <li key={g}>{g}</li>)}</ul> : <p className="text-muted">{t("artifact.noGrants")}</p>)}
         {err && <p className="text-negative">{err}</p>}
       </div>
-      <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-2 py-1.5" role="tablist" aria-label="ملفات التطبيق">
+      <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-2 py-1.5" role="tablist" aria-label={t("artifact.appFiles")}>
         {files.map(([p]) => (
           <button key={p} role="tab" aria-selected={p === open} className={`shrink-0 rounded px-2 py-1 text-xs ${p === open ? "bg-primary-soft font-medium text-primary" : "text-muted hover:bg-sunken"}`} onClick={() => setOpen(p)} dir="ltr">
             {p}
-            {p.startsWith("server/") && <span className="ms-1 text-[10px] text-warning" dir="rtl">خاص بالخادم</span>}
+            {p.startsWith("server/") && <span className="ms-1 text-[10px] text-warning" dir="rtl">{t("artifact.serverOnly")}</span>}
           </button>
         ))}
       </div>
@@ -152,8 +153,8 @@ export class OutputGone extends Component<{ children: ReactNode; fallback: React
 /** An output that is no longer there, where its chip or link was. */
 export function GoneChip({ small }: { small?: boolean }) {
   return (
-    <span className={`inline-flex max-w-full items-center gap-1.5 rounded-md border border-dashed border-line text-muted ${small ? "h-7 px-2 text-xs" : "px-3 py-2 text-sm"}`} title="حُذف هذا المخرج أو لم يعد متاحاً لك">
-      <Icon name="file" size={small ? 13 : 15} /> مخرج محذوف
+    <span className={`inline-flex max-w-full items-center gap-1.5 rounded-md border border-dashed border-line text-muted ${small ? "h-7 px-2 text-xs" : "px-3 py-2 text-sm"}`} title={t("artifact.goneHint")}>
+      <Icon name="file" size={small ? 13 : 15} /> {t("artifact.deleted")}
     </span>
   );
 }
@@ -179,8 +180,8 @@ function OutputChipInner({ artifactId, onOpen }: { artifactId: string; onOpen: (
         <Icon name={KIND_ICON[a?.kind ?? "markdown"] ?? "file"} size={15} />
       </span>
       <span className="min-w-0">
-        <span className="block truncate font-medium">{a?.title ?? "مخرج"}</span>
-        <span className="meta block">{a ? `${KIND_LABEL[a.kind]} · النسخة ${a.currentVersion}` : "…"}</span>
+        <span className="block truncate font-medium">{a?.title ?? t("artifact.output")}</span>
+        <span className="meta block">{a ? `${kindLabel(a.kind)} · ${t("artifact.version", { n: a.currentVersion })}` : "…"}</span>
       </span>
     </button>
   );
@@ -231,7 +232,7 @@ export function ArtifactDock({ artifactId, spaces, onClose, mode = "split", onAs
   if (mode === "overlay") {
     return (
       <div className="fixed inset-0 z-40 flex">
-        <button className="hidden flex-1 animate-fade bg-ink/20 lg:block" aria-label="إغلاق" onClick={() => void leaveUnsaved().then((ok) => ok && onClose())} />
+        <button className="hidden flex-1 animate-fade bg-ink/20 lg:block" aria-label={t("common.close")} onClick={() => void leaveUnsaved().then((ok) => ok && onClose())} />
         <div className="h-full w-full animate-slide-in border-s border-line bg-surface shadow-[0_0_40px_rgba(0,0,0,0.12)] lg:w-[min(820px,62vw)]">
           <OutputGone key={artifactId} fallback={<PanelGone onClose={onClose} />}>
           <ArtifactPanel key={artifactId} artifactId={artifactId} spaces={spaces} onClose={onClose} onAskEdit={onAskEdit} />
@@ -249,7 +250,7 @@ export function ArtifactDock({ artifactId, spaces, onClose, mode = "split", onAs
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="غيّر عرض اللوحة"
+        aria-label={t("artifact.resize")}
         onPointerDown={drag}
         className="group relative hidden w-1.5 shrink-0 cursor-col-resize bg-line transition-colors hover:bg-primary lg:block"
       >
@@ -269,15 +270,15 @@ function PanelGone({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex justify-end p-3">
-        <button className="btn-icon" aria-label="إغلاق" onClick={onClose}>
+        <button className="btn-icon" aria-label={t("common.close")} onClick={onClose}>
           <Icon name="x" size={16} />
         </button>
       </div>
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">
         <Icon name="file" size={22} />
-        <p>حُذف هذا المخرج أو لم يعد متاحاً لك.</p>
+        <p>{t("artifact.gone")}</p>
         <button className="btn-secondary h-8" onClick={onClose}>
-          إغلاق
+          {t("common.close")}
         </button>
       </div>
     </div>
@@ -404,11 +405,11 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
     setError("");
   };
   const leaveEdit = () =>
-    void (dirty ? ask("تجاهل التعديلات غير المحفوظة؟", { danger: true, confirmLabel: "تجاهل" }) : Promise.resolve(true)).then((ok) => {
+    void (dirty ? ask(t("artifact.discardAsk"), { danger: true, confirmLabel: t("artifact.discard") }) : Promise.resolve(true)).then((ok) => {
       if (ok) stopEdit();
     });
   const takeLatest = () =>
-    void (dirty ? ask(`تترك نصك وتبدأ من النسخة ${latest?.version}؟`, { danger: true, confirmLabel: "ابدأ منها" }) : Promise.resolve(true)).then((ok) => {
+    void (dirty ? ask(t("artifact.takeLatestAsk", { n: latest?.version ?? "" }), { danger: true, confirmLabel: t("artifact.startFromIt") }) : Promise.resolve(true)).then((ok) => {
       if (ok) startEdit(latest);
     });
   /** What's in the editor now, as Markdown. Null: not to be saved (said why, or the person said no). */
@@ -418,7 +419,7 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
     try {
       const { markdown, lossy } = editor.current.result();
       if (typeof markdown !== "string") return null;
-      if (lossy && !(await ask("بعض التنسيق المتداخل (عريض أو مائل أو رابط) لا يُحفظ في موضعه، والنص يبقى كاملاً. تتابع؟", { confirmLabel: "تابع" }))) return null;
+      if (lossy && !(await ask(t("artifact.lossySave"), { confirmLabel: t("artifact.continue") }))) return null;
       return markdown;
     } catch (e) {
       setError(errorText(e));
@@ -430,12 +431,12 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
     if (visual && editor.current) {
       try {
         const { markdown, lossy } = editor.current.result();
-        if (lossy && !(await ask("بعض التنسيق المتداخل (عريض أو مائل أو رابط) لا يُكتب في موضعه، والنص يبقى كاملاً. تتابع؟", { confirmLabel: "تابع" }))) return;
+        if (lossy && !(await ask(t("artifact.lossySource"), { confirmLabel: t("artifact.continue") }))) return;
         text = markdown;
       } catch {
         // The editor can't save it as it is: its source, to fix by hand (checked again on saving).
         text = editor.current.draft();
-        setNote("هذا نص المستند كما هو في المحرر. أصلح الموضع الذي يمنع الحفظ، ثم احفظ.");
+        setNote(t("artifact.sourceNote"));
       }
     } else text = draft;
     if (text === null) return;
@@ -451,7 +452,7 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
     if (content === null) return;
     // Pinned before asking: a version that lands while the question is open is refused by the server.
     const over = comparing ? latest!.version : null;
-    if (over !== null && !(await ask(`تحفظ نصك مكان النسخة ${over}؟ ما لم تنقله منها إلى نصك لن يظهر في النسخة الجديدة.`, { danger: true, confirmLabel: "احفظ نصي" }))) return;
+    if (over !== null && !(await ask(t("artifact.overwriteAsk", { n: over }), { danger: true, confirmLabel: t("artifact.saveMine") }))) return;
     await run(async () => {
       setSaving(true);
       try {
@@ -461,7 +462,7 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
       } finally {
         setSaving(false);
       }
-    }, "حُفظت نسخة جديدة");
+    }, t("artifact.savedNew"));
   };
   /**
    * «عدّل بالمساعد» (plans/21 §7): the selected part and what should change go to the assistant in the
@@ -498,28 +499,28 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
           await move({ artifactId: artifactId as any, toSpaceId: to as any });
         } catch {
           await requestTransfer({ artifactId: artifactId as any, toSpaceId: to as any });
-          throw new Error("هذا المخرج مبني على مساحة حسّاسة: أُرسل طلب النقل لمديرها");
+          throw new Error(t("artifact.sensitiveMove"));
         }
-      }, "نُقل المخرج");
+      }, t("artifact.moved"));
     } else {
-      void ask(`نقل المخرج إلى "${target?.kind === "personal" ? "مساحتي" : target?.name}"؟ سيراه أعضاؤها.`).then((ok) => {
-        if (ok) void run(() => move({ artifactId: artifactId as any, toSpaceId: to as any }), "نُقل المخرج");
+      void ask(t("artifact.moveAsk", { space: (target?.kind === "personal" ? t("space.mine") : target?.name) ?? "" })).then((ok) => {
+        if (ok) void run(() => move({ artifactId: artifactId as any, toSpaceId: to as any }), t("artifact.moved"));
       });
     }
   };
 
   const downloads: MenuItem[] = [
-    ...DOC_FORMATS[kind].map((f): MenuItem => ({ label: FORMAT_LABEL[f], icon: "file", hint: f === "pptx" ? "شرائح" : undefined, onSelect: () => void download(f) })),
+    ...DOC_FORMATS[kind].map((f): MenuItem => ({ label: FORMAT_LABEL[f], icon: "file", hint: f === "pptx" ? t("artifact.slidesHint") : undefined, onSelect: () => void download(f) })),
     ...(kind === "table" ? (["divider", { label: "Excel", icon: "table", onSelect: () => void download("xlsx") }, { label: "CSV", icon: "table", onSelect: () => void download("csv") }] as MenuItem[]) : []),
   ];
   const more: MenuItem[] = [
-    ...(draft !== null && kind === "markdown" ? [{ label: raw ? "ارجع إلى المحرر" : "نص Markdown (متقدّم)", icon: "code", onSelect: () => void switchSource() } as MenuItem, "divider" as MenuItem] : []),
-    { label: details ? "إخفاء التفاصيل" : "التفاصيل", icon: "eye", onSelect: () => setDetails(!details) },
-    { label: "انشر برابط…", icon: "globe", onSelect: () => setPublishing(true) },
-    ...(kind !== "table" && kind !== "app" && kind !== "slides" ? [{ label: "ملء الشاشة", icon: "expand", onSelect: () => void body.current?.requestFullscreen?.() } as MenuItem] : []),
-    ...(writable.length ? (["divider", ...writable.map((s): MenuItem => ({ label: `نقل إلى ${s.kind === "personal" ? "مساحتي" : s.name}`, icon: "folder", onSelect: () => moveTo(s._id) }))] as MenuItem[]) : []),
+    ...(draft !== null && kind === "markdown" ? [{ label: raw ? t("artifact.backToEditor") : t("artifact.markdownSource"), icon: "code", onSelect: () => void switchSource() } as MenuItem, "divider" as MenuItem] : []),
+    { label: details ? t("artifact.hideDetails") : t("artifact.details"), icon: "eye", onSelect: () => setDetails(!details) },
+    { label: t("artifact.publish"), icon: "globe", onSelect: () => setPublishing(true) },
+    ...(kind !== "table" && kind !== "app" && kind !== "slides" ? [{ label: t("artifact.fullscreen"), icon: "expand", onSelect: () => void body.current?.requestFullscreen?.() } as MenuItem] : []),
+    ...(writable.length ? (["divider", ...writable.map((s): MenuItem => ({ label: t("artifact.moveTo", { space: s.kind === "personal" ? t("space.mine") : s.name }), icon: "folder", onSelect: () => moveTo(s._id) }))] as MenuItem[]) : []),
     ...(canWrite
-      ? (["divider", { label: "حذف المخرج", danger: true, onSelect: () => void ask(`حذف «${meta?.artifact.title}» بكل نسخه؟`, { danger: true, confirmLabel: "حذف" }).then((ok) => { if (ok) void run(async () => (await remove({ artifactId: artifactId as any }), onClose())); })}] as MenuItem[])
+      ? (["divider", { label: t("artifact.deleteOutput"), danger: true, onSelect: () => void ask(t("artifact.deleteAsk", { title: meta?.artifact.title ?? "" }), { danger: true, confirmLabel: t("common.delete") }).then((ok) => { if (ok) void run(async () => (await remove({ artifactId: artifactId as any }), onClose())); })}] as MenuItem[])
       : []),
   ];
   const idx = versions.findIndex((v) => v.version === wanted);
@@ -527,9 +528,9 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
   const newer = idx > 0 ? versions[idx - 1] : undefined;
 
   return (
-    <section className="panel h-full" aria-label={meta?.artifact.title ?? "مخرج"}>
+    <section className="panel h-full" aria-label={meta?.artifact.title ?? t("artifact.output")}>
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2">
-        <button className="btn-icon" aria-label="إغلاق" title="إغلاق (Esc)" onClick={() => void leaveUnsaved().then((ok) => ok && onClose())}>
+        <button className="btn-icon" aria-label={t("common.close")} title={t("artifact.closeEsc")} onClick={() => void leaveUnsaved().then((ok) => ok && onClose())}>
           <Icon name="x" size={17} />
         </button>
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-primary-soft text-primary">
@@ -538,41 +539,41 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
         <div className="ms-1 min-w-0 flex-1">
           <h2 className="truncate text-sm font-bold">{meta?.artifact.title ?? "…"}</h2>
           <div className="flex items-center gap-1.5">
-            <span className="meta">{KIND_LABEL[kind]}</span>
-            {meta?.artifact.classification === "sensitive" && <span className="badge-warning">حسّاس</span>}
-            {wanted !== current && <span className="badge">نسخة سابقة</span>}
+            <span className="meta">{kindLabel(kind)}</span>
+            {meta?.artifact.classification === "sensitive" && <span className="badge-warning">{t("artifact.sensitive")}</span>}
+            {wanted !== current && <span className="badge">{t("artifact.olderVersion")}</span>}
           </div>
         </div>
         {versions.length > 1 && (
-          <div className="flex items-center rounded-md border border-line" aria-label="النسخ">
-            <button className="btn-icon h-8 w-8" disabled={!older || draft !== null} aria-label="النسخة الأقدم" title="الأقدم" onClick={() => older && setVersion(older.version)}>
+          <div className="flex items-center rounded-md border border-line" aria-label={t("artifact.versions")}>
+            <button className="btn-icon h-8 w-8" disabled={!older || draft !== null} aria-label={t("artifact.older")} title={t("artifact.olderShort")} onClick={() => older && setVersion(older.version)}>
               <Icon name="next" size={15} />
             </button>
             <span className="num px-1 text-xs text-muted">
               {wanted}/{current}
             </span>
-            <button className="btn-icon h-8 w-8" disabled={!newer || draft !== null} aria-label="النسخة الأحدث" title="الأحدث" onClick={() => newer && setVersion(newer.version === current ? null : newer.version)}>
+            <button className="btn-icon h-8 w-8" disabled={!newer || draft !== null} aria-label={t("artifact.newer")} title={t("artifact.newerShort")} onClick={() => newer && setVersion(newer.version === current ? null : newer.version)}>
               <Icon name="chevron" size={15} />
             </button>
           </div>
         )}
         {canEdit && (
-          <div className="hidden items-center rounded-md bg-raised p-0.5 sm:flex" role="tablist" aria-label="العرض">
+          <div className="hidden items-center rounded-md bg-raised p-0.5 sm:flex" role="tablist" aria-label={t("artifact.view")}>
             <button role="tab" aria-selected={draft === null} className={`flex h-7 items-center gap-1 rounded px-2 text-xs ${draft === null ? "bg-surface font-medium shadow-sm" : "text-muted"}`} onClick={() => draft !== null && leaveEdit()}>
-              <Icon name="eye" size={14} /> معاينة
+              <Icon name="eye" size={14} /> {t("artifact.preview")}
             </button>
             <button role="tab" aria-selected={draft !== null} className={`flex h-7 items-center gap-1 rounded px-2 text-xs ${draft !== null ? "bg-surface font-medium shadow-sm" : "text-muted"}`} onClick={() => draft === null && startEdit(doc)}>
-              <Icon name="pencil" size={14} /> تعديل
+              <Icon name="pencil" size={14} /> {t("common.edit")}
             </button>
           </div>
         )}
         {canEdit && draft === null && (
-          <button className="btn-icon sm:hidden" aria-label="تعديل" onClick={() => startEdit(doc)}>
+          <button className="btn-icon sm:hidden" aria-label={t("common.edit")} onClick={() => startEdit(doc)}>
             <Icon name="pencil" size={16} />
           </button>
         )}
-        {downloads.length > 0 && <Menu label={busy ? "يجهّز الملف…" : "تنزيل"} icon="download" items={downloads.map((m) => (m === "divider" ? m : { ...m, disabled: !!busy }))} />}
-        <Menu label="المزيد" items={more} />
+        {downloads.length > 0 && <Menu label={busy ? t("artifact.preparing") : t("artifact.download")} icon="download" items={downloads.map((m) => (m === "divider" ? m : { ...m, disabled: !!busy }))} />}
+        <Menu label={t("common.more")} items={more} />
       </header>
       {publishing && <PublishBox artifactId={artifactId} onClose={() => setPublishing(false)} />}
 
@@ -581,20 +582,20 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
           <div className="alert-warning flex flex-wrap items-center gap-2">
             <p className="min-w-0 flex-1 basis-60">
               {comparing
-                ? `انقل ما تريده من النسخة ${current} إلى نصك، ثم احفظ.`
-                : `صدرت النسخة ${current} وأنت تعدّل. نصك باقٍ هنا ولم يُحفظ.`}
+                ? t("artifact.conflictCompare", { n: current ?? "" })
+                : t("artifact.conflict", { n: current ?? "" })}
             </p>
             {!comparing && (
               <button className="btn-secondary h-8" disabled={!latest} onClick={() => { setError(""); setCompared(latest!.version); }}>
-                قارن بالنسخة {current}
+                {t("artifact.compareWith", { n: current ?? "" })}
               </button>
             )}
             <button className="btn-ghost h-8" disabled={!latest} onClick={takeLatest}>
-              ابدأ من النسخة {current}
+              {t("artifact.startFrom", { n: current ?? "" })}
             </button>
             {!latest && error && (
               <button className="btn-secondary h-8" onClick={() => { setError(""); setReload((n) => n + 1); }}>
-                أعد تحميل النسخة {current}
+                {t("artifact.reloadVersion", { n: current ?? "" })}
               </button>
             )}
           </div>
@@ -604,12 +605,12 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
         <div className="shrink-0 px-3 pt-2">
           {error && <p className="alert-negative">{error}</p>}
           {note && !error && <p className="alert-info animate-fade">{note}</p>}
-          {busy && <p className="alert-info animate-fade">يجهّز ملف {FORMAT_LABEL[busy as Format] ?? busy.toUpperCase()}…</p>}
+          {busy && <p className="alert-info animate-fade">{t("artifact.preparingFormat", { format: FORMAT_LABEL[busy as Format] ?? busy.toUpperCase() })}</p>}
         </div>
       )}
 
       <div ref={body} className="@container relative min-h-0 flex-1 bg-surface">
-        {!doc && !error && <div className="grid h-full place-items-center text-sm text-faint">يفتح…</div>}
+        {!doc && !error && <div className="grid h-full place-items-center text-sm text-faint">{t("artifact.opening")}</div>}
         {doc && kind === "table" && <TableView content={doc.content} />}
         {doc && kind === "app" && (
           <AppView artifactId={artifactId} version={doc.version} content={doc.content} canTest={canWrite && wanted === current} onAskEdit={onAskEdit && canWrite && wanted === current ? (part, file) => void sendEdit(part, file) : undefined} />
@@ -625,10 +626,10 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
                   key={session}
                   onFail={() => {
                     setRaw(true);
-                    setNote("تعذّر فتح المحرر لهذا المستند، فهذا نصه.");
+                    setNote(t("artifact.editorFailed"));
                   }}
                 >
-                  <Suspense fallback={<div className="grid h-full place-items-center text-sm text-faint">يفتح المحرر…</div>}>
+                  <Suspense fallback={<div className="grid h-full place-items-center text-sm text-faint">{t("artifact.openingEditor")}</div>}>
                     <VisualEditor ref={editor} source={draft} disabled={saving} onDirty={setChanged} />
                   </Suspense>
                 </EditorBoundary>
@@ -636,7 +637,7 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
             ) : (
               <div className="flex min-h-0 min-w-0 flex-col bg-sunken @3xl:border-e @3xl:border-line">
                 <p className="shrink-0 border-b border-line px-4 py-2 text-xs text-muted">
-                  {kind === "html" ? "هذا كود الصفحة. الأسهل أن تطلب تعديلها من المساعد في المحادثة." : kind === "slides" ? "هذا نص الشرائح: «---» بين شريحة وأخرى، و«ملاحظات:» لملاحظات العارض." : "هذا نص Markdown. ترجع إلى المحرر من قائمة «المزيد»."}
+                  {kind === "html" ? t("artifact.htmlHint") : kind === "slides" ? t("artifact.slidesSourceHint") : t("artifact.markdownHint")}
                 </p>
                 <textarea
                   ref={textArea}
@@ -646,25 +647,25 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
                   autoFocus
                   readOnly={saving}
                   onChange={(e) => setDraft(e.target.value)}
-                  aria-label="نص المخرج"
+                  aria-label={t("artifact.textLabel")}
                 />
               </div>
             )}
             {comparing ? (
               <div className="flex min-h-0 flex-col border-t border-line @3xl:border-t-0">
-                <p className="meta shrink-0 px-4 pt-2">النسخة {latest!.version}، للقراءة والنسخ</p>
+                <p className="meta shrink-0 px-4 pt-2">{t("artifact.readOnlyVersion", { n: latest!.version })}</p>
                 {latestHtml !== null ? (
-                  <SandboxedFrame key={latest!.version} title={`النسخة ${latest!.version}`} html={latestHtml} className="min-h-0 flex-1" />
+                  <SandboxedFrame key={latest!.version} title={t("artifact.version", { n: latest!.version })} html={latestHtml} className="min-h-0 flex-1" />
                 ) : (
-                  <textarea className="min-h-0 w-full flex-1 resize-none border-0 bg-surface p-4 text-[14px] leading-7 outline-none" dir="auto" readOnly value={latest!.content} aria-label={`نص النسخة ${latest!.version}`} />
+                  <textarea className="min-h-0 w-full flex-1 resize-none border-0 bg-surface p-4 text-[14px] leading-7 outline-none" dir="auto" readOnly value={latest!.content} aria-label={t("artifact.versionText", { n: latest!.version })} />
                 )}
               </div>
             ) : kind === "slides" ? (
               <div className="hidden h-full min-h-0 @3xl:block">
-                <SlidesView content={draft} title="معاينة" />
+                <SlidesView content={draft} title={t("artifact.preview")} />
               </div>
             ) : (
-              !visual && <SandboxedFrame title="معاينة" html={preview} className="hidden h-full @3xl:block" />
+              !visual && <SandboxedFrame title={t("artifact.preview")} html={preview} className="hidden h-full @3xl:block" />
             )}
           </div>
         )}
@@ -673,10 +674,10 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
       {draft !== null && (
         <footer className="flex shrink-0 items-center gap-2 border-t border-line px-3 py-2">
           <button className="btn-primary" onClick={() => void save()} disabled={saving || (conflict ? !comparing || (!visual && draft === latest?.content) : !dirty)}>
-            {saving ? "يحفظ…" : `حفظ كنسخة ${(current ?? 0) + 1}`}
+            {saving ? t("artifact.savingShort") : t("artifact.saveAs", { n: (current ?? 0) + 1 })}
           </button>
           <button className="btn-ghost" onClick={leaveEdit} disabled={saving}>
-            إلغاء
+            {t("common.cancel")}
           </button>
           {onAskEdit && !comparing && (
             // Mouse down keeps the editor's selection (the button would take the focus).
@@ -684,16 +685,16 @@ export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { arti
               <Icon name="bot" size={15} /> {t("editAsk.button")}
             </button>
           )}
-          <span className="meta ms-auto">{dirty ? "تعديلات غير محفوظة" : "لا تغييرات"}</span>
+                    <span className="meta ms-auto">{dirty ? t("artifact.unsaved") : t("artifact.noChanges")}</span>
         </footer>
       )}
 
       {details && doc && (
         <footer className="shrink-0 animate-fade space-y-1 border-t border-line px-4 py-3 text-xs text-muted">
           <div>
-            النسخة {doc.version} من {current} · {formatDate(versions.find((v) => v.version === doc.version)?.createdAt ?? Date.now())} · {meta?.artifact.sourceCount ?? 0} مصدر
+            {t("artifact.versionOf", { n: doc.version, total: current ?? "" })} · {formatDate(versions.find((v) => v.version === doc.version)?.createdAt ?? Date.now())} · {tn("count.sources", meta?.artifact.sourceCount ?? 0)}
           </div>
-          {versions.find((v) => v.version === doc.version)?.note && <div>ملاحظة: {versions.find((v) => v.version === doc.version)?.note}</div>}
+          {versions.find((v) => v.version === doc.version)?.note && <div>{t("artifact.note", { note: versions.find((v) => v.version === doc.version)?.note ?? "" })}</div>}
           <div className="truncate text-faint" dir="ltr">
             sha256 {doc.sha256}
           </div>
@@ -707,7 +708,7 @@ const normAr = (x: string) => x.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, 
 
 /** A table output: search across all cells, click a column to sort (numbers as numbers). */
 function TableView({ content }: { content: string }) {
-  const t = useMemo(() => {
+  const table = useMemo(() => {
     try {
       return JSON.parse(content) as { columns: string[]; rows: unknown[][] };
     } catch {
@@ -719,7 +720,7 @@ function TableView({ content }: { content: string }) {
   const cell = (v: unknown) => (v === null || v === undefined ? "" : String(v));
   const rows = useMemo(() => {
     const needle = normAr(q.trim());
-    let out = needle ? t.rows.filter((r) => normAr(r.map(cell).join(" ")).includes(needle)) : t.rows;
+    let out = needle ? table.rows.filter((r) => normAr(r.map(cell).join(" ")).includes(needle)) : table.rows;
     if (sort) {
       const num = (v: unknown) => {
         const n = typeof v === "number" ? v : parseFloat(cell(v).replace(/[,\s]/g, ""));
@@ -732,29 +733,29 @@ function TableView({ content }: { content: string }) {
       });
     }
     return out;
-  }, [t, q, sort]);
+  }, [table, q, sort]);
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3 py-2">
         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line px-2.5 focus-within:border-primary">
           <Icon name="search" size={14} className="text-faint" />
-          <input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث في الجدول…" aria-label="بحث في الجدول" />
+          <input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("artifact.searchTable")} aria-label={t("artifact.searchTableLabel")} />
         </div>
         <span className="meta num shrink-0">
-          {rows.length === t.rows.length ? `${t.rows.length} صفاً` : `${rows.length} من ${t.rows.length}`}
+          {rows.length === table.rows.length ? tn("count.rows", table.rows.length) : t("artifact.rowsOf", { shown: rows.length, total: table.rows.length })}
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-sunken">
             <tr>
-              {t.columns.map((c, i) => (
+              {table.columns.map((c, i) => (
                 <th key={i} className="th p-0">
                   <button
                     className="flex w-full items-center gap-1 px-3 py-2 text-start hover:bg-active"
                     onClick={() => setSort((s) => (s?.col === i ? (s.dir === 1 ? { col: i, dir: -1 } : null) : { col: i, dir: 1 }))}
                     aria-sort={sort?.col === i ? (sort.dir === 1 ? "ascending" : "descending") : undefined}
-                    title="اضغط للترتيب"
+                    title={t("artifact.sortHint")}
                   >
                     {c}
                     {sort?.col === i && <Icon name={sort.dir === 1 ? "up" : "down"} size={12} />}
@@ -766,7 +767,7 @@ function TableView({ content }: { content: string }) {
           <tbody>
             {rows.map((r, i) => (
               <tr key={i} className="border-t border-rule">
-                {t.columns.map((_, j) => (
+                {table.columns.map((_, j) => (
                   <td key={j} className="td">
                     {cell(r[j])}
                   </td>
@@ -775,7 +776,7 @@ function TableView({ content }: { content: string }) {
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p className="p-4 text-center text-sm text-muted">لا نتائج لـ«{q}».</p>}
+        {rows.length === 0 && <p className="p-4 text-center text-sm text-muted">{t("artifact.noResultsFor", { q })}</p>}
       </div>
     </div>
   );
@@ -795,17 +796,17 @@ export function OutputsTab({ space, spaces }: { space: SpaceInfo; spaces: SpaceI
         {error && <p className="alert-negative">{error}</p>}
         {transfers && transfers.length > 0 && (
           <div className="card space-y-2 p-3">
-            <div className="text-sm font-bold">طلبات نقل مخرجات خارج المساحة</div>
-            {transfers.map((t) => (
-              <div key={t._id} className="flex flex-wrap items-center gap-2 text-sm">
+            <div className="text-sm font-bold">{t("artifact.transfers")}</div>
+            {transfers.map((tr) => (
+              <div key={tr._id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="flex-1">
-                  «{t.artifactTitle}» إلى {t.toSpaceName} — {t.requestedByName}
+                  {t("artifact.transferLine", { title: tr.artifactTitle, space: tr.toSpaceName, by: tr.requestedByName })}
                 </span>
-                <button className="btn-primary" onClick={() => decide({ transferId: t._id as any, approve: true }).catch((e) => setError(errorText(e)))}>
-                  موافقة
+                <button className="btn-primary" onClick={() => decide({ transferId: tr._id as any, approve: true }).catch((e) => setError(errorText(e)))}>
+                  {t("artifact.approve")}
                 </button>
-                <button className="btn-ghost" onClick={() => decide({ transferId: t._id as any, approve: false }).catch((e) => setError(errorText(e)))}>
-                  رفض
+                <button className="btn-ghost" onClick={() => decide({ transferId: tr._id as any, approve: false }).catch((e) => setError(errorText(e)))}>
+                  {t("artifact.reject")}
                 </button>
               </div>
             ))}
@@ -820,20 +821,20 @@ export function OutputsTab({ space, spaces }: { space: SpaceInfo; spaces: SpaceI
               <button className="flex-1 text-start" onClick={() => setOpenId(a._id)}>
                 <div className="font-medium">{a.title}</div>
                 <div className="text-xs text-muted">
-                  {KIND_LABEL[a.kind]} · النسخة {a.currentVersion} · {formatDate(a.updatedAt)}
+                  {kindLabel(a.kind)} · {t("artifact.version", { n: a.currentVersion })} · {formatDate(a.updatedAt)}
                 </div>
               </button>
               {space.canWrite && (
-                <button className="btn-ghost text-xs" onClick={() => void ask(`حذف «${a.title}» بكل نسخه؟`, { danger: true, confirmLabel: "حذف" }).then((ok) => { if (ok) void remove({ artifactId: a._id as any }).catch((e) => setError(errorText(e))); })}>
-                  حذف
+                <button className="btn-ghost text-xs" onClick={() => void ask(t("artifact.deleteAsk", { title: a.title }), { danger: true, confirmLabel: t("common.delete") }).then((ok) => { if (ok) void remove({ artifactId: a._id as any }).catch((e) => setError(errorText(e))); })}>
+                  {t("common.delete")}
                 </button>
               )}
             </div>
           ))}
           {list?.length === 0 && (
             <div className="p-3">
-              <EmptyState icon="file" title="لا مخرجات بعد">
-                ينشئها الوكيل من المحادثة: مستندات وجداول وصفحات، تُعدَّل هنا وتُنزَّل بصيغة Word أو PDF أو PowerPoint.
+              <EmptyState icon="file" title={t("artifact.empty")}>
+                {t("artifact.emptyBody")}
               </EmptyState>
             </div>
           )}

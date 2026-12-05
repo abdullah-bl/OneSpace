@@ -3,18 +3,19 @@
 // in the editor each can be removed (saved with the skill as keepFiles).
 
 import { useState } from "react";
+import { joinList, t, type Key } from "./i18n";
 import type { ToolDecl } from "./MadeTool";
 
 export type SkillFile = { name: string; kind: "script" | "example" | "reference"; content: string; inputs?: string[]; tool?: ToolDecl };
 
-const KIND = { script: "سكربت", example: "نموذج المخرج", reference: "مرجع" } as const;
+const KIND: Record<SkillFile["kind"], Key> = { script: "skillFiles.kind.script", example: "skillFiles.kind.example", reference: "skillFiles.kind.reference" };
 
 export function SkillFiles({ files, removed, onToggle }: { files: SkillFile[]; removed?: string[]; onToggle?: (name: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   if (!files.length) return null;
   return (
     <div className="space-y-1.5">
-      <p className="text-xs text-muted">{onToggle ? "يُحفظ مع المهارة:" : "مع المهارة:"}</p>
+      <p className="text-xs text-muted">{onToggle ? t("skillFiles.savedWith") : t("skillFiles.with")}</p>
       <ul className="space-y-1.5">
         {files.map((f) => {
           const gone = removed?.includes(f.name);
@@ -25,12 +26,12 @@ export function SkillFiles({ files, removed, onToggle }: { files: SkillFile[]; r
                   <span className="font-medium" dir="ltr">
                     {f.name}
                   </span>
-                  <span className="ms-2 text-muted">{KIND[f.kind]}</span>
-                  {f.kind === "script" && f.inputs?.length ? <span className="ms-2 text-faint">كُتب على: {f.inputs.join("، ")}</span> : null}
+                  <span className="ms-2 text-muted">{t(KIND[f.kind])}</span>
+                  {f.kind === "script" && f.inputs?.length ? <span className="ms-2 text-faint">{t("skillFiles.writtenOn", { files: joinList(f.inputs) })}</span> : null}
                 </button>
                 {onToggle && (
                   <button className="btn-ghost h-6 px-2 text-xs" onClick={() => onToggle(f.name)}>
-                    {gone ? "أبقه" : "احذفه"}
+                    {gone ? t("skillFiles.keep") : t("skillFiles.drop")}
                   </button>
                 )}
               </div>
@@ -43,7 +44,7 @@ export function SkillFiles({ files, removed, onToggle }: { files: SkillFile[]; r
           );
         })}
       </ul>
-      {files.some((f) => f.kind === "script") && !onToggle && <p className="text-[11px] leading-5 text-faint">يشغّل المساعد السكربت نفسه على الملفات الجديدة، فتخرج الأرقام من الكود نفسه كل مرة.</p>}
+      {files.some((f) => f.kind === "script") && !onToggle && <p className="text-[11px] leading-5 text-faint">{t("skillFiles.scriptNote")}</p>}
     </div>
   );
 }

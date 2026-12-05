@@ -7,6 +7,7 @@ import { getAuthUserId } from "onebase/server";
 import { OneBaseError } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { keyed, msg } from "./lib/say";
 
 export type SpaceAction = "read" | "write" | "manage";
 export type SpaceRole = "owner" | "manager" | "member" | "reader" | "everyone";
@@ -62,7 +63,7 @@ export async function actorFor(ctx: Ctx, userId: Id<"users">): Promise<Actor | n
 /** The signed-in user's id, or throws. */
 export async function requireUserId(ctx: Ctx | { auth: any }): Promise<Id<"users">> {
   const userId = await getAuthUserId(ctx as any);
-  if (!userId) throw new OneBaseError("يجب تسجيل الدخول");
+  if (!userId) throw new OneBaseError(keyed(msg("refuse.signIn")));
   return userId as Id<"users">;
 }
 
@@ -70,16 +71,16 @@ export async function requireUserId(ctx: Ctx | { auth: any }): Promise<Id<"users
 export async function requireActive(ctx: Ctx): Promise<Actor> {
   const userId = await requireUserId(ctx);
   const actor = await actorFor(ctx, userId);
-  if (!actor) throw new OneBaseError("حسابك غير مفعّل في مساحة العمل");
+  if (!actor) throw new OneBaseError(keyed(msg("refuse.inactive")));
   // An agent has no way to sign in; a session for one (should it ever exist) gets nothing.
-  if (isAgentUser(actor.user)) throw new OneBaseError("حسابك غير مفعّل في مساحة العمل");
+  if (isAgentUser(actor.user)) throw new OneBaseError(keyed(msg("refuse.inactive")));
   return actor;
 }
 
 /** The signed-in workspace admin, or throws. */
 export async function requireAdmin(ctx: Ctx): Promise<Actor> {
   const actor = await requireActive(ctx);
-  if (actor.role !== "admin") throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+  if (actor.role !== "admin") throw new OneBaseError(keyed(msg("refuse.adminOnly")));
   return actor;
 }
 

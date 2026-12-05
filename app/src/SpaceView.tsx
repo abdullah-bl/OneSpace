@@ -6,7 +6,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "onebase/react";
-import { api, badge, errorText, formatDate, formatSize, ROLE_LABELS, spaceName, uploadBytes, type SpaceInfo } from "./lib";
+import { api, badge, errorText, formatDate, formatSize, roleLabel, spaceName, uploadBytes, type SpaceInfo } from "./lib";
 import { Icon } from "./icons";
 import { AuditTable } from "./AuditView";
 import { STATUS, TaskBoard } from "./TasksView";
@@ -20,7 +20,7 @@ import { DocumentsTab } from "./DocumentsView";
 import { SpaceLists } from "./ListView";
 import { askAboutFile, Page, relTime, startChatWith } from "./ChatView";
 import { TriggersPanel } from "./TriggersView";
-import { t } from "./i18n";
+import { joinList, say, t, tn, tx } from "./i18n";
 
 /** "المساحات": my personal space and the shared spaces I can read. */
 export function SpacesPage({ spaces }: { spaces: SpaceInfo[] }) {
@@ -37,8 +37,8 @@ export function SpacesPage({ spaces }: { spaces: SpaceInfo[] }) {
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-medium">{spaceName(s)}</span>
             <span className="block truncate text-xs text-muted">
-              {b.label} · {ROLE_LABELS[s.myRole] ?? s.myRole}
-              {s.sensitive ? " · حسّاسة: كل فتح يُسجَّل" : ""}
+              {b.label} · {roleLabel(s.myRole)}
+              {s.sensitive ? ` · ${t("spaceView.sensitiveOpen")}` : ""}
             </span>
           </span>
           <Icon name="chevron" size={16} className="text-muted" />
@@ -47,11 +47,11 @@ export function SpacesPage({ spaces }: { spaces: SpaceInfo[] }) {
     );
   };
   return (
-    <Page title="المساحات" sub="كل مساحة مشروع: تعليمات وملفات يعرفها المساعد، ومحادثاتك فيها، ومهامها.">
+    <Page title={t("nav.spaces")} sub={t("spaceView.listSub")}>
       <div className="max-w-[760px]">
         <ul>{personal.map(row)}</ul>
-        <h2 className="mt-8 section-title">المساحات المشتركة</h2>
-        <p className="text-sm text-muted num">{shared.length ? `${shared.length} مساحة` : "لم تُضف إلى أي مساحة مشتركة بعد. يضيفك مدير المساحة."}</p>
+        <h2 className="mt-8 section-title">{t("spaceView.sharedSpaces")}</h2>
+        <p className="text-sm text-muted num">{shared.length ? tn("spaceView.spaces", shared.length) : t("spaceView.noShared")}</p>
         <ul className="mt-2">{shared.map(row)}</ul>
       </div>
     </Page>
@@ -66,18 +66,18 @@ export function SpaceView({ space, spaces, tab, go }: { space: SpaceInfo; spaces
   const shared = space.kind === "shared";
   const tabs: Tab[] = [
     // My own space has no chats of its own (they're all in «المحادثات»): its first tab is its home.
-    { id: "overview", label: space.kind === "personal" ? "الرئيسية" : "المحادثات", show: true },
-    { id: "files", label: "الملفات", show: true },
-    { id: "tasks", label: "المهام", show: hasTasks },
-    { id: "lists", label: "القوائم", show: true },
-    { id: "outputs", label: "المخرجات", show: true },
-    { id: "records", label: "السجلات", show: shared },
-    { id: "documents", label: "القوالب والمستندات", show: shared },
-    { id: "members", label: "الأعضاء", show: shared },
+    { id: "overview", label: space.kind === "personal" ? t("spaceView.tab.home") : t("spaceView.tab.chats"), show: true },
+    { id: "files", label: t("spaceView.tab.files"), show: true },
+    { id: "tasks", label: t("spaceView.tab.tasks"), show: hasTasks },
+    { id: "lists", label: t("spaceView.tab.lists"), show: true },
+    { id: "outputs", label: t("spaceView.tab.outputs"), show: true },
+    { id: "records", label: t("spaceView.tab.records"), show: shared },
+    { id: "documents", label: t("spaceView.tab.documents"), show: shared },
+    { id: "members", label: t("spaceView.tab.members"), show: shared },
     { id: "triggers", label: t("triggers.tab"), show: shared && space.canManage },
-    { id: "audit", label: "سجل المساحة", show: shared && space.canManage },
+    { id: "audit", label: t("spaceView.tab.audit"), show: shared && space.canManage },
   ];
-  const current = tabs.find((t) => t.id === tab && t.show)?.id ?? "overview";
+  const current = tabs.find((x) => x.id === tab && x.show)?.id ?? "overview";
   const b = badge(space);
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 py-6 lg:px-8 lg:py-9">
@@ -92,33 +92,33 @@ export function SpaceView({ space, spaces, tab, go }: { space: SpaceInfo; spaces
               <Icon name={b.icon} size={13} /> {b.label}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{ROLE_LABELS[space.myRole] ?? space.myRole}</span>
+            <span>{roleLabel(space.myRole)}</span>
             {space.kind === "personal" && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>لا يراها أحد غيرك</span>
+                <span>{t("spaceView.onlyYou")}</span>
               </>
             )}
-            {space.sensitive && <span className="badge-warning">حسّاسة: كل فتح وتنزيل يُسجَّل</span>}
+            {space.sensitive && <span className="badge-warning">{t("spaceView.sensitiveBadge")}</span>}
           </div>
         </div>
         {current !== "overview" && (
           <button className="btn-primary" onClick={() => startChatWith({ spaceId: space._id })}>
-            <Icon name="plus" /> {space.kind === "personal" ? "محادثة جديدة" : "محادثة في المساحة"}
+            <Icon name="plus" /> {space.kind === "personal" ? t("spaceView.newChat") : t("spaceView.chatInSpace")}
           </button>
         )}
       </header>
-      <nav className="tabs mt-5" aria-label="أقسام المساحة">
+      <nav className="tabs mt-5" aria-label={t("spaceView.tabsLabel")}>
         {tabs
-          .filter((t) => t.show)
-          .map((t) => (
+          .filter((x) => x.show)
+          .map((x) => (
             <a
-              key={t.id}
-              href={`#/space/${space._id}${t.id === "overview" ? "" : "/" + t.id}`}
-              className={current === t.id ? "tab-active" : "tab"}
-              aria-current={current === t.id ? "page" : undefined}
+              key={x.id}
+              href={`#/space/${space._id}${x.id === "overview" ? "" : "/" + x.id}`}
+              className={current === x.id ? "tab-active" : "tab"}
+              aria-current={current === x.id ? "page" : undefined}
             >
-              {t.label}
+              {x.label}
             </a>
           ))}
       </nav>
@@ -149,15 +149,15 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
   const tasks = useQuery(api.tasks.board, hasTasks ? { spaceId: space._id as any } : "skip");
   const members = useQuery(api.spaces.members, space.kind === "shared" ? { spaceId: space._id as any } : "skip");
   const [allChats, setAllChats] = useState(false);
-  const openTasks = (tasks ?? []).filter((t: any) => t.status !== "done");
+  const openTasks = (tasks ?? []).filter((x: any) => x.status !== "done");
   const ready = (files ?? []).filter((f) => (ingest?.find((x) => x.fileId === f._id)?.state ?? "ready") === "ready");
   // Quick starts from what's in the space: its newest ready files, and a whole-space summary.
   const quick = [
-    ...(ready.length > 1 ? [{ label: "ما الجديد في ملفات المساحة؟", text: "ما أهم ما في ملفات هذه المساحة؟ لخّصه في نقاط مع المصادر." }] : []),
+    ...(ready.length > 1 ? [{ label: t("spaceView.quickNew"), text: t("spaceView.quickNewPrompt") }] : []),
     ...ready
       .filter((f) => fileIcon(f.name) !== "eye")
       .slice(0, 2)
-      .map((f) => (fileIcon(f.name) === "table" ? { label: `حلّل ${f.name}`, text: "حلّل بيانات هذا الملف وأعطني أهم الأرقام والملاحظات ", file: f } : { label: `لخّص ${f.name}`, text: "لخّص هذا الملف وأبرز أهم ما فيه ", file: f })),
+      .map((f) => (fileIcon(f.name) === "table" ? { label: t("spaceView.quickAnalyze", { name: f.name }), text: t("spaceView.quickAnalyzePrompt"), file: f } : { label: t("spaceView.quickSummarize", { name: f.name }), text: t("spaceView.quickSummarizePrompt"), file: f })),
   ];
   const shownChats = allChats ? threads : threads?.slice(0, CHATS_SHOWN);
   return (
@@ -168,7 +168,7 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
           onClick={() => startChatWith({ spaceId: space._id })}
         >
           <Icon name="chat" size={18} className="text-muted" />
-          <span className="flex-1 text-muted">{space.kind === "personal" ? "اسأل عن ملفاتك أو اطلب أي شيء…" : "ابدأ محادثة تعرف تعليمات المساحة وملفاتها…"}</span>
+          <span className="flex-1 text-muted">{space.kind === "personal" ? t("spaceView.askPersonal") : t("spaceView.askShared")}</span>
           <span className="grid h-9 w-9 place-items-center rounded-lg bg-primary text-white transition-transform group-hover:scale-105">
             <Icon name="send" size={16} />
           </span>
@@ -198,51 +198,53 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
           <p className="mt-6 flex items-start gap-2 text-sm leading-6 text-muted">
             <Icon name="chat" size={15} className="mt-1 shrink-0" />
             <span>
-              ما تسأله من هنا يبدأ محادثة عادية تبحث في «مساحتي» فقط، وتقدر تزيل «مساحتي» من صندوق الكتابة لتبحث في كل مساحاتك. تجد محادثاتك كلها في{" "}
-              <a href="#/chats" className="text-primary hover:underline">
-                المحادثات
-              </a>
-              .
+              {tx("spaceView.personalNote", {
+                link: (
+                  <a href="#/chats" className="text-primary hover:underline">
+                    {t("spaceView.chatsLink")}
+                  </a>
+                ),
+              })}
             </span>
           </p>
         )}
         {(space.kind === "shared" || !!threads?.length) && (
         <>
         <div className="mt-8 flex items-baseline gap-2">
-          <h2 className="section-title">{space.kind === "personal" ? "محادثات سابقة في هذه المساحة" : "محادثاتك هنا"}</h2>
+          <h2 className="section-title">{space.kind === "personal" ? t("spaceView.pastChats") : t("spaceView.chatsHere")}</h2>
           {threads && <span className="meta num">{threads.length}</span>}
           <span className="meta ms-auto inline-flex items-center gap-1">
             {space.kind === "shared" ? (
               <>
-                <Icon name="users" size={12} /> المشتركة للأعضاء، والخاصة لك
+                <Icon name="users" size={12} /> {t("spaceView.sharedOrPrivate")}
               </>
             ) : (
               <>
-                <Icon name="lock" size={12} /> لا يراها غيرك
+                <Icon name="lock" size={12} /> {t("spaceView.notSeen")}
               </>
             )}
           </span>
         </div>
         {threads?.length === 0 && (
           <p className="mt-3 rounded-xl border border-dashed border-control p-5 text-center text-sm text-muted">
-            لا محادثات بعد. كل محادثة تبدؤها هنا تعرف {space.kind === "personal" ? "ملفاتك" : "تعليمات المساحة وملفاتها، وتُشارك مع أعضاء المساحة إلا إن جعلتها خاصة"}.
+            {space.kind === "personal" ? t("spaceView.noChatsPersonal") : t("spaceView.noChatsShared")}
           </p>
         )}
         {!!threads?.length && (
           <ul className="card mt-3 divide-y divide-rule overflow-hidden">
-            {shownChats!.map((t) => (
-              <li key={t.threadId}>
-                <a href={`#/chat/${t.threadId}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-sunken">
-                  <Icon name={t.scheduled ? "clock" : t.shared ? "users" : space.kind === "shared" ? "lock" : "chat"} size={16} className="shrink-0 text-faint" />
+            {shownChats!.map((th) => (
+              <li key={th.threadId}>
+                <a href={`#/chat/${th.threadId}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-sunken">
+                  <Icon name={th.scheduled ? "clock" : th.shared ? "users" : space.kind === "shared" ? "lock" : "chat"} size={16} className="shrink-0 text-faint" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate">{t.title}</span>
-                    {t.scheduled ? (
-                      <span className="block text-xs text-muted">مهمة مجدولة</span>
+                    <span className="block truncate">{th.title}</span>
+                    {th.scheduled ? (
+                      <span className="block text-xs text-muted">{t("spaceView.scheduled")}</span>
                     ) : space.kind === "shared" ? (
-                      <span className="block text-xs text-muted">{t.shared ? (t.mine ? "مشتركة · بدأتها أنت" : `مشتركة · بدأها ${t.ownerName ?? "زميل"}`) : "خاصة بك"}</span>
+                      <span className="block text-xs text-muted">{th.shared ? (th.mine ? t("spaceView.sharedByYou") : t("spaceView.sharedBy", { name: th.ownerName ?? t("common.colleague") })) : t("spaceView.privateToYou")}</span>
                     ) : null}
                   </span>
-                  <span className="shrink-0 text-xs text-muted num">{relTime(t.lastAt)}</span>
+                  <span className="shrink-0 text-xs text-muted num">{relTime(th.lastAt)}</span>
                 </a>
               </li>
             ))}
@@ -250,7 +252,7 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
         )}
         {threads && threads.length > CHATS_SHOWN && (
           <button className="btn-ghost mt-2 text-sm text-muted" onClick={() => setAllChats(!allChats)}>
-            {allChats ? "أقل" : `عرض الكل (${threads.length})`}
+            {allChats ? t("spaceView.less") : t("spaceView.showAll", { n: threads.length })}
           </button>
         )}
         </>
@@ -259,46 +261,46 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
 
       <aside className="space-y-4">
         {space.kind === "shared" ? (
-          <Panel title="التعليمات" hint="يقرؤها المساعد في كل محادثة هنا">
+          <Panel title={t("spaceView.instrTitle")} hint={t("spaceView.instrHint")}>
             <SpaceInstructions space={space} />
           </Panel>
         ) : null}
         {space.kind === "shared" ? (
           <>
-            <Panel title="مهارات المساحة" hint="طرق عمل الفريق: اكتب / في المحادثة">
+            <Panel title={t("spaceView.skillsTitle")} hint={t("spaceView.skillsHint")}>
               <SpaceSkills spaceId={space._id} />
             </Panel>
-            <Panel title="ذاكرة المساحة" hint="قرارات الفريق واصطلاحاته ومصطلحاته">
+            <Panel title={t("spaceView.memoryTitle")} hint={t("spaceView.memoryHint")}>
               <SpaceMemory spaceId={space._id} />
             </Panel>
           </>
         ) : (
           <section className="rounded-xl bg-sunken p-4 text-sm">
             <div className="flex items-center gap-2 font-medium">
-              <Icon name="lock" size={15} /> مساحتك الخاصة
+              <Icon name="lock" size={15} /> {t("spaceView.personalTitle")}
             </div>
-            <p className="mt-1.5 leading-6 text-muted">لا يراها أحد غيرك، بمن فيهم مدير مساحة العمل. ما يُنشئه المساعد لك يُحفظ هنا. للمشاركة انقل الملف أو انسخه إلى مساحة مشتركة.</p>
+            <p className="mt-1.5 leading-6 text-muted">{t("spaceView.personalBody")}</p>
             <a href="#/memory" className="mt-2 inline-flex items-center gap-1 text-primary hover:underline">
-              <Icon name="memory" size={14} /> ما يتذكّره المساعد عنك
+              <Icon name="memory" size={14} /> {t("spaceView.memoryLink")}
             </a>
           </section>
         )}
         <Panel
-          title="الملفات"
+          title={t("spaceView.tab.files")}
           count={files?.length}
           action={
             <a href={`#/space/${space._id}/files`} className="btn-ghost h-7 px-2 text-xs">
               {space.canWrite ? (
                 <>
-                  <Icon name="plus" size={13} /> رفع
+                  <Icon name="plus" size={13} /> {t("spaceView.upload")}
                 </>
               ) : (
-                "الكل"
+                t("spaceView.all")
               )}
             </a>
           }
         >
-          {files?.length === 0 && <p className="text-sm text-muted">لا ملفات بعد{space.canWrite ? ". ارفع ملفات ليعرفها المساعد." : "."}</p>}
+          {files?.length === 0 && <p className="text-sm text-muted">{space.canWrite ? t("spaceView.noFilesWrite") : t("spaceView.noFilesRead")}</p>}
           <ul className="-mx-2">
             {files?.slice(0, 6).map((f) => {
               const st = ingest?.find((x) => x.fileId === f._id);
@@ -313,12 +315,12 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
                       {f.name}
                     </span>
                     <span className="block text-[11px] text-faint num">
-                      {pending ? st!.label : `${formatSize(f.size)} · ${relTime(f.updatedAt)}`}
+                      {pending ? say(st!.label) : `${formatSize(f.size)} · ${relTime(f.updatedAt)}`}
                     </span>
                   </span>
                   {!pending && (
-                    <button className="btn-ghost h-7 shrink-0 px-2 text-xs opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" onClick={() => askAboutFile(f._id, f.name, space._id)} aria-label={`اسأل عن ${f.name}`}>
-                      <Icon name="chat" size={13} /> اسأل
+                    <button className="btn-ghost h-7 shrink-0 px-2 text-xs opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" onClick={() => askAboutFile(f._id, f.name, space._id)} aria-label={t("spaceView.askAbout", { name: f.name })}>
+                      <Icon name="chat" size={13} /> {t("spaceView.ask")}
                     </button>
                   )}
                 </li>
@@ -327,27 +329,27 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
           </ul>
           {files && files.length > 6 && (
             <a href={`#/space/${space._id}/files`} className="mt-2 block text-xs text-muted hover:text-ink num">
-              عرض الكل ({files.length})
+              {t("spaceView.showAll", { n: files.length })}
             </a>
           )}
         </Panel>
         {hasTasks && (
           <Panel
-            title="المهام المفتوحة"
+            title={t("spaceView.openTasks")}
             count={tasks ? openTasks.length : undefined}
             action={
               <a href={`#/space/${space._id}/tasks`} className="btn-ghost h-7 px-2 text-xs">
-                اللوحة
+                {t("spaceView.board")}
               </a>
             }
           >
-            {tasks && openTasks.length === 0 && <p className="text-sm text-muted">لا مهام مفتوحة.</p>}
+            {tasks && openTasks.length === 0 && <p className="text-sm text-muted">{t("spaceView.noOpenTasks")}</p>}
             <ul className="-mx-2">
-              {openTasks.slice(0, 5).map((t: any) => (
-                <li key={t._id}>
-                  <button className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-start text-sm hover:bg-sunken" onClick={() => go(`/tasks/${t._id}`)}>
-                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${STATUS[t.status]?.tone ?? ""}`}>{STATUS[t.status]?.label}</span>
+              {openTasks.slice(0, 5).map((task: any) => (
+                <li key={task._id}>
+                  <button className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-start text-sm hover:bg-sunken" onClick={() => go(`/tasks/${task._id}`)}>
+                    <span className="min-w-0 flex-1 truncate">{task.title}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${STATUS[task.status]?.tone ?? ""}`}>{STATUS[task.status]?.label}</span>
                   </button>
                 </li>
               ))}
@@ -356,20 +358,20 @@ function Overview({ space, hasTasks, go }: { space: SpaceInfo; hasTasks: boolean
         )}
         {members && members.length > 0 && (
           <Panel
-            title="الأعضاء"
+            title={t("spaceView.tab.members")}
             count={members.length}
             action={
               <a href={`#/space/${space._id}/members`} className="btn-ghost h-7 px-2 text-xs">
-                الكل
+                {t("spaceView.all")}
               </a>
             }
           >
             <ul className="flex flex-wrap gap-1.5">
               {members.slice(0, 12).map((m) => (
-                <li key={m.userId} className="flex items-center gap-1.5 rounded-full bg-sunken py-0.5 pe-2.5 ps-0.5 text-xs" title={ROLE_LABELS[m.role]}>
-                  <span className="grid h-5 w-5 place-items-center rounded-full bg-active text-[10px]">{(m.name ?? m.email ?? "؟").charAt(0)}</span>
+                <li key={m.userId} className="flex items-center gap-1.5 rounded-full bg-sunken py-0.5 pe-2.5 ps-0.5 text-xs" title={roleLabel(m.role)}>
+                  <span className="grid h-5 w-5 place-items-center rounded-full bg-active text-[10px]">{(m.name ?? m.email ?? t("spaceView.unknownInitial")).charAt(0)}</span>
                   {m.name ?? m.email}
-                  {m.agent && <span className="text-muted">· وكيل</span>}
+                  {m.agent && <span className="text-muted">· {t("spaceView.agent")}</span>}
                 </li>
               ))}
             </ul>
@@ -440,9 +442,9 @@ function FilesPanel({ space, spaces }: { space: SpaceInfo; spaces: SpaceInfo[] }
       {space.canWrite && (
         <div className="flex items-center gap-2">
           <button className="btn-primary" disabled={!!busy} onClick={() => input.current?.click()}>
-            رفع ملفات
+            {t("spaceView.uploadFiles")}
           </button>
-          {busy && <span className="text-xs text-muted">جارٍ التنفيذ…</span>}
+          {busy && <span className="text-xs text-muted">{t("spaceView.working")}</span>}
           {(() => {
             // Copies of a file already here (same content): one button removes them, keeping the first.
             const dups = (files ?? []).filter((f: any) => f.duplicateOf).length;
@@ -451,16 +453,16 @@ function FilesPanel({ space, spaces }: { space: SpaceInfo; spaces: SpaceInfo[] }
                 className="btn-secondary ms-auto"
                 disabled={!!busy}
                 onClick={() =>
-                  void ask(`حذف ${dups === 1 ? "نسخة مكررة واحدة" : dups === 2 ? "نسختين مكررتين" : `${dups} نسخ مكررة`}؟`, {
+                  void ask(t("spaceView.dedupeAsk", { count: tn("spaceView.dupes", dups) }), {
                     danger: true,
-                    confirmLabel: "احذف المكرر",
-                    detail: "يبقى أول ملف رُفع من كل محتوى، وتُحذف النسخ المطابقة له تماماً. لا يمكن التراجع.",
+                    confirmLabel: t("spaceView.dedupeConfirm"),
+                    detail: t("spaceView.dedupeDetail"),
                   }).then((ok) => {
-                    if (ok) void run("dedupe", async () => setNotice(`حُذفت ${await removeDuplicates({ spaceId: space._id as any })} نسخة مكررة`));
+                    if (ok) void run("dedupe", async () => setNotice(t("spaceView.dedupeDone", { count: tn("spaceView.dupes", await removeDuplicates({ spaceId: space._id as any })) })));
                   })
                 }
               >
-                احذف النسخ المكررة ({dups})
+                {t("spaceView.dedupeButton", { n: dups })}
               </button>
             ) : null;
           })()}
@@ -479,15 +481,15 @@ function FilesPanel({ space, spaces }: { space: SpaceInfo; spaces: SpaceInfo[] }
                   const storageId = await uploadBytes(() => generateUploadUrl({}), file);
                   // Same name, maybe new content: a new version keeps one file in the list (the old one stays in its history).
                   const named = (files ?? []).find((f: any) => f.name === file.name);
-                  if (named && (await ask(`يوجد في المساحة ملف باسم «${file.name}». تحفظه نسخة جديدة منه؟`, { confirmLabel: "نسخة جديدة", detail: "النسخة السابقة تبقى في سجل نسخ الملف. اختر «إلغاء» لتضيفه ملفاً منفصلاً." }))) {
+                  if (named && (await ask(t("spaceView.sameNameAsk", { name: file.name }), { confirmLabel: t("spaceView.newVersion"), detail: t("spaceView.sameNameDetail") }))) {
                     const r = await uploadVersion({ fileId: named._id as any, storageId: storageId as any });
-                    if (r === named.version) told.push(`«${file.name}» لم يتغيّر عن نسخته الحالية`);
+                    if (r === named.version) told.push(t("spaceView.unchanged", { name: file.name }));
                     continue;
                   }
                   const r = await upload({ storageId: storageId as any, name: file.name, spaceId: space._id as any });
-                  if (r.reused) told.push(r.name === file.name ? `«${file.name}» موجود في المساحة، فلم يُرفع مرة ثانية` : `«${file.name}» موجود في المساحة باسم «${r.name}»، فلم يُرفع مرة ثانية`);
+                  if (r.reused) told.push(r.name === file.name ? t("spaceView.reused", { name: file.name }) : t("spaceView.reusedAs", { name: file.name, other: r.name }));
                 }
-                setNotice(told.join("، "));
+                setNotice(joinList(told));
               });
             }}
           />
@@ -515,21 +517,21 @@ function FilesPanel({ space, spaces }: { space: SpaceInfo; spaces: SpaceInfo[] }
         <table className="w-full">
           <thead className="border-b border-line">
             <tr>
-              <th className="th">الاسم</th>
-              <th className="th hidden sm:table-cell">الحجم</th>
-              <th className="th hidden md:table-cell">آخر تعديل</th>
+              <th className="th">{t("common.name")}</th>
+              <th className="th hidden sm:table-cell">{t("spaceView.size")}</th>
+              <th className="th hidden md:table-cell">{t("spaceView.modified")}</th>
               <th className="th w-px"></th>
             </tr>
           </thead>
           <tbody>
             {files === undefined && (
               <tr>
-                <td className="td text-faint" colSpan={4}>جارٍ التحميل…</td>
+                <td className="td text-faint" colSpan={4}>{t("common.loading")}</td>
               </tr>
             )}
             {files?.length === 0 && (
               <tr>
-                <td className="td text-faint" colSpan={4}>لا ملفات بعد</td>
+                <td className="td text-faint" colSpan={4}>{t("spaceView.noFiles")}</td>
               </tr>
             )}
             {files?.map((f) => (
@@ -547,7 +549,7 @@ function FilesPanel({ space, spaces }: { space: SpaceInfo; spaces: SpaceInfo[] }
                 }}
                 onTransfer={() => setTransfer({ fileId: f._id, name: f.name })}
                 onDelete={() => {
-                  void ask(`حذف "${f.name}" وكل نسخه؟ لا يمكن التراجع.`, { danger: true, confirmLabel: "حذف" }).then((ok) => { if (ok) void run("delete", () => remove({ fileId: f._id as any })); })
+                  void ask(t("spaceView.deleteAsk", { name: f.name }), { danger: true, confirmLabel: t("common.delete") }).then((ok) => { if (ok) void run("delete", () => remove({ fileId: f._id as any })); })
                 }}
               />
             ))}
@@ -576,12 +578,12 @@ function FileRow(props: {
   const ready = props.ingest?.state === "ready";
   const icon = /\.(csv|xlsx?|json)$/i.test(f.name) ? "table" : f.mime.startsWith("image/") ? "eye" : "file";
   const items: MenuItem[] = [
-    ...(previewable ? [{ label: "فتح", icon: "eye" as const, onSelect: () => props.onDownload(undefined, true) }] : []),
-    { label: "تنزيل", icon: "download", onSelect: () => props.onDownload() },
-    ...(f.version > 1 ? [{ label: props.showVersions ? "إخفاء النسخ السابقة" : `النسخ السابقة (${f.version})`, icon: "clock" as const, onSelect: props.onToggleVersions }] : []),
-    ...(space.canWrite ? [{ label: "رفع نسخة جديدة", icon: "retry" as const, onSelect: props.onNewVersion }] : []),
-    { label: "نقل أو نسخ إلى مساحة", icon: "folder", onSelect: props.onTransfer },
-    ...(space.canWrite ? (["divider", { label: "حذف", icon: "x", danger: true, onSelect: props.onDelete }] as MenuItem[]) : []),
+    ...(previewable ? [{ label: t("spaceView.open"), icon: "eye" as const, onSelect: () => props.onDownload(undefined, true) }] : []),
+    { label: t("spaceView.download"), icon: "download", onSelect: () => props.onDownload() },
+    ...(f.version > 1 ? [{ label: props.showVersions ? t("spaceView.hideVersions") : t("spaceView.versionsN", { n: f.version }), icon: "clock" as const, onSelect: props.onToggleVersions }] : []),
+    ...(space.canWrite ? [{ label: t("spaceView.uploadVersion"), icon: "retry" as const, onSelect: props.onNewVersion }] : []),
+    { label: t("spaceView.transfer"), icon: "folder", onSelect: props.onTransfer },
+    ...(space.canWrite ? (["divider", { label: t("common.delete"), icon: "x", danger: true, onSelect: props.onDelete }] as MenuItem[]) : []),
   ];
   return (
     <>
@@ -592,19 +594,19 @@ function FileRow(props: {
               <Icon name={icon} size={16} />
             </span>
             <div className="min-w-0">
-              <button className="block max-w-full truncate text-start font-medium hover:underline" title={previewable ? "فتح" : "تنزيل"} onClick={() => props.onDownload(undefined, previewable)}>
+              <button className="block max-w-full truncate text-start font-medium hover:underline" title={previewable ? t("spaceView.open") : t("spaceView.download")} onClick={() => props.onDownload(undefined, previewable)}>
                 {f.name}
               </button>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                 <IngestBadge fileId={f._id} ingest={props.ingest} canWrite={space.canWrite} />
                 {f.duplicateOf && (
-                  <span className="badge-warning" title={`نفس محتوى «${f.duplicateOf}» بالضبط`}>
-                    مكرر
+                  <span className="badge-warning" title={t("spaceView.dupOf", { name: f.duplicateOf })}>
+                    {t("spaceView.dup")}
                   </span>
                 )}
                 {f.version > 1 && (
-                  <button className="badge hover:bg-active" onClick={props.onToggleVersions} title="النسخ السابقة">
-                    النسخة {f.version}
+                  <button className="badge hover:bg-active" onClick={props.onToggleVersions} title={t("spaceView.versions")}>
+                    {t("spaceView.versionBadge", { n: f.version })}
                   </button>
                 )}
                 <span className="num sm:hidden">{formatSize(f.size)}</span>
@@ -620,11 +622,11 @@ function FileRow(props: {
         <td className="td">
           <div className="flex items-center justify-end gap-1">
             {ready && (
-              <button className="btn-ghost h-8 px-2.5 text-sm" title="محادثة جديدة عن هذا الملف" onClick={() => askAboutFile(f._id, f.name, space._id)}>
-                <Icon name="chat" size={15} /> اسأل
+              <button className="btn-ghost h-8 px-2.5 text-sm" title={t("spaceView.askTitle")} onClick={() => askAboutFile(f._id, f.name, space._id)}>
+                <Icon name="chat" size={15} /> {t("spaceView.ask")}
               </button>
             )}
-            <Menu label={`خيارات ${f.name}`} items={items} />
+            <Menu label={t("spaceView.fileOptions", { name: f.name })} items={items} />
           </div>
         </td>
       </tr>
@@ -634,11 +636,11 @@ function FileRow(props: {
             <div className="space-y-1">
               {versions?.map((v) => (
                 <div key={v.version} className="flex items-center gap-3 text-xs">
-                  <span className="font-bold">نسخة {v.version}</span>
+                  <span className="font-bold">{t("spaceView.versionRow", { n: v.version })}</span>
                   <span>{v.name}</span>
                   <span className="text-muted">{formatSize(v.size)}</span>
                   <span className="text-muted">{formatDate(v.uploadedAt)}</span>
-                  <button className="text-ink hover:underline" onClick={() => props.onDownload(v.version)}>تنزيل</button>
+                  <button className="text-ink hover:underline" onClick={() => props.onDownload(v.version)}>{t("spaceView.download")}</button>
                 </div>
               ))}
             </div>
@@ -655,14 +657,14 @@ function TransferDialog({ file, from, spaces, onClose }: { file: { fileId: strin
   const [error, setError] = useState("");
   const move = useMutation(api.files.move);
   const copy = useMutation(api.files.copy);
-  const target = targets.find((t) => t._id === to);
+  const target = targets.find((x) => x._id === to);
   const audience = !target
     ? ""
     : target.kind === "personal"
-      ? "أنت فقط."
+      ? t("spaceView.audMe")
       : target.everyone
-        ? `كل موظفي مساحة العمل (المساحة "${target.name}" للجميع).`
-        : `أعضاء المساحة "${target.name}" فقط.`;
+        ? t("spaceView.audEveryone", { name: target.name })
+        : t("spaceView.audMembers", { name: target.name });
   const act = async (fn: (args: { fileId: any; toSpaceId: any }) => Promise<unknown>) => {
     try {
       await fn({ fileId: file.fileId as any, toSpaceId: to as any });
@@ -674,27 +676,27 @@ function TransferDialog({ file, from, spaces, onClose }: { file: { fileId: strin
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
       <div className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
-        <h2 className="section-title">نقل أو نسخ "{file.name}"</h2>
+        <h2 className="section-title">{t("spaceView.transferTitle", { name: file.name })}</h2>
         {targets.length === 0 ? (
-          <p className="text-sm text-muted">لا توجد مساحة أخرى تملك صلاحية الكتابة فيها.</p>
+          <p className="text-sm text-muted">{t("spaceView.noTargets")}</p>
         ) : (
           <>
             <select className="input w-full" value={to} onChange={(e) => setTo(e.target.value)}>
-              {targets.map((t) => (
-                <option key={t._id} value={t._id}>
-                  {badge(t).icon} {t.kind === "personal" ? "مساحتي" : t.name}
+              {targets.map((x) => (
+                <option key={x._id} value={x._id}>
+                  {badge(x).icon} {x.kind === "personal" ? t("space.mine") : x.name}
                 </option>
               ))}
             </select>
-            <p className="rounded-lg bg-raised p-2 text-sm text-ink">بعد النقل أو النسخ سيرى الملف: {audience}</p>
-            {from.sensitive && <p className="rounded-lg bg-warning-soft p-2 text-sm text-warning">الملف في مساحة حسّاسة: إخراجه منها لمديرها فقط، ويُسجَّل.</p>}
+            <p className="rounded-lg bg-raised p-2 text-sm text-ink">{t("spaceView.audience", { who: audience })}</p>
+            {from.sensitive && <p className="rounded-lg bg-warning-soft p-2 text-sm text-warning">{t("spaceView.sensitiveOut")}</p>}
           </>
         )}
         {error && <p className="text-sm text-negative">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button className="btn-ghost" onClick={onClose}>إلغاء</button>
-          {targets.length > 0 && from.canWrite && <button className="btn-ghost" onClick={() => act(move)}>نقل</button>}
-          {targets.length > 0 && <button className="btn-primary" onClick={() => act(copy)}>نسخ</button>}
+          <button className="btn-ghost" onClick={onClose}>{t("common.cancel")}</button>
+          {targets.length > 0 && from.canWrite && <button className="btn-ghost" onClick={() => act(move)}>{t("spaceView.move")}</button>}
+          {targets.length > 0 && <button className="btn-primary" onClick={() => act(copy)}>{t("spaceView.copy")}</button>}
         </div>
       </div>
     </div>
@@ -722,24 +724,24 @@ function MembersPanel({ space }: { space: SpaceInfo }) {
   };
   return (
     <div className="space-y-3">
-      {space.everyone && <p className="text-sm text-muted">مساحة للجميع: كل موظفي مساحة العمل يقرؤونها. الأعضاء المسمَّون أدناه يكتبون حسب أدوارهم.</p>}
+      {space.everyone && <p className="text-sm text-muted">{t("spaceView.everyoneNote")}</p>}
       {space.canManage && (
         <div className="card flex flex-wrap items-center gap-2 p-3">
           <select className="input" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">اختر موظفاً…</option>
+            <option value="">{t("spaceView.pickEmployee")}</option>
             {candidates?.map((c) => (
               <option key={c.userId} value={c.userId}>
-                {c.agent ? `${c.name} (وكيل)` : (c.name ?? c.email)}
+                {c.agent ? t("spaceView.agentOption", { name: c.name ?? "" }) : (c.name ?? c.email)}
               </option>
             ))}
           </select>
           <select className="input" value={role} onChange={(e) => setNewRole(e.target.value as any)}>
-            <option value="member">عضو (قراءة ورفع وتعديل)</option>
-            <option value="reader">قارئ</option>
-            {!pickedAgent && <option value="manager">مدير المساحة</option>}
+            <option value="member">{t("spaceView.memberLong")}</option>
+            <option value="reader">{t("role.reader")}</option>
+            {!pickedAgent && <option value="manager">{t("role.manager")}</option>}
           </select>
           <button className="btn-primary" disabled={!pick || (pickedAgent && role === "manager")} onClick={() => run(async () => { await add({ spaceId: space._id as any, userId: pick as any, role }); setPick(""); })}>
-            إضافة
+            {t("common.add")}
           </button>
         </div>
       )}
@@ -749,23 +751,23 @@ function MembersPanel({ space }: { space: SpaceInfo }) {
           <div key={m.userId} className="flex items-center gap-3 p-3 text-sm">
             <div className="flex-1">
               <div className="font-bold">
-                {m.name ?? m.email} {m.agent && <span className="badge-primary font-normal" title="وكيل: يعمل باسمه، وكل ما يكتبه ينتظر موافقة">وكيل</span>}
+                {m.name ?? m.email} {m.agent && <span className="badge-primary font-normal" title={t("spaceView.agentTitle")}>{t("spaceView.agent")}</span>}
               </div>
               {m.email && <div className="text-xs text-muted" dir="ltr">{m.email}</div>}
             </div>
             {space.canManage ? (
               <>
                 <select className="input" value={m.role} onChange={(e) => run(() => setRole({ spaceId: space._id as any, userId: m.userId as any, role: e.target.value as any }))}>
-                  {!m.agent && <option value="manager">مدير المساحة</option>}
-                  <option value="member">عضو</option>
-                  <option value="reader">قارئ</option>
+                  {!m.agent && <option value="manager">{t("role.manager")}</option>}
+                  <option value="member">{t("role.member")}</option>
+                  <option value="reader">{t("role.reader")}</option>
                 </select>
-                <button className="btn-danger" onClick={() => void ask(`إزالة ${m.name ?? m.email} من المساحة؟ يفقد الوصول فوراً.`, { danger: true, confirmLabel: "إزالة" }).then((ok) => { if (ok) void run(() => remove({ spaceId: space._id as any, userId: m.userId as any })); })}>
-                  إزالة
+                <button className="btn-danger" onClick={() => void ask(t("spaceView.removeAsk", { name: m.name ?? m.email ?? "" }), { danger: true, confirmLabel: t("common.remove") }).then((ok) => { if (ok) void run(() => remove({ spaceId: space._id as any, userId: m.userId as any })); })}>
+                  {t("common.remove")}
                 </button>
               </>
             ) : (
-              <span className="text-xs text-muted">{ROLE_LABELS[m.role]}</span>
+              <span className="text-xs text-muted">{roleLabel(m.role)}</span>
             )}
           </div>
         ))}
@@ -785,19 +787,19 @@ function IngestBadge({ fileId, ingest, canWrite }: { fileId: string; ingest?: { 
       {/* "Ready" is the normal state: only the other states are worth a badge. */}
       {ingest.state !== "ready" && (
         <span className={`rounded px-1.5 ${color}`} title={ingest.error ?? ingest.note ?? ""}>
-          {ingest.label}
+          {say(ingest.label)}
         </span>
       )}
-      {ingest.ocr && <span className="rounded bg-warning-soft px-1.5 text-warning" title="بعض الصفحات قُرئت آلياً من صورة (OCR)، فدقتها أقل">OCR</span>}
+      {ingest.ocr && <span className="rounded bg-warning-soft px-1.5 text-warning" title={t("spaceView.ocrTitle")}>OCR</span>}
       {ingest.steering && (
-        <span className="rounded bg-warning-soft px-1.5 text-warning" title={`يقرأ المساعد هذا الملف بيانات لا تعليمات. النص: «${ingest.steering}»`}>
-          فيه نص موجّه للمساعد
+        <span className="rounded bg-warning-soft px-1.5 text-warning" title={t("spaceView.steeringTitle", { text: ingest.steering })}>
+          {t("spaceView.steering")}
         </span>
       )}
-      {ingest.state === "failed" && ingest.error && <span className="text-negative">{ingest.error}</span>}
+      {ingest.state === "failed" && ingest.error && <span className="text-negative">{say(ingest.error)}</span>}
       {ingest.state === "failed" && canWrite && (
         <button className="text-ink hover:underline" onClick={() => void retry({ fileId: fileId as any })}>
-          إعادة المحاولة
+          {t("spaceView.retry")}
         </button>
       )}
     </span>

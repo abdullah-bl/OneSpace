@@ -7,6 +7,7 @@ import { Server, must } from "./harness";
 import { buildFixture, type Fixture } from "./fixture";
 import { aiEnv, startFakeAI, type FakeAI } from "./fake-ai";
 import { languageFact, OPEN_PROMPT, SYSTEM_PROMPT } from "../onebase/chat";
+import { wordIn } from "../src/i18n/msg";
 
 let ai: FakeAI;
 let s: Server;
@@ -56,5 +57,24 @@ describe("answer language", () => {
     expect(systemOf("LANG-AR-1")).toContain(languageFact("ar"));
     expect(systemOf("LANG-AR-1")).not.toContain(languageFact("en"));
     must(await s.call("mutation", "account:setLanguage", { lang: null }, tok("mem")));
+  });
+});
+
+// plans/22 step 3: a notice is kept as a key and its values and worded when read, so one written
+// while its author used Arabic reads in English for an English reader. Its stored text stays Arabic
+// (for rows and screens without the key).
+describe("notifications are worded when read", () => {
+  test("a task assignment by an Arabic manager reads in English; the stored text is Arabic", async () => {
+    must(await s.call("mutation", "account:setLanguage", { lang: "ar" }, tok("mgr")));
+    must(await s.call("mutation", "account:setLanguage", { lang: "en" }, tok("mem")));
+    must(await s.call("mutation", "tasks:create", { spaceId: f.spaces.S_plain, title: "مراجعة العقود LANG-N1", assigneeId: f.ids.mem }, tok("mgr")));
+    const feed = must(await s.call("query", "notifications:list", {}, tok("mem"))) as any[];
+    const n = feed.find((x) => String(x.title).includes("LANG-N1"));
+    expect(n.titleMsg).toEqual({ key: "note.taskNew", values: { title: "مراجعة العقود LANG-N1" } });
+    expect(n.title).toBe("مهمة جديدة: مراجعة العقود LANG-N1");
+    expect(wordIn("en", n.titleMsg)).toBe("New task: مراجعة العقود LANG-N1");
+    expect(wordIn("en", n.bodyMsg)).toStartWith("Assigned to you by ");
+    must(await s.call("mutation", "account:setLanguage", { lang: null }, tok("mem")));
+    must(await s.call("mutation", "account:setLanguage", { lang: null }, tok("mgr")));
   });
 });

@@ -8,7 +8,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, type SpaceInfo } from "./lib";
 import { Icon, type IconName } from "./icons";
 import { ask, tell } from "./ui";
-import { t as tt } from "./i18n";
+import { t as tt, tn, type Key } from "./i18n";
 import { SpacesAdmin, UsersAdmin } from "./AdminView";
 import { AgentsView } from "./AgentsView";
 import { LevelsView } from "./LevelsView";
@@ -19,32 +19,41 @@ import { ToolsView } from "./ToolsView";
 import { SyncView } from "./SyncView";
 
 type Page = { key: string; label: string; icon: IconName; hint: string; adminOnly?: boolean };
+// label/hint are getters: worded in the current language when read (no t() at import time).
+const page = (key: string, label: Key, hint: Key, icon: IconName, adminOnly = true): Page => ({
+  key,
+  icon,
+  ...(adminOnly ? { adminOnly } : {}),
+  get label() {
+    return tt(label);
+  },
+  get hint() {
+    return tt(hint);
+  },
+});
+const group = (title: Key | null, pages: Page[]) => ({
+  get title() {
+    return title ? tt(title) : "";
+  },
+  pages,
+});
 const GROUPS: { title: string; pages: Page[] }[] = [
-  { title: "", pages: [{ key: "overview", label: "نظرة عامة", icon: "grid", hint: "ما يحتاج انتباهك", adminOnly: true }] },
-  {
-    title: "الأشخاص",
-    pages: [
-      { key: "users", label: "الموظفون", icon: "users", hint: "التفعيل والأدوار والهويات", adminOnly: true },
-      { key: "levels", label: "المستويات وحدود الاستخدام", icon: "layers", hint: "النماذج والأدوات والحد اليومي لكل موظف", adminOnly: true },
-    ],
-  },
-  {
-    title: "العمل",
-    pages: [
-      { key: "spaces", label: "المساحات", icon: "folder", hint: "المساحات المشتركة ومديروها", adminOnly: true },
-      { key: "sync", label: "مزامنة المجلدات", icon: "retry", hint: "مجلدات الشبكة إلى المساحات", adminOnly: true },
-    ],
-  },
-  {
-    title: "الذكاء الاصطناعي",
-    pages: [
-      { key: "agents", label: "الوكلاء", icon: "bot", hint: "أدوار المساعد وتعليماتها", adminOnly: true },
-      { key: "tools", label: "الأدوات", icon: "code", hint: "ما يستطيعه المساعد ومن يستخدمه", adminOnly: true },
-      { key: "providers", label: "مزوّدو النماذج", icon: "chip", hint: "خوادم النماذج وأدوارها", adminOnly: true },
-      { key: "sources", label: "الموصّلات", icon: "database", hint: "قواعد البيانات والأنظمة والبحث وخوادم MCP", adminOnly: true },
-    ],
-  },
-  { title: "الرقابة", pages: [{ key: "audit", label: "سجل التدقيق", icon: "shield", hint: "كل إجراء: من وماذا ومتى" }] },
+  group(null, [page("overview", "adminConsole.page.overview", "adminConsole.hint.overview", "grid")]),
+  group("adminConsole.group.people", [
+    page("users", "adminConsole.page.users", "adminConsole.hint.users", "users"),
+    page("levels", "adminConsole.page.levels", "adminConsole.hint.levels", "layers"),
+  ]),
+  group("adminConsole.group.work", [
+    page("spaces", "adminConsole.page.spaces", "adminConsole.hint.spaces", "folder"),
+    page("sync", "adminConsole.page.sync", "adminConsole.hint.sync", "retry"),
+  ]),
+  group("adminConsole.group.ai", [
+    page("agents", "adminConsole.page.agents", "adminConsole.hint.agents", "bot"),
+    page("tools", "adminConsole.page.tools", "adminConsole.hint.tools", "code"),
+    page("providers", "adminConsole.page.providers", "adminConsole.hint.providers", "chip"),
+    page("sources", "adminConsole.page.sources", "adminConsole.hint.sources", "database"),
+  ]),
+  group("adminConsole.group.oversight", [page("audit", "adminConsole.page.audit", "adminConsole.hint.audit", "shield", false)]),
 ];
 
 export const ADMIN_PAGES = GROUPS.flatMap((g) => g.pages);
@@ -68,10 +77,10 @@ export function AdminConsole({ page, isAdmin, spaces, go }: { page: string; isAd
 
   return (
     <div className="flex min-h-full flex-col xl:flex-row">
-      <nav aria-label="أقسام الإدارة" className="sticky top-0 z-10 shrink-0 border-b border-line bg-ground/95 backdrop-blur xl:sticky xl:top-0 xl:h-dvh xl:w-60 xl:overflow-y-auto xl:border-b-0 xl:border-e">
+      <nav aria-label={tt("adminConsole.navLabel")} className="sticky top-0 z-10 shrink-0 border-b border-line bg-ground/95 backdrop-blur xl:sticky xl:top-0 xl:h-dvh xl:w-60 xl:overflow-y-auto xl:border-b-0 xl:border-e">
         <div className="hidden px-5 pb-2 pt-7 xl:block">
-          <p className="text-[15px] font-semibold">إدارة المنصة</p>
-          <p className="mt-0.5 text-xs text-muted">لمدير مساحة العمل</p>
+          <p className="text-[15px] font-semibold">{tt("adminConsole.title")}</p>
+          <p className="mt-0.5 text-xs text-muted">{tt("adminConsole.forAdmin")}</p>
         </div>
         <div className="flex gap-1 overflow-x-auto px-3 py-2 [scrollbar-width:none] xl:block xl:space-y-4 xl:overflow-visible xl:py-3">
           {visible.map((g) => (
@@ -127,29 +136,29 @@ type Usage = {
   daily: (UsageTotals & { day: string })[];
 };
 
-const PURPOSE: Record<string, string> = {
-  answer: "الإجابات",
-  part: "أجزاء المهام المقسّمة",
-  route: "اختيار الوكيل",
-  plan: "تقسيم المهام",
-  rewrite: "صياغة سؤال البحث",
-  summary: "تلخيص المحادثات الطويلة",
-  title: "عناوين المحادثات",
-  memory: "اقتراحات الذاكرة",
-  skill_draft: "مسودات المهارات",
-  agent_draft: "مسودات الوكلاء",
-  "decide:route": "قرار: توجيه الطلب",
-  "decide:cite": "قرار: فحص الاستشهادات",
-  "decide:guard": "قرار: فحص النص الخارجي",
+const PURPOSE: Record<string, Key> = {
+  answer: "adminConsole.purpose.answer",
+  part: "adminConsole.purpose.part",
+  route: "adminConsole.purpose.route",
+  plan: "adminConsole.purpose.plan",
+  rewrite: "adminConsole.purpose.rewrite",
+  summary: "adminConsole.purpose.summary",
+  title: "adminConsole.purpose.title",
+  memory: "adminConsole.purpose.memory",
+  skill_draft: "adminConsole.purpose.skillDraft",
+  agent_draft: "adminConsole.purpose.agentDraft",
+  "decide:route": "adminConsole.purpose.decideRoute",
+  "decide:cite": "adminConsole.purpose.decideCite",
+  "decide:guard": "adminConsole.purpose.decideGuard",
 };
 
 const tokensOf = (t: UsageTotals) => t.prompt + t.completion;
-/** 1234 → «1.2 ألف», 3400000 → «3.4 مليون». */
+/** 1234 → «1.2 ألف» / "1.2K", 3400000 → «3.4 مليون» / "3.4M". */
 function compact(n: number) {
   const one = (x: number) => (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10).toString();
-  if (n >= 1e9) return `${one(n / 1e9)} مليار`;
-  if (n >= 1e6) return `${one(n / 1e6)} مليون`;
-  if (n >= 1e3) return `${one(n / 1e3)} ألف`;
+  if (n >= 1e9) return tt("adminConsole.num.billion", { n: one(n / 1e9) });
+  if (n >= 1e6) return tt("adminConsole.num.million", { n: one(n / 1e6) });
+  if (n >= 1e3) return tt("adminConsole.num.thousand", { n: one(n / 1e3) });
   return String(n);
 }
 
@@ -177,12 +186,12 @@ function UsagePanel({ u, days, setDays }: { u: Usage | undefined; days: number; 
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="section-title">استهلاك النماذج</h2>
-        <div className="ms-auto flex rounded-md border border-line p-0.5" role="tablist" aria-label="المدة">
+        <h2 className="section-title">{tt("adminConsole.usage.title")}</h2>
+        <div className="ms-auto flex rounded-md border border-line p-0.5" role="tablist" aria-label={tt("adminConsole.usage.period")}>
           {[
-            [1, "اليوم"],
-            [7, "7 أيام"],
-            [30, "30 يوماً"],
+            [1, tt("adminConsole.usage.today")],
+            [7, tn("count.days", 7)],
+            [30, tn("count.days", 30)],
           ].map(([d, label]) => (
             <button key={d} role="tab" aria-selected={days === d} className={`h-7 rounded px-2.5 text-xs ${days === d ? "bg-active font-medium" : "text-muted"}`} onClick={() => setDays(d as number)}>
               {label}
@@ -191,44 +200,42 @@ function UsagePanel({ u, days, setDays }: { u: Usage | undefined; days: number; 
         </div>
       </div>
       {!u ? (
-        <p className="text-sm text-muted">جارٍ التحميل…</p>
+        <p className="text-sm text-muted">{tt("common.loading")}</p>
       ) : u.total.calls === 0 ? (
-        <p className="card p-4 text-sm text-muted">لا استدعاءات للنماذج في هذه المدة. يبدأ العدّ من أول سؤال بعد هذا التحديث.</p>
+        <p className="card p-4 text-sm text-muted">{tt("adminConsole.usage.none")}</p>
       ) : (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
             <div className="card p-4">
-              <p className="text-xs text-muted">مجموع التوكنات</p>
+              <p className="text-xs text-muted">{tt("adminConsole.usage.totalTokens")}</p>
               <p className="num mt-1 text-2xl font-semibold">{compact(total)}</p>
-              <p className="mt-1 text-xs text-muted">
-                مدخل {compact(u.total.prompt)} · مخرج {compact(u.total.completion)}
-              </p>
+              <p className="mt-1 text-xs text-muted">{tt("adminConsole.usage.inOut", { in: compact(u.total.prompt), out: compact(u.total.completion) })}</p>
             </div>
             <div className="card p-4">
-              <p className="text-xs text-muted">استدعاءات النماذج</p>
+              <p className="text-xs text-muted">{tt("adminConsole.usage.calls")}</p>
               <p className="num mt-1 text-2xl font-semibold">{compact(u.total.calls)}</p>
-              <p className="mt-1 text-xs text-muted">{u.total.failed ? <span className="text-warning">{u.total.failed} تعثّر</span> : "بلا أخطاء"}</p>
+              <p className="mt-1 text-xs text-muted">{u.total.failed ? <span className="text-warning">{tt("adminConsole.failed", { n: u.total.failed })}</span> : tt("adminConsole.usage.noErrors")}</p>
             </div>
             <div className="card p-4">
-              <p className="text-xs text-muted">الأكثر استخداماً</p>
+              <p className="text-xs text-muted">{tt("adminConsole.usage.top")}</p>
               <p className="mt-1 truncate text-base font-semibold" dir="ltr" title={u.byModel[0]?.model}>
                 {u.byModel[0]?.model.split("/").pop() ?? "—"}
               </p>
-              <p className="mt-1 text-xs text-muted">{u.byModel[0] && total ? `${Math.round((tokensOf(u.byModel[0]) / total) * 100)}% من التوكنات` : ""}</p>
+              <p className="mt-1 text-xs text-muted">{u.byModel[0] && total ? tt("adminConsole.usage.shareOfTokens", { n: Math.round((tokensOf(u.byModel[0]) / total) * 100) }) : ""}</p>
             </div>
             <div className="card p-4">
-              <p className="text-xs text-muted">متوسط الاستدعاء</p>
-              <p className="num mt-1 text-2xl font-semibold">{(u.total.ms / u.total.calls / 1000).toFixed(1)} ث</p>
-              <p className="mt-1 text-xs text-muted">{compact(Math.round(total / u.total.calls))} توكن للاستدعاء</p>
+              <p className="text-xs text-muted">{tt("adminConsole.usage.avg")}</p>
+              <p className="num mt-1 text-2xl font-semibold">{tt("adminConsole.usage.seconds", { n: (u.total.ms / u.total.calls / 1000).toFixed(1) })}</p>
+              <p className="mt-1 text-xs text-muted">{tt("adminConsole.usage.tokensPerCall", { n: compact(Math.round(total / u.total.calls)) })}</p>
             </div>
           </div>
 
           {u.days > 1 && (
             <div className="card p-4">
-              <p className="mb-3 text-xs text-muted">التوكنات يومياً</p>
+              <p className="mb-3 text-xs text-muted">{tt("adminConsole.usage.daily")}</p>
               <div className="flex h-28 items-end gap-1" dir="ltr">
                 {u.daily.map((d) => (
-                  <div key={d.day} className="group relative flex h-full min-w-0 flex-1 items-end" title={`${d.day}: ${compact(tokensOf(d))} توكن، ${d.calls} استدعاء`}>
+                  <div key={d.day} className="group relative flex h-full min-w-0 flex-1 items-end" title={tt("adminConsole.usage.dayTitle", { day: d.day, tokens: compact(tokensOf(d)), calls: tn("adminConsole.calls", d.calls) })}>
                     <div className={`w-full rounded-t-sm ${tokensOf(d) ? "bg-primary/80 group-hover:bg-primary" : "bg-sunken"}`} style={{ height: `${Math.max(2, (tokensOf(d) / max) * 100)}%` }} />
                   </div>
                 ))}
@@ -242,23 +249,23 @@ function UsagePanel({ u, days, setDays }: { u: Usage | undefined; days: number; 
 
           <div className="grid gap-3 @3xl:grid-cols-3">
             <div className="card">
-              <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">حسب النموذج</p>
+              <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">{tt("adminConsole.usage.byModel")}</p>
               <ul>
                 {u.byModel.map((m) => (
-                  <Share key={m.model} label={<span dir="ltr">{m.model.split("/").pop()}</span>} sub={m.provider} value={tokensOf(m)} of={total} right={`${compact(tokensOf(m))} · ${m.calls} استدعاء`} />
+                  <Share key={m.model} label={<span dir="ltr">{m.model.split("/").pop()}</span>} sub={m.provider} value={tokensOf(m)} of={total} right={`${compact(tokensOf(m))} · ${tn("adminConsole.calls", m.calls)}`} />
                 ))}
               </ul>
             </div>
             <div className="card">
-              <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">فيمَ صُرفت</p>
+              <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">{tt("adminConsole.usage.byPurpose")}</p>
               <ul>
                 {u.byPurpose.map((p) => (
-                  <Share key={p.purpose} label={p.purpose === "page_ask" ? tt("admin.usage.pageAsk") : (PURPOSE[p.purpose] ?? p.purpose)} value={tokensOf(p)} of={total} right={compact(tokensOf(p))} />
+                  <Share key={p.purpose} label={p.purpose === "page_ask" ? tt("admin.usage.pageAsk") : PURPOSE[p.purpose] ? tt(PURPOSE[p.purpose]!) : p.purpose} value={tokensOf(p)} of={total} right={compact(tokensOf(p))} />
                 ))}
               </ul>
             </div>
             <div className="card">
-              <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">الأكثر استهلاكاً من الموظفين</p>
+              <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">{tt("adminConsole.usage.byUser")}</p>
               {u.byUser.length ? (
                 <ul>
                   {u.byUser.map((p) => (
@@ -270,8 +277,8 @@ function UsagePanel({ u, days, setDays }: { u: Usage | undefined; days: number; 
               )}
             </div>
           </div>
-          {u.total.uncounted > 0 && <p className="text-xs text-faint">{u.total.uncounted} استدعاء لم يُرجع خادمه عدد التوكنات، فحُسب بلا توكنات.</p>}
-          <p className="text-xs text-faint">يُعدّ كل استدعاء لنماذج المحادثة. التضمين والترتيب وقراءة الصور لا تُعدّ بعد.</p>
+          {u.total.uncounted > 0 && <p className="text-xs text-faint">{tn("adminConsole.usage.uncounted", u.total.uncounted)}</p>}
+          <p className="text-xs text-faint">{tt("adminConsole.usage.note")}</p>
         </div>
       )}
     </section>
@@ -285,25 +292,29 @@ function PublicPolicy() {
   if (!policy) return null;
   return (
     <section>
-      <h2 className="section-title mb-3">النشر للعامة</h2>
+      <h2 className="section-title mb-3">{tt("adminConsole.public.title")}</h2>
       <div className="card flex flex-wrap items-center gap-3 p-4 text-sm">
         <div className="min-w-0 flex-1">
-          <p className="font-medium">{policy.allowed ? "مسموح: الموظفون ينشرون صفحات يفتحها أي أحد معه الرابط" : "غير مسموح: الصفحات المنشورة لموظفي الجهة فقط"}</p>
+          <p className="font-medium">{policy.allowed ? tt("adminConsole.public.allowed") : tt("adminConsole.public.notAllowed")}</p>
           <p className="mt-1 text-xs text-muted">
-            {policy.allowed ? `${policy.live} صفحة عامة منشورة الآن. ` : ""}المساحات الحساسة لا تنشر للعامة أبداً، ونشر العضو في مساحة مشتركة يعتمده مديرها. إيقافه يغلق كل الصفحات العامة فوراً.
+            {policy.allowed ? tn("adminConsole.public.live", policy.live) : ""}
+            {tt("adminConsole.public.body")}
           </p>
         </div>
         <button
           className={policy.allowed ? "btn-secondary h-9" : "btn-primary h-9"}
           onClick={() =>
-            void (policy.allowed ? ask(`إيقاف النشر للعامة؟ تُغلق ${policy.live} صفحة عامة فوراً.`, { danger: true, confirmLabel: "أوقف" }) : ask("السماح بنشر صفحات يفتحها أي أحد معه الرابط، بلا تسجيل دخول؟", { confirmLabel: "اسمح" })).then(
+            void (policy.allowed
+              ? ask(tn("adminConsole.public.stopAsk", policy.live), { danger: true, confirmLabel: tt("adminConsole.public.stop") })
+              : ask(tt("adminConsole.public.allowAsk"), { confirmLabel: tt("adminConsole.public.allow") })
+            ).then(
               (ok) => {
                 if (ok) void set({ allowed: !policy.allowed });
               },
             )
           }
         >
-          {policy.allowed ? "أوقف النشر للعامة" : "اسمح بالنشر للعامة"}
+          {policy.allowed ? tt("adminConsole.public.stopButton") : tt("adminConsole.public.allowButton")}
         </button>
       </div>
       {policy.allowed && (
@@ -362,54 +373,61 @@ function Overview({ go }: { go: (p: string) => void }) {
   const o = useQuery(api.admin.overview);
   const [days, setDays] = useState(7);
   const u = useQuery(api.usage.summary, { days }) as Usage | undefined;
-  if (!o) return <p className="text-muted">جارٍ التحميل…</p>;
+  if (!o) return <p className="text-muted">{tt("common.loading")}</p>;
   const todo: { text: string; action: string; to: string; tone: "warning" | "negative" }[] = [];
-  if (o.users.pending) todo.push({ text: `${o.users.pending} حساب بانتظار التفعيل`, action: "راجع", to: "/admin/users", tone: "warning" });
-  for (const d of o.agents.drafts) todo.push({ text: `«${d.name}»: ${d.unpublished ? "لم يُنشر بعد" : "مسودة لم تُنشر"}`, action: "افتح", to: "/admin/agents", tone: "warning" });
-  for (const s of o.sources.failing) todo.push({ text: `مصدر البيانات «${s.name}» لا يتصل`, action: "افحص", to: "/admin/sources", tone: "negative" });
-  for (const p of o.providers.failing) todo.push({ text: `مزوّد النماذج «${p.name}» لا يستجيب`, action: "افحص", to: "/admin/providers", tone: "negative" });
-  if (!o.levels.total) todo.push({ text: "لا مستويات بعد: كل الموظفين بلا حدود استخدام", action: "أنشئ مستوى", to: "/admin/levels", tone: "warning" });
+  if (o.users.pending) todo.push({ text: tn("adminUsers.pending", o.users.pending), action: tt("adminConsole.overview.review"), to: "/admin/users", tone: "warning" });
+  for (const d of o.agents.drafts)
+    todo.push({ text: tt("adminConsole.overview.draftLine", { name: d.name, state: d.unpublished ? tt("adminConsole.overview.notPublished") : tt("adminConsole.overview.draftUnpublished") }), action: tt("common.open"), to: "/admin/agents", tone: "warning" });
+  for (const s of o.sources.failing) todo.push({ text: tt("adminConsole.overview.sourceFailing", { name: s.name }), action: tt("adminConsole.overview.check"), to: "/admin/sources", tone: "negative" });
+  for (const p of o.providers.failing) todo.push({ text: tt("adminConsole.overview.providerFailing", { name: p.name }), action: tt("adminConsole.overview.check"), to: "/admin/providers", tone: "negative" });
+  if (!o.levels.total) todo.push({ text: tt("adminConsole.overview.noLevels"), action: tt("adminConsole.overview.createLevel"), to: "/admin/levels", tone: "warning" });
 
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="page-title">نظرة عامة</h1>
-        <p className="mt-1.5 text-sm text-muted">حال المنصة اليوم، وما ينتظر قرارك.</p>
+        <h1 className="page-title">{tt("adminConsole.page.overview")}</h1>
+        <p className="mt-1.5 text-sm text-muted">{tt("adminConsole.overview.sub")}</p>
       </header>
       <section className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
-        <Stat label="الموظفون" value={o.users.active} sub={o.users.pending ? <span className="text-warning">{o.users.pending} بانتظار التفعيل</span> : "كلهم مفعّلون"} href="#/admin/users" />
-        <Stat label="أسئلة آخر 24 ساعة" value={o.activity.questions24h} sub={`من ${o.activity.people24h} موظف${o.activity.failed24h ? ` · ${o.activity.failed24h} تعثّر` : ""}`} href="#/admin/audit" tone={o.activity.failed24h ? "warning" : undefined} />
-        <Stat label="الوكلاء المنشورون" value={o.agents.live} sub={`من ${o.agents.total}`} href="#/admin/agents" />
-        <Stat label="المساحات المشتركة" value={o.spaces.total} sub={o.spaces.sensitive ? `${o.spaces.sensitive} حسّاسة` : undefined} href="#/admin/spaces" />
-        <Stat label="الموصّلات" value={o.sources.total} sub={o.sources.failing.length ? <span className="text-negative">{o.sources.failing.length} لا يتصل</span> : undefined} href="#/admin/sources" />
-        <Stat label="مزوّدو النماذج" value={o.providers.total || "الخادم"} sub={o.providers.total ? undefined : "من إعدادات الخادم"} href="#/admin/providers" />
-        <Stat label="المستويات" value={o.levels.total} sub={o.levels.defaultName ? `الافتراضي: ${o.levels.defaultName}` : "بلا حدود"} href="#/admin/levels" />
-        <Stat label="توكنات اليوم" value={u ? compact(tokensOf(u.today)) : "…"} sub={u ? `${u.today.calls} استدعاء` : undefined} href="#/admin/overview" />
+        <Stat label={tt("adminConsole.page.users")} value={o.users.active} sub={o.users.pending ? <span className="text-warning">{tt("adminConsole.overview.pendingN", { n: o.users.pending })}</span> : tt("adminConsole.overview.allActive")} href="#/admin/users" />
         <Stat
-          label="إجابات باستشهاد مشكوك فيه"
+          label={tt("adminConsole.overview.questions24h")}
+          value={o.activity.questions24h}
+          sub={`${tn("adminConsole.overview.fromPeople", o.activity.people24h)}${o.activity.failed24h ? ` · ${tt("adminConsole.failed", { n: o.activity.failed24h })}` : ""}`}
+          href="#/admin/audit"
+          tone={o.activity.failed24h ? "warning" : undefined}
+        />
+        <Stat label={tt("adminConsole.overview.agentsLive")} value={o.agents.live} sub={tt("adminConsole.overview.ofN", { n: o.agents.total })} href="#/admin/agents" />
+        <Stat label={tt("adminConsole.overview.sharedSpaces")} value={o.spaces.total} sub={o.spaces.sensitive ? tt("adminConsole.overview.sensitiveN", { n: o.spaces.sensitive }) : undefined} href="#/admin/spaces" />
+        <Stat label={tt("adminConsole.page.sources")} value={o.sources.total} sub={o.sources.failing.length ? <span className="text-negative">{tt("adminConsole.overview.notConnecting", { n: o.sources.failing.length })}</span> : undefined} href="#/admin/sources" />
+        <Stat label={tt("adminConsole.page.providers")} value={o.providers.total || tt("adminConsole.overview.server")} sub={o.providers.total ? undefined : tt("adminConsole.overview.fromServer")} href="#/admin/providers" />
+        <Stat label={tt("adminConsole.overview.levels")} value={o.levels.total} sub={o.levels.defaultName ? tt("adminConsole.overview.defaultLevel", { name: o.levels.defaultName }) : tt("adminConsole.overview.noLimits")} href="#/admin/levels" />
+        <Stat label={tt("adminConsole.overview.tokensToday")} value={u ? compact(tokensOf(u.today)) : "…"} sub={u ? tn("adminConsole.calls", u.today.calls) : undefined} href="#/admin/overview" />
+        <Stat
+          label={tt("adminConsole.overview.citeDoubts")}
           value={o.citeDoubts.doubted}
-          sub={o.citeDoubts.checked ? `من ${o.citeDoubts.checked} فُحصت آخر 7 أيام` : "لم تُفحص إجابات بعد"}
+          sub={o.citeDoubts.checked ? tt("adminConsole.overview.citeChecked", { n: o.citeDoubts.checked }) : tt("adminConsole.overview.citeNone")}
           href="#/admin/overview"
           tone={o.citeDoubts.doubted ? "warning" : undefined}
         />
       </section>
       {o.citeDoubts.byAgent.length > 0 && (
         <section>
-          <h2 className="section-title mb-1">إجابات باستشهاد مشكوك فيه</h2>
-          <p className="mb-3 text-xs text-muted">فحص نموذج القرار هل يذكر المصدر المستشهد به ما قالته الإجابة. كثرتها لوكيل علامة على تعليماته أو على ملفات مساحته.</p>
+          <h2 className="section-title mb-1">{tt("adminConsole.overview.citeDoubts")}</h2>
+          <p className="mb-3 text-xs text-muted">{tt("adminConsole.overview.citeBody")}</p>
           <ul className="card divide-y divide-rule">
             {o.citeDoubts.byAgent.map((a) => (
               <li key={a.agentId} className="flex items-center gap-3 px-4 py-3 text-sm">
                 <span className="min-w-0 flex-1">{a.name}</span>
                 <span className="num text-warning">{a.doubted}</span>
-                <span className="text-xs text-muted">من {a.checked}</span>
+                <span className="text-xs text-muted">{tt("adminConsole.overview.ofN", { n: a.checked })}</span>
               </li>
             ))}
           </ul>
         </section>
       )}
       <section>
-        <h2 className="section-title mb-3">يحتاج انتباهك</h2>
+        <h2 className="section-title mb-3">{tt("adminConsole.overview.attention")}</h2>
         {todo.length ? (
           <ul className="card divide-y divide-rule">
             {todo.map((t, i) => (
@@ -424,7 +442,7 @@ function Overview({ go }: { go: (p: string) => void }) {
           </ul>
         ) : (
           <p className="card flex items-center gap-2 p-4 text-sm text-muted">
-            <Icon name="check" className="text-positive" /> لا شيء ينتظرك.
+            <Icon name="check" className="text-positive" /> {tt("adminConsole.overview.nothing")}
           </p>
         )}
       </section>

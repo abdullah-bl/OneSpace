@@ -1,258 +1,63 @@
 // «مركز المساعدة» (#/help, #/help/<article>): short how-to articles, searchable here and from the
-// global search (Ctrl+K). Plain data so the palette can index the titles and text.
+// global search (Ctrl+K). Plain data so the palette can index the titles and text. The text is
+// keyed (help.* in i18n/parts/help.*.ts); title, summary and body are getters, so they are worded
+// in the current language when read, never at import.
 
 import { useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
+import { t, tx, type Key } from "./i18n";
 
 export type Article = { id: string; title: string; topic: string; summary: string; body: string[]; adminOnly?: boolean };
 
-export const TOPICS: { key: string; title: string; icon: IconName }[] = [
-  { key: "start", title: "البداية", icon: "bulb" },
-  { key: "chat", title: "المحادثة", icon: "chat" },
-  { key: "spaces", title: "المساحات والملفات", icon: "folder" },
-  { key: "outputs", title: "المخرجات والتحليل", icon: "table" },
-  { key: "tasks", title: "المهام والجدولة", icon: "tasks" },
-  { key: "safety", title: "الصلاحيات والخصوصية", icon: "lock" },
-  { key: "admin", title: "للمديرين", icon: "gear" },
+export const TOPICS: { key: string; title: Key; icon: IconName }[] = [
+  { key: "start", title: "help.topic.start", icon: "bulb" },
+  { key: "chat", title: "help.topic.chat", icon: "chat" },
+  { key: "spaces", title: "help.topic.spaces", icon: "folder" },
+  { key: "outputs", title: "help.topic.outputs", icon: "table" },
+  { key: "tasks", title: "help.topic.tasks", icon: "tasks" },
+  { key: "safety", title: "help.topic.safety", icon: "lock" },
+  { key: "admin", title: "help.topic.admin", icon: "gear" },
 ];
 
+type ArticleKeys = { id: string; topic: string; adminOnly?: boolean; title: Key; summary: Key; body: Key[] };
+
+const article = (k: ArticleKeys): Article => ({
+  id: k.id,
+  topic: k.topic,
+  ...(k.adminOnly ? { adminOnly: true } : {}),
+  get title() {
+    return t(k.title);
+  },
+  get summary() {
+    return t(k.summary);
+  },
+  get body() {
+    return k.body.map((b) => t(b));
+  },
+});
+
 export const ARTICLES: Article[] = [
-  {
-    id: "what",
-    topic: "start",
-    title: "ما «مساحة»؟",
-    summary: "مساعد ذكي لعمل الإدارة: يقرأ ملفاتك ويحللها ويكتب ويتابع المهام.",
-    body: [
-      "«مساحة» مساعد يعمل داخل جهتك: تسأله بلغتك، فيبحث في الملفات التي تملك قراءتها ويستشهد بها، ويحلل الجداول، ويكتب المستندات، وينشئ المهام.",
-      "لا يرى المساعد إلا ما تراه أنت: يعمل بصلاحياتك، ولا يصل إلى مساحة لست عضواً فيها.",
-      "ابدأ من «محادثة جديدة» في أعلى القائمة الجانبية، أو اضغط Ctrl+K للبحث عن أي شيء.",
-    ],
-  },
-  {
-    id: "first-question",
-    topic: "start",
-    title: "أول سؤال: كيف أكتب طلباً جيداً؟",
-    summary: "اذكر ما تريد، ومن أي ملف، وبأي شكل تريد النتيجة.",
-    body: [
-      "اكتب ما تريد كما تطلبه من زميل: «لخّص سياسة الإجازات في نقاط، مع ذكر المادة لكل نقطة».",
-      "أرفق الملف المقصود بزر + أو اكتب @ ثم اسمه، ليبحث فيه وحده.",
-      "حدد شكل النتيجة إن أردت: جدول، أو مستند Word، أو رسم بياني، أو صفحة قابلة للبحث.",
-      "تابع في المحادثة نفسها: «أضف عمود القسم»، «اختصرها»، «ترجمها للإنجليزية».",
-    ],
-  },
-  {
-    id: "memory",
-    topic: "chat",
-    title: "الذاكرة: ذاكرتي وذاكرة المساحة",
-    summary: "يتذكّر المساعد تفضيلاتك وقرارات فريقك، وأنت تتحكم في كل ما يُحفظ.",
-    body: [
-      "قل في أي محادثة «تذكّر أنني أفضّل الخطابات بالتاريخ الهجري» فيحفظها في «ذاكرتي» ويخبرك، ويمكنك التراجع فوراً. ستجد كل ما يتذكّره في «ذاكرتي» من قائمة حسابك: عدّله أو احذفه أو امسحه كله.",
-      "«ذاكرتي» لك وحدك: لا يقرؤها أحد غيرك، ولا مدير المنصة. ما تعلّمه في محادثة داخل مساحة مشتركة يبقى مرتبطاً بها، ولا يظهر إن خرجت منها.",
-      "قد يقترح المساعد أشياء لاحظها في رسائلك، فتظهر في «ذاكرتي» كاقتراحات لا تُستخدم حتى توافق عليها. لا يُحفظ شيء من الملفات أو الموصّلات وحده، ولا كلمات مرور أو أرقام هوية.",
-      "«ذاكرة المساحة» في صفحة كل مساحة مشتركة: قرارات الفريق واصطلاحاته ومصطلحاته، يلتزم بها المساعد في محادثاتها. يضيفها مديرو المساحة، ويقترحها الأعضاء.",
-      "لمحادثة لا تقرأ الذاكرة ولا تحفظ فيها: اختر «محادثة بلا ذاكرة» من قائمة المحادثة.",
-    ],
-  },
-  {
-    id: "composer",
-    topic: "chat",
-    title: "الإرفاق والإشارة @ والمهارات /",
-    summary: "زر + لإرفاق ملف، و@ للإشارة إلى ملف أو مساحة أو زميل، و/ لتشغيل مهارة.",
-    body: [
-      "زر + في مربع الكتابة: أرفق ملفاً من جهازك (Ctrl+U)، أو أشر إلى ملف موجود، أو اختر مهارة.",
-      "@: اكتبها ثم ابدأ باسم ملف أو مساحة لتظهر القائمة. ما تشير إليه يظهر شريحة فوق مربع الكتابة، ويحصر البحث فيه.",
-      "في محادثة داخل مساحة مشتركة، تعرض @ أعضاء المساحة أيضاً. من تشير إليه يصله نص رسالتك هذه في «الإشارات» مع إشعار، ليعرف ما تعمل عليه، والمساعد يجيب كالمعتاد. في المحادثة المشتركة تفتح الإشارة المحادثة نفسها؛ وفي المحادثة الخاصة يصل نص الرسالة وحده، وتبقى المحادثة والإجابات خاصة بك.",
-      "/: اكتبها لتختار إحدى مهاراتك، وهي تعليمات محفوظة تعيد استخدامها، مثل «/محضر» لكتابة محضر اجتماع بقالبك.",
-    ],
-  },
-  {
-    id: "thinking",
-    topic: "chat",
-    title: "مستوى التفكير: تلقائي، سريع، عميق",
-    summary: "«عميق» أدق للأسئلة المركّبة، و«سريع» للطلبات البسيطة.",
-    body: [
-      "«تلقائي» يختار المساعد بنفسه: يفكّر بعمق حين يكون السؤال مركّباً.",
-      "«سريع» للطلبات البسيطة: صياغة، ترجمة، سؤال مباشر.",
-      "«عميق» للمقارنات والتحليل والاستنتاج من عدة ملفات. يستغرق وقتاً أطول، وترى خطواته أثناء العمل.",
-      "قد يحدد مستواك ما هو متاح لك؛ يظهر ذلك في القائمة نفسها.",
-    ],
-  },
-  {
-    id: "agents",
-    topic: "chat",
-    title: "الوكلاء: من يجيب عن سؤالي؟",
-    summary: "يختار المساعد الوكيل المناسب تلقائياً، وقد يقسّم الطلب الكبير على عدة وكلاء.",
-    body: [
-      "الوكيل دور له تعليماته: «التحليل» للبيانات، و«السياسات» للأنظمة واللوائح، وغيرها مما تضيفه الإدارة.",
-      "لا تحتاج إلى اختيار وكيل: يقرأ المساعد طلبك ويختار. وإن كان الطلب كبيراً (مثل مقارنة ملفين ثم كتابة تقرير) قد يوزعه على عدة وكلاء ثم يجمع النتيجة.",
-    ],
-  },
-  {
-    id: "spaces",
-    topic: "spaces",
-    title: "المساحات: مساحتي والمساحات المشتركة",
-    summary: "مساحتي خاصة بك، والمساحة المشتركة لفريق.",
-    body: [
-      "«مساحتي» لك وحدك: ملفاتك ومخرجاتك الخاصة. ما يعمله المساعد فيها ينفذ مباشرة، وتستطيع التراجع عنه.",
-      "المساحة المشتركة لفريق أو قسم: ملفات وحوار ومهام مشتركة. ما يكتبه المساعد فيها ينتظر ضغطك على «نفّذ».",
-      "المساحة «للجميع» يقرؤها كل الموظفين، مثل الأنظمة واللوائح. والمساحة «الحسّاسة» لا تخرج مخرجاتها منها إلا بموافقة مديرها.",
-    ],
-  },
-  {
-    id: "files",
-    topic: "spaces",
-    title: "رفع الملفات والبحث فيها",
-    summary: "ارفع PDF وWord وExcel والصور؛ تُقرأ وتُفهرس تلقائياً.",
-    body: [
-      "ارفع الملف في صفحة المساحة أو من زر + في المحادثة. يُقرأ نصه (حتى الصور والملفات الممسوحة) ويُفهرس ليبحث فيه المساعد.",
-      "من قائمة الملفات: «اسأل» يفتح محادثة عن الملف، ومن ⋯ تجد التنزيل ورفع نسخة جديدة والنقل إلى مساحة أخرى والحذف.",
-      "المساعد يستشهد بالمصدر برقم [1] تستطيع الضغط عليه لترى النص المقتبس والصفحة.",
-    ],
-  },
-  {
-    id: "outputs",
-    topic: "outputs",
-    title: "المخرجات: جداول ومستندات وصفحات",
-    summary: "ما يصنعه المساعد يفتح في اللوحة الجانبية ويُحفظ ملفاً.",
-    body: [
-      "المستندات والجداول والرسوم تظهر في اللوحة الجانبية، وتُحفظ ملفات في المساحة.",
-      "كل جدول فيها يأتي بخانة بحث وأعمدة قابلة للفرز تلقائياً.",
-      "نزّلها بصيغة Word أو PDF أو Excel أو CSV أو عرض تقديمي من زر التنزيل، أو اطلب تعديلها في المحادثة.",
-      "تجد كل ما صنعه المساعد لك في «أعمالي» من الشريط الجانبي: ابحث في عناوينها ومحتواها، وصفّها حسب النوع أو المساحة، وارجع إلى المحادثة التي جاء منها أيٌّ منها.",
-    ],
-  },
-  {
-    id: "analysis",
-    topic: "outputs",
-    title: "تحليل البيانات والرسوم البيانية",
-    summary: "يكتب المساعد كوداً ويشغّله في بيئة معزولة على ملفاتك.",
-    body: [
-      "اطلب «حلّل هذا الملف» أو «ارسم توزيع الموظفين حسب القسم». يكتب المساعد كود Python ويشغله في بيئة معزولة بلا إنترنت، على الملفات التي اخترتها فقط.",
-      "الرسوم تدعم العربية تلقائياً. والنتيجة تُحفظ ملفات في المساحة.",
-      "في المساحات المشتركة يعرض عليك التشغيل أولاً وينتظر «نفّذ».",
-    ],
-  },
-  {
-    id: "sources",
-    topic: "outputs",
-    title: "الموصّلات بالأنظمة الخارجية",
-    summary: "قد يجيب المساعد من أنظمة الجهة مباشرة، مثل الموارد البشرية.",
-    body: [
-      "إن ربطت الإدارة نظاماً (قاعدة بيانات أو نظاماً داخلياً أو محرك بحث أو خادم MCP)، يستطيع المساعد القراءة منه مباشرة حين يتعلق سؤالك به، مثل «كم رصيد إجازاتي؟».",
-      "وقد يغيّر فيه إن سمحت الإدارة بذلك: بعض التغييرات تُعرض عليك أولاً ولا تُنفَّذ حتى تضغط «نفّذ»، وتغييرات قواعد البيانات يمكن التراجع عنها.",
-      "لا تصل إلا إلى ما أتاحته الإدارة لمستواك ومساحاتك. ويُسجَّل كل استدعاء.",
-    ],
-  },
-  {
-    id: "tasks",
-    topic: "tasks",
-    title: "المهام",
-    summary: "أنشئ مهمة لنفسك أو لزميل في مساحة مشتركة، وتابعها مع المساعد.",
-    body: [
-      "من صفحة المهام أو من تبويب «المهام» في المساحة: اكتب العنوان، واختر مسؤولاً أو أكثر، والموعد والأولوية.",
-      "المهمة الواحدة يشترك فيها كل مسؤوليها: يصل كلاً منهم إشعار، وتظهر في «مهامي» لكل منهم، وأي منهم يعلّق ويرفق وينقلها إلى المراجعة. ويراجعها مدير المساحة ويغلقها.",
-      "لكل مهمة حالة وتعليقات وروابط لملفات. «اعمل عليها مع الوكيل» يفتح محادثة مخصصة لها يعرف فيها المساعد تفاصيل المهمة.",
-    ],
-  },
-  {
-    id: "schedules",
-    topic: "tasks",
-    title: "المهام المجدولة",
-    summary: "سؤال يتكرر تلقائياً: ملخص أسبوعي، أو تقرير شهري.",
-    body: [
-      "من «المهام المجدولة» اختر قالباً أو اكتب سؤالك، وحدد التكرار (يومي، أسبوعي، شهري).",
-      "تصل النتيجة في محادثة خاصة بك. وأي إجراء يكتب في مساحة مشتركة ينتظر «نفّذ» منك.",
-    ],
-  },
-  {
-    id: "confirm",
-    topic: "safety",
-    title: "«نفّذ» والتراجع",
-    summary: "متى ينفذ المساعد مباشرة، ومتى ينتظر موافقتك.",
-    body: [
-      "القراءة والبحث تنفذ مباشرة دائماً.",
-      "ما يكتبه في «مساحتي» ينفذ مباشرة، وتظهر بجانبه «تراجع».",
-      "ما يكتبه في مساحة مشتركة (ملف، مخرج، تشغيل تحليل) يظهر بطاقة تنتظر «نفّذ». تستطيع رفضه.",
-    ],
-  },
-  {
-    id: "levels",
-    topic: "safety",
-    title: "مستواك وحدود الاستخدام",
-    summary: "تحدد الإدارة ما يتاح لك: النماذج والأدوات وعدد الأسئلة يومياً.",
-    body: [
-      "لكل موظف مستوى: يحدد النموذج، وهل «تفكير عميق» متاح، والأدوات والموصّلات، وعدد الأسئلة في اليوم.",
-      "ترى مستواك وما تبقى لك اليوم في قائمة حسابك أسفل الشريط الجانبي. يتجدد الحد منتصف الليل.",
-    ],
-  },
-  {
-    id: "privacy",
-    topic: "safety",
-    title: "الخصوصية: من يرى ماذا؟",
-    summary: "محادثاتك لك، والملفات بحسب عضوية المساحة.",
-    body: [
-      "محادثاتك خاصة بك، حتى المحادثة التي تبدأها داخل مساحة مشتركة.",
-      "الملفات يراها أعضاء مساحتها فقط. حتى مدير المنصة لا يرى ملفات مساحة ليس عضواً فيها.",
-      "كل إجراء مهم يُسجَّل في سجل التدقيق: من فعل ماذا ومتى.",
-    ],
-  },
-  {
-    id: "admin-console",
-    topic: "admin",
-    adminOnly: true,
-    title: "إدارة المنصة",
-    summary: "كل صفحات الإدارة في مكان واحد.",
-    body: [
-      "من قائمة حسابك ← «إدارة المنصة». النظرة العامة تعرض ما ينتظرك: حسابات بانتظار التفعيل، ومسودات وكلاء لم تُنشر، ومصادر لا تتصل.",
-      "الأشخاص: الموظفون (التفعيل والأدوار) والمستويات (حدود الاستخدام). العمل: المساحات. الذكاء الاصطناعي: الوكلاء والمزوّدون والموصّلات. الرقابة: سجل التدقيق.",
-    ],
-  },
-  {
-    id: "admin-agents",
-    topic: "admin",
-    adminOnly: true,
-    title: "إنشاء وكيل ونشره",
-    summary: "اكتب متى يُستخدم وتعليماته، وجرّبه، ثم انشره.",
-    body: [
-      "«وكيل جديد» ← اكتب الاسم و«متى يُستخدم» (يقرؤها المساعد ليختاره) والتعليمات. أو صف ما تريد واضغط «صمّم» ليملأ الحقول.",
-      "التعديلات تُحفظ مسودة لا يراها الموظفون. جرّبها في تبويب «التجربة»، ثم «انشر». كل نسخة محفوظة وتستطيع إعادة نشرها.",
-    ],
-  },
-  {
-    id: "admin-providers",
-    topic: "admin",
-    adminOnly: true,
-    title: "مزوّدو النماذج",
-    summary: "اربط خادم نماذج واختر النموذج لكل دور.",
-    body: [
-      "أضف أي خادم متوافق مع OpenAI (llama.cpp، vLLM، Ollama، أو خدمة مستضافة) بعنوانه ومفتاحه، ثم «افحص» لترى نماذجه.",
-      "اختر لكل دور نموذجاً: الرئيس للمحادثة والأدوات، والسريع للمهام الخفيفة ومستوى «أساسي»، والرؤية لقراءة الصور، والتضمين للبحث في الملفات. ما لا تختاره يبقى على إعدادات الخادم.",
-      "نموذج التضمين يُجرَّب قبل الحفظ ويجب أن يطابق حجم الفهرس. وإن غيّرته فاضغط «أعد الفهرسة»: يتوقف البحث في الملفات حتى تنتهي.",
-    ],
-  },
-  {
-    id: "admin-sources",
-    topic: "admin",
-    adminOnly: true,
-    title: "ربط موصّل",
-    summary: "قاعدة بيانات أو نظام REST أو محرك بحث أو خادم MCP، وصلاحية لكل أداة.",
-    body: [
-      "«موصّل جديد» ← اختر النوع، واكتب ماذا يحوي (يقرؤه المساعد)، ونص الاتصال. امنح الحساب في النظام الآخر أقل صلاحية تكفي.",
-      "«افحص» يعرض أدوات الموصّل ويملأ الجداول والأعمدة تلقائياً. لكل أداة صلاحية: «مسموح دائماً» أو «يحتاج موافقة» أو «محظور»، ويمكن تحديد مجموعة القراءة أو التغيير أو الحذف دفعة واحدة.",
-      "إذا أضاف الخادم أداة أو غيّرها بعد آخر فحص، تبقى محظورة حتى تراجعها. حدد لمن الموصّل (كل الموظفين أو أعضاء مساحات)، ومن صفحة المستويات أي المستويات تصل إليه.",
-    ],
-  },
-  {
-    id: "admin-levels",
-    topic: "admin",
-    adminOnly: true,
-    title: "المستويات وحدود الاستخدام",
-    summary: "مثل خطط الاشتراك: أساسي ومتقدم، لكل موظف.",
-    body: [
-      "أنشئ مستويات مثل «أساسي» (النموذج السريع، 50 سؤالاً يومياً) و«متقدم» (الرئيس مع تفكير عميق والموصّلات).",
-      "أول مستوى يصبح الافتراضي لكل من ليس له مستوى. عيّن مستوى لموظف بعينه من قائمة الموظفين أسفل الصفحة، وترى استخدامه اليوم.",
-    ],
-  },
+  article({ id: "what", topic: "start", title: "help.what.title", summary: "help.what.summary", body: ["help.what.1", "help.what.2", "help.what.3"] }),
+  article({ id: "first-question", topic: "start", title: "help.firstQuestion.title", summary: "help.firstQuestion.summary", body: ["help.firstQuestion.1", "help.firstQuestion.2", "help.firstQuestion.3", "help.firstQuestion.4"] }),
+  article({ id: "memory", topic: "chat", title: "help.memory.title", summary: "help.memory.summary", body: ["help.memory.1", "help.memory.2", "help.memory.3", "help.memory.4", "help.memory.5"] }),
+  article({ id: "composer", topic: "chat", title: "help.composer.title", summary: "help.composer.summary", body: ["help.composer.1", "help.composer.2", "help.composer.3", "help.composer.4"] }),
+  article({ id: "thinking", topic: "chat", title: "help.thinking.title", summary: "help.thinking.summary", body: ["help.thinking.1", "help.thinking.2", "help.thinking.3", "help.thinking.4"] }),
+  article({ id: "agents", topic: "chat", title: "help.agents.title", summary: "help.agents.summary", body: ["help.agents.1", "help.agents.2"] }),
+  article({ id: "spaces", topic: "spaces", title: "help.spaces.title", summary: "help.spaces.summary", body: ["help.spaces.1", "help.spaces.2", "help.spaces.3"] }),
+  article({ id: "files", topic: "spaces", title: "help.files.title", summary: "help.files.summary", body: ["help.files.1", "help.files.2", "help.files.3"] }),
+  article({ id: "outputs", topic: "outputs", title: "help.outputs.title", summary: "help.outputs.summary", body: ["help.outputs.1", "help.outputs.2", "help.outputs.3", "help.outputs.4"] }),
+  article({ id: "analysis", topic: "outputs", title: "help.analysis.title", summary: "help.analysis.summary", body: ["help.analysis.1", "help.analysis.2", "help.analysis.3"] }),
+  article({ id: "sources", topic: "outputs", title: "help.sources.title", summary: "help.sources.summary", body: ["help.sources.1", "help.sources.2", "help.sources.3"] }),
+  article({ id: "tasks", topic: "tasks", title: "help.tasks.title", summary: "help.tasks.summary", body: ["help.tasks.1", "help.tasks.2", "help.tasks.3"] }),
+  article({ id: "schedules", topic: "tasks", title: "help.schedules.title", summary: "help.schedules.summary", body: ["help.schedules.1", "help.schedules.2"] }),
+  article({ id: "confirm", topic: "safety", title: "help.confirm.title", summary: "help.confirm.summary", body: ["help.confirm.1", "help.confirm.2", "help.confirm.3"] }),
+  article({ id: "levels", topic: "safety", title: "help.levels.title", summary: "help.levels.summary", body: ["help.levels.1", "help.levels.2"] }),
+  article({ id: "privacy", topic: "safety", title: "help.privacy.title", summary: "help.privacy.summary", body: ["help.privacy.1", "help.privacy.2", "help.privacy.3"] }),
+  article({ id: "admin-console", topic: "admin", adminOnly: true, title: "help.adminConsole.title", summary: "help.adminConsole.summary", body: ["help.adminConsole.1", "help.adminConsole.2"] }),
+  article({ id: "admin-agents", topic: "admin", adminOnly: true, title: "help.adminAgents.title", summary: "help.adminAgents.summary", body: ["help.adminAgents.1", "help.adminAgents.2"] }),
+  article({ id: "admin-providers", topic: "admin", adminOnly: true, title: "help.adminProviders.title", summary: "help.adminProviders.summary", body: ["help.adminProviders.1", "help.adminProviders.2", "help.adminProviders.3"] }),
+  article({ id: "admin-sources", topic: "admin", adminOnly: true, title: "help.adminSources.title", summary: "help.adminSources.summary", body: ["help.adminSources.1", "help.adminSources.2", "help.adminSources.3"] }),
+  article({ id: "admin-levels", topic: "admin", adminOnly: true, title: "help.adminLevels.title", summary: "help.adminLevels.summary", body: ["help.adminLevels.1", "help.adminLevels.2"] }),
 ];
 
 export function HelpView({ article, isAdmin }: { article: string | null; isAdmin: boolean }) {
@@ -260,14 +65,14 @@ export function HelpView({ article, isAdmin }: { article: string | null; isAdmin
   const list = ARTICLES.filter((a) => isAdmin || !a.adminOnly);
   const open = list.find((a) => a.id === article);
   if (open) {
-    const topic = TOPICS.find((t) => t.key === open.topic)!;
+    const topic = TOPICS.find((tp) => tp.key === open.topic)!;
     const related = list.filter((a) => a.topic === open.topic && a.id !== open.id);
     return (
       <div className="mx-auto max-w-[720px]">
         <a href="#/help" className="btn-ghost mb-3 h-8 px-2 text-sm">
-          <Icon name="next" size={14} /> مركز المساعدة
+          <Icon name="next" size={14} /> {t("help.title")}
         </a>
-        <p className="text-xs text-muted">{topic.title}</p>
+        <p className="text-xs text-muted">{t(topic.title)}</p>
         <h1 className="page-title mt-1">{open.title}</h1>
         <div className="mt-5 space-y-4 leading-8">
           {open.body.map((p, i) => (
@@ -276,7 +81,7 @@ export function HelpView({ article, isAdmin }: { article: string | null; isAdmin
         </div>
         {related.length > 0 && (
           <div className="mt-10 border-t border-rule pt-5">
-            <p className="mb-2 text-sm font-medium">في الموضوع نفسه</p>
+            <p className="mb-2 text-sm font-medium">{t("help.related")}</p>
             <ArticleList items={related} />
           </div>
         )}
@@ -291,28 +96,28 @@ export function HelpView({ article, isAdmin }: { article: string | null; isAdmin
         <span className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-primary-soft text-primary">
           <Icon name="help" size={22} />
         </span>
-        <h1 className="page-title">كيف نساعدك؟</h1>
+        <h1 className="page-title">{t("help.heading")}</h1>
         <div className="relative mx-auto mt-4 max-w-md">
           <Icon name="search" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-faint" />
-          <input className="input h-11 w-full ps-9" placeholder="ابحث في المساعدة: الإرفاق، المستويات، نفّذ…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+          <input className="input h-11 w-full ps-9" placeholder={t("help.searchPlaceholder")} value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         </div>
       </div>
       {found ? (
         found.length ? (
           <ArticleList items={found} />
         ) : (
-          <p className="text-center text-sm text-muted">لا نتائج. جرّب كلمة أخرى، أو اسأل المساعد مباشرة.</p>
+          <p className="text-center text-sm text-muted">{t("help.noResults")}</p>
         )
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          {TOPICS.filter((t) => list.some((a) => a.topic === t.key)).map((t) => (
-            <section key={t.key} className="card p-4">
+          {TOPICS.filter((tp) => list.some((a) => a.topic === tp.key)).map((tp) => (
+            <section key={tp.key} className="card p-4">
               <h2 className="mb-2 flex items-center gap-2 font-medium">
-                <Icon name={t.icon} className="text-muted" /> {t.title}
+                <Icon name={tp.icon} className="text-muted" /> {t(tp.title)}
               </h2>
               <ul className="space-y-0.5">
                 {list
-                  .filter((a) => a.topic === t.key)
+                  .filter((a) => a.topic === tp.key)
                   .map((a) => (
                     <li key={a.id}>
                       <a href={`#/help/${a.id}`} className="block rounded-md px-2 py-1.5 text-sm hover:bg-active">
@@ -326,7 +131,18 @@ export function HelpView({ article, isAdmin }: { article: string | null; isAdmin
         </div>
       )}
       <p className="mt-8 text-center text-xs text-muted">
-        لم تجد ما تبحث عنه؟ اسأل المساعد نفسه في <a className="text-primary hover:underline" href="#/new">محادثة جديدة</a>، أو اضغط <kbd className="rounded border border-line px-1">Ctrl</kbd>+<kbd className="rounded border border-line px-1">K</kbd> للبحث في كل شيء.
+        {tx("help.footer", {
+          newChat: (
+            <a className="text-primary hover:underline" href="#/new">
+              {t("help.footerNewChat")}
+            </a>
+          ),
+          keys: (
+            <>
+              <kbd className="rounded border border-line px-1">Ctrl</kbd>+<kbd className="rounded border border-line px-1">K</kbd>
+            </>
+          ),
+        })}
       </p>
     </div>
   );

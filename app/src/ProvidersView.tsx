@@ -6,20 +6,21 @@ import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
 import { Icon } from "./icons";
 import { ask, EmptyState, Menu, PageHeader, tell } from "./ui";
+import { joinList, t, tn, tx, type Key } from "./i18n";
 
 type Role = "main" | "fast" | "vision" | "decide";
-const ROLES: { key: Role; title: string; detail: string }[] = [
-  { key: "main", title: "النموذج الرئيس", detail: "المحادثة والأدوات والتحليل" },
-  { key: "fast", title: "النموذج السريع", detail: "العناوين واختيار الوكيل ومستوى «أساسي»" },
-  { key: "vision", title: "نموذج الرؤية", detail: "قراءة الصور والملفات الممسوحة" },
-  { key: "decide", title: "نموذج القرار", detail: "قرارات صغيرة قبل الإجابة وبعدها. اختر نموذجاً صغيراً سريعاً" },
+const ROLES: { key: Role; title: Key; detail: Key; short: Key }[] = [
+  { key: "main", title: "providers.role.main", detail: "providers.role.mainDetail", short: "providers.role.mainShort" },
+  { key: "fast", title: "providers.role.fast", detail: "providers.role.fastDetail", short: "providers.role.fastShort" },
+  { key: "vision", title: "providers.role.vision", detail: "providers.role.visionDetail", short: "providers.role.visionShort" },
+  { key: "decide", title: "providers.role.decide", detail: "providers.role.decideDetail", short: "providers.role.decideShort" },
 ];
 /**
  * What a model can do (onebase/lib/modelServers.ts, from the server's list on «افحص»): it orders and
  * filters each role's picker; trying the model before saving is what decides.
  */
 type Kind = "chat" | "vision" | "decide" | "embed" | "rerank" | "audio" | "media";
-const KIND_TAG: Partial<Record<Kind, string>> = { vision: "يقرأ الصور", decide: "نموذج قرار", embed: "تضمين", rerank: "ترتيب", audio: "صوت", media: "صور/فيديو" };
+const KIND_TAG: Partial<Record<Kind, Key>> = { vision: "providers.kind.vision", decide: "providers.kind.decide", embed: "providers.kind.embed", rerank: "providers.kind.rerank", audio: "providers.kind.audio", media: "providers.kind.media" };
 function kindsOf(p: { modelInfo: { id: string; kinds: string[] }[] } | undefined, model: string): Kind[] {
   const known = p?.modelInfo.find((x) => x.id === model)?.kinds as Kind[] | undefined;
   if (known?.length) return known;
@@ -44,16 +45,17 @@ function modelsFor(p: Provider | undefined, role: Role | "embed"): string[] {
   };
   return p.models.filter((m) => fits(kindsOf(p, m), role)).sort((a, b) => best(a) - best(b));
 }
-const tagsOf = (p: Provider | undefined, m: string) => kindsOf(p, m).map((k) => KIND_TAG[k]).filter(Boolean) as string[];
+const tagsOf = (p: Provider | undefined, m: string) => kindsOf(p, m).map((k) => KIND_TAG[k]).filter((k): k is Key => !!k).map((k) => t(k));
 
-const PRESETS = [
+const PRESETS: { label?: string; labelKey?: Key; url: string }[] = [
   { label: "llama.cpp / Unsloth", url: "http://localhost:8080/v1" },
   { label: "Ollama", url: "http://localhost:11434/v1" },
   { label: "LM Studio", url: "http://localhost:1234/v1" },
   { label: "vLLM", url: "http://localhost:8000/v1" },
   { label: "OpenRouter", url: "https://openrouter.ai/api/v1" },
-  { label: "متوافق مع OpenAI", url: "https://api.example.com/v1" },
+  { labelKey: "providers.preset.openai", url: "https://api.example.com/v1" },
 ];
+const presetLabel = (p: (typeof PRESETS)[number]) => (p.labelKey ? t(p.labelKey) : p.label!);
 
 type Data = NonNullable<ReturnType<typeof useQuery<typeof api.providers.list>>>;
 type Provider = Data["providers"][number];
@@ -66,23 +68,23 @@ export function ProvidersView() {
   return (
     <div>
       <PageHeader
-        title="مزوّدو النماذج"
-        subtitle="خوادم النماذج التي تعمل عليها المنصة (أي خادم متوافق مع OpenAI: llama.cpp أو vLLM أو Ollama أو خدمة مستضافة)، وأي نموذج يؤدي كل دور. ما لم تختره يبقى على إعدادات الخادم."
+        title={t("providers.title")}
+        subtitle={t("providers.subtitle")}
         actions={
           editing === null && (
             <button className="btn-primary" onClick={() => setEditing("new")}>
-              <Icon name="plus" /> مزوّد جديد
+              <Icon name="plus" /> {t("providers.new")}
             </button>
           )
         }
       />
       {error && <p className="alert-negative mb-4">{error}</p>}
       {data === undefined ? (
-        <p className="text-sm text-muted">جارٍ التحميل…</p>
+        <p className="text-sm text-muted">{t("common.loading")}</p>
       ) : (
         <div className="space-y-8">
           <section>
-            <h2 className="section-title mb-3">الأدوار</h2>
+            <h2 className="section-title mb-3">{t("providers.roles")}</h2>
             <div className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-4">
               {ROLES.map((r) => (
                 <RoleCard key={r.key} role={r} data={data} onError={setError} />
@@ -95,11 +97,11 @@ export function ProvidersView() {
           <Decisions data={data} onError={setError} />
 
           <section>
-            <h2 className="section-title mb-3">المزوّدون</h2>
+            <h2 className="section-title mb-3">{t("providers.providers")}</h2>
             {editing && <ProviderForm key={editing === "new" ? "new" : editing._id} provider={editing === "new" ? null : editing} onDone={() => setEditing(null)} />}
             {data.providers.length === 0 && !editing ? (
-              <EmptyState icon="chip" title="لا مزوّدين مضافين" action={<button className="btn-primary" onClick={() => setEditing("new")}>أضف مزوّداً</button>}>
-                تعمل المنصة الآن بالنماذج المضبوطة في إعدادات الخادم.
+              <EmptyState icon="chip" title={t("providers.empty.title")} action={<button className="btn-primary" onClick={() => setEditing("new")}>{t("providers.empty.action")}</button>}>
+                {t("providers.empty.body")}
               </EmptyState>
             ) : (
               <ul className="space-y-2">
@@ -115,10 +117,10 @@ export function ProvidersView() {
   );
 }
 
-const DECISIONS: { key: "route" | "cite" | "guard"; title: string; detail: string }[] = [
-  { key: "route", title: "توجيه الطلب", detail: "هل يحتاج الطلب البحث في الملفات، وبأي سؤال بحث. عند الإيقاف: القاعدة الثابتة." },
-  { key: "cite", title: "فحص الاستشهادات", detail: "بعد الإجابة: هل يذكر المصدر المستشهد به ما قيل؟ يضع علامة على الاستشهاد المشكوك فيه ولا يغيّر النص." },
-  { key: "guard", title: "فحص النص الخارجي", detail: "المهارات المستوردة والملفات المرفوعة وردود النماذج العامة: ينبّه إن وُجد نص موجّه للمساعد، ولا يمنع شيئاً." },
+const DECISIONS: { key: "route" | "cite" | "guard"; title: Key; detail: Key }[] = [
+  { key: "route", title: "providers.decision.route", detail: "providers.decision.routeDetail" },
+  { key: "cite", title: "providers.decision.cite", detail: "providers.decision.citeDetail" },
+  { key: "guard", title: "providers.decision.guard", detail: "providers.decision.guardDetail" },
 ];
 
 /** plans/12: each decision can be turned off, which returns it to the code it replaced. */
@@ -126,14 +128,14 @@ function Decisions({ data, onError }: { data: Data; onError: (e: string) => void
   const setDecision = useMutation(api.providers.setDecision);
   return (
     <section>
-      <h2 className="section-title mb-1">قرارات نموذج القرار</h2>
-      <p className="mb-3 text-xs text-muted">قرارات صغيرة يتخذها نموذج القرار بدل قواعد ثابتة. لا تمنح صلاحية أبداً: إن تأخر النموذج أو أخطأ عاد القرار إلى القاعدة.</p>
+      <h2 className="section-title mb-1">{t("providers.decisions.title")}</h2>
+      <p className="mb-3 text-xs text-muted">{t("providers.decisions.hint")}</p>
       <ul className="card divide-y divide-rule">
         {DECISIONS.map((d) => (
           <li key={d.key} className="flex items-start gap-3 px-4 py-3 text-sm">
             <div className="min-w-0 flex-1">
-              <p className="font-medium">{d.title}</p>
-              <p className="text-xs text-muted">{d.detail}</p>
+              <p className="font-medium">{t(d.title)}</p>
+              <p className="text-xs text-muted">{t(d.detail)}</p>
             </div>
             <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs">
               <input
@@ -144,7 +146,7 @@ function Decisions({ data, onError }: { data: Data; onError: (e: string) => void
                   setDecision({ kind: d.key, on: e.target.checked }).catch((x) => onError(errorText(x)));
                 }}
               />
-              {data.decisions[d.key] ? "يعمل" : "متوقف"}
+              {data.decisions[d.key] ? t("providers.on") : t("providers.off")}
             </label>
           </li>
         ))}
@@ -180,8 +182,8 @@ function RoleCard({ role, data }: { role: (typeof ROLES)[number]; data: Data; on
   };
   return (
     <div className="card p-4">
-      <p className="font-medium">{role.title}</p>
-      <p className="text-xs text-muted">{role.detail}</p>
+      <p className="font-medium">{t(role.title)}</p>
+      <p className="text-xs text-muted">{t(role.detail)}</p>
       {!open ? (
         <>
           <p className="mt-3 truncate text-sm" dir="auto">
@@ -190,16 +192,16 @@ function RoleCard({ role, data }: { role: (typeof ROLES)[number]; data: Data; on
                 <span className="font-medium">{cur.model}</span> <span className="text-muted">· {p.name}</span>
               </>
             ) : role.key === "decide" && data.decideFollowsFast ? (
-              <span className="text-muted">مثل النموذج السريع</span>
+              <span className="text-muted">{t("providers.sameAsFast")}</span>
             ) : env.configured ? (
               <>
                 <span className="font-medium" dir="ltr">
                   {env.model}
                 </span>{" "}
-                <span className="text-muted">· إعدادات الخادم</span>
+                <span className="text-muted">· {t("providers.serverSettings")}</span>
               </>
             ) : (
-              <span className="text-negative">غير مضبوط</span>
+              <span className="text-negative">{t("providers.notSet")}</span>
             )}
           </p>
           <button
@@ -211,13 +213,13 @@ function RoleCard({ role, data }: { role: (typeof ROLES)[number]; data: Data; on
               setOpen(true);
             }}
           >
-            غيّر
+            {t("providers.change")}
           </button>
         </>
       ) : (
         <div className="mt-3 space-y-2">
           <select className="input w-full text-sm" value={providerId} onChange={(e) => (setProviderId(e.target.value), setModel(""), setError(""))}>
-            <option value="">إعدادات الخادم{env.configured ? ` (${env.model})` : ""}</option>
+            <option value="">{env.configured ? t("providers.serverSettingsWith", { model: env.model ?? "" }) : t("providers.serverSettings")}</option>
             {data.providers
               .filter((x) => x.enabled)
               .map((x) => (
@@ -229,27 +231,27 @@ function RoleCard({ role, data }: { role: (typeof ROLES)[number]; data: Data; on
           {providerId &&
             (options.length ? (
               <select className="input w-full text-sm" dir="ltr" value={model} onChange={(e) => (setModel(e.target.value), setError(""))}>
-                <option value="">اختر نموذجاً…</option>
+                <option value="">{t("providers.pickModel")}</option>
                 {options.map((m) => (
                   <option key={m} value={m}>
                     {m}
-                    {tagsOf(p, m).length ? ` · ${tagsOf(p, m).join("، ")}` : ""}
+                    {tagsOf(p, m).length ? ` · ${joinList(tagsOf(p, m))}` : ""}
                   </option>
                 ))}
               </select>
             ) : p?.models.length ? (
-              <p className="text-xs text-negative">لا نموذج لدى هذا المزوّد يصلح لهذا الدور.</p>
+              <p className="text-xs text-negative">{t("providers.noFit")}</p>
             ) : (
-              <input className="input w-full text-sm" dir="ltr" placeholder="اسم النموذج (افحص المزوّد لعرض قائمته)" value={model} onChange={(e) => setModel(e.target.value)} />
+              <input className="input w-full text-sm" dir="ltr" placeholder={t("providers.modelName")} value={model} onChange={(e) => setModel(e.target.value)} />
             ))}
-          {providerId && <p className="text-[11px] leading-4 text-muted">{role.key === "vision" ? "يُجرَّب النموذج بصورة صغيرة قبل الحفظ." : "يُجرَّب النموذج بطلب قصير قبل الحفظ."}</p>}
+          {providerId && <p className="text-[11px] leading-4 text-muted">{role.key === "vision" ? t("providers.tryImage") : t("providers.tryShort")}</p>}
           {error && <p className="text-xs leading-5 text-negative">{error}</p>}
           <div className="flex gap-2">
             <button className="btn-primary h-8 text-xs" disabled={busy || (!!providerId && !model.trim())} onClick={() => void save()}>
-              {busy ? "يجرّب…" : providerId ? "جرّب واحفظ" : "احفظ"}
+              {busy ? t("providers.trying") : providerId ? t("providers.trySave") : t("common.save")}
             </button>
             <button className="btn-ghost h-8 text-xs" onClick={() => setOpen(false)}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           </div>
         </div>
@@ -267,7 +269,7 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
   const [busy, setBusy] = useState(false);
   const [showModels, setShowModels] = useState(false);
   const [filter, setFilter] = useState("");
-  const used = ROLES.filter((r) => roles_[r.key]?.providerId === p._id).map((r) => r.title);
+  const used = ROLES.filter((r) => roles_[r.key]?.providerId === p._id).map((r) => t(r.title));
   const run = async (fn: () => Promise<unknown>) => {
     onError("");
     setBusy(true);
@@ -288,7 +290,7 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
       <div className="min-w-56 flex-1">
         <p className="flex flex-wrap items-center gap-1.5 font-medium">
           {p.name}
-          {!p.enabled && <span className="badge">معطّل</span>}
+          {!p.enabled && <span className="badge">{t("status.disabled")}</span>}
           {used.map((u) => (
             <span key={u} className="badge-primary">
               {u}
@@ -302,10 +304,10 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
         </p>
         <p className="mt-0.5 text-xs">
           {!p.lastCheck ? (
-            <span className="text-muted">لم يُفحص بعد</span>
+            <span className="text-muted">{t("providers.notChecked")}</span>
           ) : p.lastCheck.ok ? (
             <span className="text-positive">
-              يعمل · {formatDate(p.lastCheck.at)}
+              {t("providers.on")} · {formatDate(p.lastCheck.at)}
             </span>
           ) : (
             <span className="text-negative">
@@ -316,24 +318,24 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
       </div>
       {p.models.length > 0 && (
         <button className="btn-ghost h-8 text-xs" aria-expanded={showModels} onClick={() => setShowModels(!showModels)}>
-          النماذج <span className="num">{p.models.length}</span> <Icon name={showModels ? "up" : "down"} size={14} />
+          {t("providers.models")} <span className="num">{p.models.length}</span> <Icon name={showModels ? "up" : "down"} size={14} />
         </button>
       )}
       <button className="btn-secondary h-8 text-xs" disabled={busy} onClick={() => void run(() => check({ providerId: p._id }))}>
-        {busy ? "يفحص…" : "افحص"}
+        {busy ? t("providers.checking") : t("providers.check")}
       </button>
       <Menu
-        label={`خيارات ${p.name}`}
+        label={t("providers.optionsFor", { name: p.name })}
         items={[
-          { label: "تعديل", icon: "pencil", onSelect: onEdit },
-          { label: p.enabled ? "تعطيل" : "تفعيل", icon: p.enabled ? "pause" : "play", onSelect: () => void run(() => save({ providerId: p._id, name: p.name, baseUrl: p.baseUrl, enabled: !p.enabled })) },
+          { label: t("common.edit"), icon: "pencil", onSelect: onEdit },
+          { label: p.enabled ? t("providers.disable") : t("providers.enable"), icon: p.enabled ? "pause" : "play", onSelect: () => void run(() => save({ providerId: p._id, name: p.name, baseUrl: p.baseUrl, enabled: !p.enabled })) },
           "divider",
           {
-            label: "حذف",
+            label: t("common.delete"),
             icon: "x",
             danger: true,
             onSelect: () =>
-              void ask(`حذف المزوّد «${p.name}»؟`, { danger: true, confirmLabel: "حذف" }).then((ok) => {
+              void ask(t("providers.deleteConfirm", { name: p.name }), { danger: true, confirmLabel: t("common.delete") }).then((ok) => {
                 if (ok) void run(() => remove({ providerId: p._id }));
               }),
           },
@@ -342,7 +344,7 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
      </div>
       {showModels && (
         <div className="mt-3 border-t border-rule pt-3">
-          {p.models.length > 8 && <input className="input mb-2 h-8 w-full max-w-xs text-sm" dir="ltr" placeholder="ابحث في النماذج…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+          {p.models.length > 8 && <input className="input mb-2 h-8 w-full max-w-xs text-sm" dir="ltr" placeholder={t("providers.searchModels")} value={filter} onChange={(e) => setFilter(e.target.value)} />}
           <ul className="grid gap-1 @2xl:grid-cols-2">
             {p.models
               .filter((m) => !filter || m.toLowerCase().includes(filter.toLowerCase()))
@@ -355,27 +357,27 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
                     </span>
                     {roles.map((r) => (
                       <span key={r.key} className="badge-primary">
-                        {r.title.replace("النموذج ", "").replace("نموذج ", "")}
+                        {t(r.short)}
                       </span>
                     ))}
-                    {data_.embed.choice?.providerId === p._id && data_.embed.choice.model === m && <span className="badge-primary">التضمين</span>}
-                    {tagsOf(p, m).map((t) => (
-                      <span key={t} className="badge">
-                        {t}
+                    {data_.embed.choice?.providerId === p._id && data_.embed.choice.model === m && <span className="badge-primary">{t("providers.embedBadge")}</span>}
+                    {tagsOf(p, m).map((tag) => (
+                      <span key={tag} className="badge">
+                        {tag}
                       </span>
                     ))}
                     {p.enabled && kindsOf(p, m).includes("embed") && (
                       <Menu
-                        label={`استخدم ${m}`}
+                        label={t("providers.useModel", { model: m })}
                         items={[
                           {
-                            label: "استخدمه للتضمين (البحث في الملفات)",
+                            label: t("providers.useForEmbed"),
                             icon: "check" as const,
                             disabled: data_.embed.choice?.providerId === p._id && data_.embed.choice.model === m,
                             onSelect: () =>
                               void run(async () => {
                                 const r = await setEmbedding({ providerId: p._id, model: m });
-                                if (r.needsReindex) await tell("تغيّر نموذج التضمين", "البحث في الملفات متوقف حتى تعيد الفهرسة: اضغط «أعد الفهرسة» أعلى الصفحة.");
+                                if (r.needsReindex) await tell(t("providers.embedChanged"), t("providers.embedChangedBody"));
                               }),
                           },
                         ]}
@@ -383,9 +385,9 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
                     )}
                     {p.enabled && ROLES.some((r) => fits(kindsOf(p, m), r.key)) && (
                       <Menu
-                        label={`استخدم ${m}`}
+                        label={t("providers.useModel", { model: m })}
                         items={ROLES.filter((r) => fits(kindsOf(p, m), r.key)).map((r) => ({
-                          label: `جرّبه واستخدمه كـ${r.title}`,
+                          label: t("providers.tryAs", { role: t(r.title) }),
                           icon: "check" as const,
                           disabled: roles.some((x) => x.key === r.key),
                           onSelect: () => void run(() => tryRole({ role: r.key, providerId: p._id, model: m })),
@@ -407,14 +409,19 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
   const check = useAction(api.providers.check);
   const [form, setForm] = useState({ name: provider?.name ?? "", baseUrl: provider?.baseUrl ?? "", apiKey: "", clearKey: false });
   const [error, setError] = useState("");
+  const [savedButFailed, setSavedButFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
     setError("");
+    setSavedButFailed(false);
     try {
       const id = (await save({ providerId: provider?._id, name: form.name, baseUrl: form.baseUrl, apiKey: form.apiKey || undefined, clearKey: form.clearKey, enabled: provider?.enabled ?? true })) as string;
       const r = await check({ providerId: id });
-      if (!r.ok) setError(`حُفظ، لكن الفحص فشل: ${r.error}`);
+      if (!r.ok) {
+        setError(t("providers.savedCheckFailed", { error: r.error ?? "" }));
+        setSavedButFailed(true);
+      }
       else onDone();
     } catch (e) {
       setError(errorText(e));
@@ -430,43 +437,43 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
         void submit();
       }}
     >
-      <p className="font-medium">{provider ? `تعديل «${provider.name}»` : "مزوّد جديد"}</p>
+      <p className="font-medium">{provider ? t("providers.editNamed", { name: provider.name }) : t("providers.new")}</p>
       {!provider && (
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map((p) => (
-            <button type="button" key={p.label} className="h-7 rounded-full border border-line px-3 text-xs hover:border-control" onClick={() => setForm((f) => ({ ...f, name: f.name || p.label, baseUrl: p.url }))}>
-              {p.label}
+            <button type="button" key={p.url} className="h-7 rounded-full border border-line px-3 text-xs hover:border-control" onClick={() => setForm((f) => ({ ...f, name: f.name || presetLabel(p), baseUrl: p.url }))}>
+              {presetLabel(p)}
             </button>
           ))}
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
-          <span className="label">الاسم</span>
-          <input className="input w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="خادم النماذج الداخلي" required />
+          <span className="label">{t("common.name")}</span>
+          <input className="input w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("providers.namePlaceholder")} required />
         </label>
         <label className="block text-sm">
-          <span className="label">العنوان</span>
+          <span className="label">{t("providers.address")}</span>
           <input className="input w-full" dir="ltr" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} placeholder="http://10.0.0.5:8000/v1" required />
         </label>
         <label className="block text-sm sm:col-span-2">
-          <span className="label">مفتاح API {provider?.hasKey && <span className="text-xs text-muted">(محفوظ؛ اتركه فارغاً لإبقائه)</span>}</span>
-          <input className="input w-full" dir="ltr" type="password" autoComplete="off" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} placeholder={provider?.hasKey ? "••••••••" : "اختياري"} />
+          <span className="label">{t("providers.apiKey")} {provider?.hasKey && <span className="text-xs text-muted">{t("providers.keySaved")}</span>}</span>
+          <input className="input w-full" dir="ltr" type="password" autoComplete="off" value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} placeholder={provider?.hasKey ? "••••••••" : t("providers.optional")} />
           {provider?.hasKey && (
             <label className="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
-              <input type="checkbox" checked={form.clearKey} onChange={(e) => setForm({ ...form, clearKey: e.target.checked })} /> احذف المفتاح المحفوظ
+              <input type="checkbox" checked={form.clearKey} onChange={(e) => setForm({ ...form, clearKey: e.target.checked })} /> {t("providers.clearKey")}
             </label>
           )}
-          <span className="mt-1 block text-xs text-faint">يُحفظ في الخادم لاتصالاته فقط، ولا يظهر بعد الحفظ لأحد.</span>
+          <span className="mt-1 block text-xs text-faint">{t("providers.keyHint")}</span>
         </label>
       </div>
       {error && <p className="text-sm text-negative">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary" onClick={onDone}>
-          {error.startsWith("حُفظ") ? "إغلاق" : "إلغاء"}
+          {savedButFailed ? t("common.close") : t("common.cancel")}
         </button>
         <button className="btn-primary" disabled={busy}>
-          {busy ? "يحفظ ويفحص…" : "احفظ وافحص"}
+          {busy ? t("providers.savingChecking") : t("providers.saveCheck")}
         </button>
       </div>
     </form>
@@ -490,7 +497,7 @@ function EmbedCard({ data }: { data: Data; onError: (e: string) => void }) {
     try {
       const r = await setEmbedding({ providerId: providerId || null, model: providerId ? model : undefined });
       setOpen(false);
-      if (r.needsReindex) await tell("تغيّر نموذج التضمين", "البحث في الملفات متوقف حتى تعيد الفهرسة: اضغط «أعد الفهرسة» أعلى الصفحة.");
+      if (r.needsReindex) await tell(t("providers.embedChanged"), t("providers.embedChangedBody"));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -499,8 +506,8 @@ function EmbedCard({ data }: { data: Data; onError: (e: string) => void }) {
   };
   return (
     <div className="card p-4">
-      <p className="font-medium">نموذج التضمين</p>
-      <p className="text-xs text-muted">البحث في الملفات · <span className="num">{data.embed.dimensions}</span> بُعداً</p>
+      <p className="font-medium">{t("providers.embed.title")}</p>
+      <p className="text-xs text-muted">{tx("providers.embed.dims", { n: <span className="num">{data.embed.dimensions}</span> })}</p>
       {!open ? (
         <>
           <p className="mt-3 truncate text-sm" dir="auto">
@@ -513,10 +520,10 @@ function EmbedCard({ data }: { data: Data; onError: (e: string) => void }) {
                 <span className="font-medium" dir="ltr">
                   {data.embed.env.model}
                 </span>{" "}
-                <span className="text-muted">· إعدادات الخادم</span>
+                <span className="text-muted">· {t("providers.serverSettings")}</span>
               </>
             ) : (
-              <span className="text-negative">غير مضبوط: البحث في الملفات متوقف</span>
+              <span className="text-negative">{t("providers.embed.notSet")}</span>
             )}
           </p>
           <button
@@ -528,13 +535,13 @@ function EmbedCard({ data }: { data: Data; onError: (e: string) => void }) {
               setOpen(true);
             }}
           >
-            غيّر
+            {t("providers.change")}
           </button>
         </>
       ) : (
         <div className="mt-3 space-y-2">
           <select className="input w-full text-sm" value={providerId} onChange={(e) => (setProviderId(e.target.value), setModel(""), setError(""))}>
-            <option value="">إعدادات الخادم{data.embed.env.configured ? ` (${data.embed.env.model})` : ""}</option>
+            <option value="">{data.embed.env.configured ? t("providers.serverSettingsWith", { model: data.embed.env.model ?? "" }) : t("providers.serverSettings")}</option>
             {data.providers
               .filter((x) => x.enabled)
               .map((x) => (
@@ -546,22 +553,22 @@ function EmbedCard({ data }: { data: Data; onError: (e: string) => void }) {
           {providerId &&
             (embedModels.length ? (
               <select className="input w-full text-sm" dir="ltr" value={model} onChange={(e) => setModel(e.target.value)}>
-                <option value="">اختر نموذج تضمين…</option>
+                <option value="">{t("providers.embed.pick")}</option>
                 {embedModels.map((m) => (
                   <option key={m}>{m}</option>
                 ))}
               </select>
             ) : (
-              <input className="input w-full text-sm" dir="ltr" placeholder="اسم نموذج التضمين" value={model} onChange={(e) => setModel(e.target.value)} />
+              <input className="input w-full text-sm" dir="ltr" placeholder={t("providers.embed.name")} value={model} onChange={(e) => setModel(e.target.value)} />
             ))}
-          <p className="text-[11px] leading-4 text-muted">يُجرَّب النموذج قبل الحفظ: يجب أن يعطي {data.embed.dimensions} بُعداً. وتغييره يتطلب إعادة الفهرسة.</p>
+          <p className="text-[11px] leading-4 text-muted">{t("providers.embed.hint", { n: data.embed.dimensions })}</p>
           {error && <p className="text-xs leading-5 text-negative">{error}</p>}
           <div className="flex gap-2">
             <button className="btn-primary h-8 text-xs" disabled={busy || (!!providerId && !model.trim())} onClick={() => void save()}>
-              {busy ? "يجرّب…" : "جرّب واحفظ"}
+              {busy ? t("providers.trying") : t("providers.trySave")}
             </button>
             <button className="btn-ghost h-8 text-xs" onClick={() => setOpen(false)}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           </div>
         </div>
@@ -576,18 +583,18 @@ function ReindexBanner({ indexedWith, onError }: { indexedWith: string | null; o
   return (
     <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm">
       <span className="min-w-0 flex-1">
-        <span className="font-medium">الفهرس مبني بنموذج آخر{indexedWith ? ` (${indexedWith})` : ""}.</span> البحث في الملفات وفهرسة الجديد متوقفان حتى تعيد فهرسة كل الملفات بالنموذج الحالي.
+        <span className="font-medium">{indexedWith ? t("providers.reindex.builtWith", { model: indexedWith }) : t("providers.reindex.built")}</span> {t("providers.reindex.body")}
       </span>
       <button
         className="btn-primary h-8 text-xs"
         disabled={busy}
         onClick={() =>
-          void ask("إعادة فهرسة كل الملفات بنموذج التضمين الحالي؟ قد تستغرق وقتاً، ويعود البحث لكل ملف حين تنتهي فهرسته.", { confirmLabel: "أعد الفهرسة" }).then(async (ok) => {
+          void ask(t("providers.reindex.confirm"), { confirmLabel: t("providers.reindex.action") }).then(async (ok) => {
             if (!ok) return;
             setBusy(true);
             try {
               const n = await reindex({});
-              await tell("بدأت إعادة الفهرسة", `${n} ملفاً في الطابور.`);
+              await tell(t("providers.reindex.started"), t("providers.reindex.queued", { files: tn("count.files", n) }));
             } catch (e) {
               onError(errorText(e));
             } finally {
@@ -596,7 +603,7 @@ function ReindexBanner({ indexedWith, onError }: { indexedWith: string | null; o
           })
         }
       >
-        {busy ? "يبدأ…" : "أعد الفهرسة"}
+        {busy ? t("providers.reindex.starting") : t("providers.reindex.action")}
       </button>
     </div>
   );

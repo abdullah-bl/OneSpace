@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
+import { t } from "./i18n";
 
 export function SpaceInstructions({ space }: { space: SpaceInfo }) {
   const info = useQuery(api.spaces.get, { spaceId: space._id as any });
@@ -13,14 +14,14 @@ export function SpaceInstructions({ space }: { space: SpaceInfo }) {
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState("");
   useEffect(() => setText(info?.instructions ?? ""), [info?.instructions]);
-  if (info === undefined) return <div className="text-sm text-muted">جارٍ التحميل…</div>;
+  if (info === undefined) return <div className="text-sm text-muted">{t("common.loading")}</div>;
   if (!editing) {
     return (
       <div className="text-sm">
-        {info.instructions ? <p className="line-clamp-6 whitespace-pre-wrap text-ink">{info.instructions}</p> : <p className="text-muted">لا تعليمات لهذه المساحة{space.canManage ? ". أضف ما يجب أن يعرفه المساعد هنا: الأسلوب، والمراجع المعتمدة، وما يُتجنّب." : "."}</p>}
+        {info.instructions ? <p className="line-clamp-6 whitespace-pre-wrap text-ink">{info.instructions}</p> : <p className="text-muted">{t(space.canManage ? "spaceInstr.noneManage" : "spaceInstr.none")}</p>}
         {space.canManage && (
           <button className="btn-secondary mt-3 h-8" onClick={() => setEditing(true)}>
-            {info.instructions ? "تعديل التعليمات" : "إضافة تعليمات"}
+            {info.instructions ? t("spaceInstr.edit") : t("spaceInstr.add")}
           </button>
         )}
         {msg && <span className="ms-2 text-xs text-muted">{msg}</span>}
@@ -35,7 +36,7 @@ export function SpaceInstructions({ space }: { space: SpaceInfo }) {
         setMsg("");
         try {
           await save({ spaceId: space._id as any, instructions: text });
-          setMsg("حُفظت");
+          setMsg(t("spaceInstr.saved"));
           setEditing(false);
         } catch (err) {
           setMsg(errorText(err));
@@ -43,16 +44,16 @@ export function SpaceInstructions({ space }: { space: SpaceInfo }) {
       }}
     >
       <label className="block text-xs text-muted" htmlFor={`instr-${space._id}`}>
-        يعمل بها المساعد في كل محادثات هذه المساحة.
+        {t("spaceInstr.label")}
       </label>
-      <textarea id={`instr-${space._id}`} className="input h-auto w-full py-2" rows={8} value={text} onChange={(e) => setText(e.target.value)} maxLength={20000} placeholder="مثال: اكتب بلغة رسمية، واعتمد على لائحة المشتريات المحدّثة." />
+      <textarea id={`instr-${space._id}`} className="input h-auto w-full py-2" rows={8} value={text} onChange={(e) => setText(e.target.value)} maxLength={20000} placeholder={t("spaceInstr.placeholder")} />
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn-primary h-8">حفظ</button>
+        <button className="btn-primary h-8">{t("spaceInstr.save")}</button>
         <button type="button" className="btn-ghost h-8" onClick={() => (setEditing(false), setText(info.instructions ?? ""))}>
-          إلغاء
+          {t("common.cancel")}
         </button>
         {msg && <span className="text-xs text-negative">{msg}</span>}
-        {info.instructionsUpdatedAt && <span className="text-xs text-muted">آخر تعديل {formatDate(info.instructionsUpdatedAt)}</span>}
+        {info.instructionsUpdatedAt && <span className="text-xs text-muted">{t("spaceInstr.updated", { date: formatDate(info.instructionsUpdatedAt) })}</span>}
       </div>
     </form>
   );

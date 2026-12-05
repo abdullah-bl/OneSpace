@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api } from "./lib";
 import { Icon } from "./icons";
 import { relTime } from "./ChatView";
-import { t } from "./i18n";
+import { say, t } from "./i18n";
 
 export function NotificationBell({ go }: { go: (path: string) => void }) {
   const unread = useQuery(api.notifications.unreadCount) ?? 0;
@@ -52,8 +52,8 @@ function Feed({ onClose, go }: { onClose: () => void; go: (path: string) => void
               <div className="flex items-start gap-2">
                 {!n.read && <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink" aria-label={t("notif.unread")} />}
                 <div className="min-w-0 flex-1">
-                  <div className={n.read ? "" : "font-medium"}>{n.title}</div>
-                  {n.body && <div className="truncate text-xs text-muted">{n.body}</div>}
+                  <div className={n.read ? "" : "font-medium"}>{say(n.titleMsg ?? n.title)}</div>
+                  {(n.bodyMsg || n.body) && <div className="truncate text-xs text-muted">{say(n.bodyMsg ?? n.body)}</div>}
                   <div className="text-xs text-muted">{relTime(n.createdAt)}</div>
                 </div>
               </div>

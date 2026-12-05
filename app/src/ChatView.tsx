@@ -16,7 +16,8 @@ import { Menu, Popover, PopoverItem, ask, askText, tell } from "./ui";
 import { openSkillDraft } from "./SkillsView";
 import { Icon, type IconName } from "./icons";
 import { api, errorText, uploadBytes, type SpaceInfo } from "./lib";
-import { getLang, joinList, locale, t, t as tr, tn, tx, type Key } from "./i18n";
+import { getLang, joinList, locale, say, t, t as tr, tn, toolLabel, tx, type Key } from "./i18n";
+import { arabic, type Msg as Said } from "./i18n/msg";
 import { CITE_CHECK, renderAnswer } from "./markdown";
 import { SummaryDivider, type ChatSummaryInfo } from "./ChatSummary";
 import { HomeCards } from "./HomeCards";
@@ -30,7 +31,7 @@ export type Scope = { kind: "all" | "space" | "file"; id?: string; label?: strin
 type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: string; name: string; spaceId?: string };
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
 type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
-type Step = { label: string; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
+type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
 type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
 
@@ -956,7 +957,7 @@ function StepList({ steps }: { steps: Step[] }) {
           <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-full ${st.state === "failed" ? "bg-negative-soft text-negative" : st.state === "running" ? "bg-primary-soft text-primary" : "bg-positive-soft text-positive"}`}>
             {st.state === "running" ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> : <Icon name={st.state === "failed" ? "x" : "check"} size={10} />}
           </span>
-          <span className={st.state === "running" ? "text-ink" : "text-muted"}>{st.label.replace(/…$/, "")}</span>
+          <span className={st.state === "running" ? "text-ink" : "text-muted"}>{say(st.labelMsg ?? st.label).replace(/…$/, "")}</span>
           {st.detail && <span className="truncate text-faint">{st.detail}</span>}
           {st.ms !== null && <span className="meta num ms-auto">{secs(st.ms)}</span>}
         </li>
@@ -965,12 +966,16 @@ function StepList({ steps }: { steps: Step[] }) {
   );
 }
 
-function TurnStatus({ threadId, turn, onRetry }: { threadId: string; turn: { state: string; label: string | null; streamId: string | null; error: string | null; ahead: number; steps?: Step[]; mine?: boolean }; onRetry: () => void }) {
+/** «أوقفتَ الإجابة قبل أن تبدأ»: the stop is the person's own, not a failure. Old rows hold the Arabic text, new ones its key. */
+const stoppedBeforeStart = (turn: { error: string | null; errorMsg?: Said | null }) =>
+  turn.errorMsg ? turn.errorMsg.key === "turn.stoppedBeforeStart" : turn.error === arabic({ key: "turn.stoppedBeforeStart" });
+
+function TurnStatus({ threadId, turn, onRetry }: { threadId: string; turn: { state: string; label: string | null; labelMsg?: Said | null; streamId: string | null; error: string | null; errorMsg?: Said | null; ahead: number; steps?: Step[]; mine?: boolean }; onRetry: () => void }) {
   const stream = useQuery(api.chat.stream, turn.streamId && turn.state === "running" ? { threadId, streamId: turn.streamId } : "skip");
   if (turn.state === "failed")
     return (
-      <div className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm ${turn.error === "أوقفتَ الإجابة قبل أن تبدأ" ? "bg-sunken text-muted" : "bg-negative-soft text-negative"}`}>
-        <span className="flex-1">{turn.error === "أوقفتَ الإجابة قبل أن تبدأ" ? turn.error : t("turn.failed", { error: turn.error ?? "" })}</span>
+      <div className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm ${stoppedBeforeStart(turn) ? "bg-sunken text-muted" : "bg-negative-soft text-negative"}`}>
+        <span className="flex-1">{stoppedBeforeStart(turn) ? say(turn.errorMsg ?? turn.error) : t("turn.failed", { error: say(turn.errorMsg ?? turn.error) })}</span>
         {turn.mine !== false && (
           <button className="btn-ghost h-8 text-negative" onClick={onRetry}>
             <Icon name="retry" size={14} /> {t("common.retry")}
@@ -989,7 +994,7 @@ function TurnStatus({ threadId, turn, onRetry }: { threadId: string; turn: { sta
       {stream?.text ? <div className="md caret" dangerouslySetInnerHTML={{ __html: renderAnswer(stream.text, new Set()) }} /> : null}
       <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
-        {turn.label ?? "…"}
+        {turn.label ? say(turn.labelMsg ?? turn.label) : "…"}
       </p>
     </div>
   );
@@ -1252,7 +1257,10 @@ function proposalSummary(p: Proposal): string[] {
   if (p.tool === "create_task" || p.tool === "update_task") {
     const sm = a.summary;
     if (sm?.error) return [field("prop.f.failed", sm.error)];
-    return Array.isArray(sm?.lines) ? sm.lines.filter((l: string) => !l.startsWith("المهمة:")) : out;
+    // The task's own line is the card's title. Keyed lines (plans/22) are worded in the reader's
+    // language; a card stored before keys shows its Arabic lines, where an update's first is the task.
+    if (Array.isArray(sm?.linesMsg)) return sm.linesMsg.filter((l: Said) => l.key !== "taskLine.task").map((l: Said) => say(l));
+    return Array.isArray(sm?.lines) ? (p.tool === "update_task" ? sm.lines.slice(1) : sm.lines) : out;
   }
   if (p.tool === "write_app") {
     const files = a.files && typeof a.files === "object" ? Object.keys(a.files) : [];
@@ -1449,7 +1457,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
   const [open, setOpen] = useState(pending);
   const st = proposalState(p.state);
   const view = ACTION_VIEW[p.tool];
-  const title = view?.title(p.args ?? {}) ?? p.label.replace(/…$/, "");
+  const title = view?.title(p.args ?? {}) ?? toolLabel(p.tool, p.label).replace(/…$/, "");
   const summary = proposalSummary(p).filter((l) => !l.startsWith(`${t("prop.f.title")}:`) || !view);
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -1628,7 +1636,7 @@ function DoneRow({ items, single, busy, onUndo, onOpenArtifact }: { items: Propo
   const [open, setOpen] = useState(false);
   const p = items[items.length - 1]!;
   const view = ACTION_VIEW[p.tool];
-  const title = view?.title(p.args ?? {}) ?? p.label.replace(/…$/, "");
+  const title = view?.title(p.args ?? {}) ?? toolLabel(p.tool, p.label).replace(/…$/, "");
   const ok = p.state === "executed";
   const st = proposalState(p.state, "");
   const clean = (d: string) => d.replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "");

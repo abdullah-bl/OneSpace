@@ -4,6 +4,7 @@
 //   3. whatever is saved was read back first and says what the editor showed, or it isn't saved.
 
 import type { JSONContent } from "@tiptap/core";
+import { t } from "../i18n";
 import { blocksFrom, clean, docJson, toSpans, toChars, type Block, type Span } from "./model";
 import { chunksOf, plainMarked, readBlock, readBlocks, readerView, seen, seenWith, type Links } from "./read";
 import { listFamily, writeBlock, type Style } from "./write";
@@ -155,10 +156,8 @@ function writeChecked(block: Exclude<Block, { t: "keep" }>, alt: boolean): Writt
       if (back && key(back) === key(want[0]!)) return { md, block: want[0]!, lossy: n > 1 };
     }
   }
-  throw new SaveError(STUCK);
+  throw new SaveError(t("editor.stuck"));
 }
-
-const STUCK = "تعذّر حفظ المستند من المحرر بشكل سليم، ولم يُحفظ شيء. افتح «نص Markdown» من قائمة «المزيد» لترى النص وتصلحه.";
 
 /** Whether the editor still holds exactly what was opened (formatting it would have to drop counts as a change). */
 export function unchanged(open: OpenDocument, json: JSONContent): boolean {
@@ -312,7 +311,7 @@ export function saveDocument(open: OpenDocument, json: JSONContent): { markdown:
   const { parts, kept } = open;
   const asTyped = clean(blocksFrom(json.content), { trim: false });
   const blocks = clean(asTyped);
-  for (const b of blocks) if (b.t === "keep" && !kept.has(b.id)) throw new SaveError("جزء محفوظ من مستند آخر لا يمكن لصقه هنا");
+  for (const b of blocks) if (b.t === "keep" && !kept.has(b.id)) throw new SaveError(t("editor.keptFromOther"));
   // Formatting Markdown can't open where it was put (bold glued to a sign) gives way: asked first.
   const trimmed = asTyped.length !== blocks.length || asTyped.some((b, i) => key(b) !== key(blocks[i]!));
   const keys = blocks.map(key);
@@ -333,7 +332,7 @@ export function saveDocument(open: OpenDocument, json: JSONContent): { markdown:
     const out = assemble(open, pieces, eol);
     if (saysTheSame(open, out.text, pieces.map((p) => p.block))) return { markdown: out.source, lossy: lossy || trimmed };
   }
-  throw new SaveError(STUCK);
+  throw new SaveError(t("editor.stuck"));
 }
 
 /**

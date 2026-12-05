@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
+import { joinList, t, tn, tx, type Key } from "./i18n";
 
 async function fileBase64(file: File) {
   const buf = new Uint8Array(await file.arrayBuffer());
@@ -13,7 +14,7 @@ async function fileBase64(file: File) {
   return btoa(s);
 }
 
-const TYPES = { text: "نص", number: "رقم", date: "تاريخ", boolean: "نعم/لا" } as const;
+const TYPES = { text: "records.type.text", number: "records.type.number", date: "records.type.date", boolean: "records.type.boolean" } as const satisfies Record<string, Key>;
 
 export function RecordsTab({ space }: { space: SpaceInfo }) {
   const sets = useQuery(api.records.sets, { spaceId: space._id as any });
@@ -22,7 +23,7 @@ export function RecordsTab({ space }: { space: SpaceInfo }) {
   return (
     <div className="space-y-4">
       {space.canManage && space.kind === "shared" && <NewSetFromFile spaceId={space._id} />}
-      {sets?.length === 0 && <p className="text-sm text-faint">لا توجد سجلات في هذه المساحة.</p>}
+      {sets?.length === 0 && <p className="text-sm text-faint">{t("records.none")}</p>}
       {sets && sets.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {sets.map((s) => (
@@ -83,13 +84,13 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
   return (
     <div className="card space-y-3 p-3">
       <div>
-        <div className="text-sm font-bold">سجل جديد من ملف Excel</div>
-        <p className="text-xs text-muted">ارفع الملف كما هو. نقرأ أعمدته، وتختار ما تعتمده منها.</p>
+        <div className="text-sm font-bold">{t("records.newTitle")}</div>
+        <p className="text-xs text-muted">{t("records.newHint")}</p>
       </div>
       <input
         key={inputKey}
         type="file"
-        aria-label="ملف Excel"
+        aria-label={t("records.excelFile")}
         accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         onChange={async (e) => {
           const f = e.target.files?.[0];
@@ -116,7 +117,7 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
           }
         }}
       />
-      {busy && <p className="text-sm text-muted">جارٍ القراءة…</p>}
+      {busy && <p className="text-sm text-muted">{t("records.reading")}</p>}
       {done && <p className="rounded-lg bg-positive-soft p-2 text-sm text-positive">{done}</p>}
       {a?.ok && file && (
         <form
@@ -138,7 +139,7 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
               });
               if (!r.ok) return setErrors(r.errors);
               reset();
-              setDone(`أُنشئ «${name}» واستُورد ${r.rowCount} صف.`);
+              setDone(t("records.created", { name, rows: tn("count.rows", r.rowCount) }));
             } catch (err) {
               setErrors([errorText(err)]);
             } finally {
@@ -147,20 +148,20 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
           }}
         >
           <label className="block text-sm">
-            <span className="label">اسم السجل</span>
+            <span className="label">{t("records.setName")}</span>
             <input className="input w-full" value={name} onChange={(e) => setName(e.target.value)} required />
           </label>
 
-          <div className="text-xs text-muted">{a.rowCount} صف. اختر الأعمدة التي تعتمدها:</div>
+          <div className="text-xs text-muted">{t("records.pickColumns", { rows: tn("count.rows", a.rowCount) })}</div>
           <div className="overflow-auto rounded border border-line">
             <table className="w-full text-sm">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="th">اعتمد</th>
-                  <th className="th">العمود</th>
-                  <th className="th">أمثلة</th>
-                  <th className="th">النوع</th>
-                  <th className="th">إلزامي</th>
+                  <th className="th">{t("records.col.use")}</th>
+                  <th className="th">{t("records.col.column")}</th>
+                  <th className="th">{t("records.col.samples")}</th>
+                  <th className="th">{t("records.col.type")}</th>
+                  <th className="th">{t("records.col.required")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -170,21 +171,21 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
                   return (
                     <tr key={c.header} className={`border-t border-rule ${c.use ? "" : "opacity-50"}`}>
                       <td className="td">
-                        <input type="checkbox" aria-label={`اعتمد ${c.header}`} checked={c.use} disabled={c.header === owner} onChange={(e) => set({ use: e.target.checked })} />
+                        <input type="checkbox" aria-label={t("records.useColumn", { name: c.header })} checked={c.use} disabled={c.header === owner} onChange={(e) => set({ use: e.target.checked })} />
                       </td>
                       <td className="td font-medium">{c.header}</td>
-                      <td className="td text-xs text-muted">{info.samples.join("، ")}</td>
+                      <td className="td text-xs text-muted">{joinList(info.samples)}</td>
                       <td className="td">
-                        <select className="input h-8" aria-label={`نوع ${c.header}`} value={c.type} disabled={!c.use || c.header === owner} onChange={(e) => set({ type: e.target.value as Kind })}>
+                        <select className="input h-8" aria-label={t("records.typeOf", { name: c.header })} value={c.type} disabled={!c.use || c.header === owner} onChange={(e) => set({ type: e.target.value as Kind })}>
                           {Object.entries(TYPES).map(([k, l]) => (
                             <option key={k} value={k}>
-                              {l}
+                              {t(l)}
                             </option>
                           ))}
                         </select>
                       </td>
                       <td className="td">
-                        <input type="checkbox" aria-label={`${c.header} إلزامي`} checked={c.required || c.header === owner} disabled={!c.use || c.header === owner} onChange={(e) => set({ required: e.target.checked })} />
+                        <input type="checkbox" aria-label={t("records.requiredOf", { name: c.header })} checked={c.required || c.header === owner} disabled={!c.use || c.header === owner} onChange={(e) => set({ required: e.target.checked })} />
                       </td>
                     </tr>
                   );
@@ -195,10 +196,10 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
 
           <div className="space-y-1 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="label m-0">صاحب السجل</span>
+              <span className="label m-0">{t("records.owner")}</span>
               <select
                 className="input h-8"
-                aria-label="عمود صاحب السجل"
+                aria-label={t("records.ownerColumn")}
                 value={owner}
                 onChange={(e) => {
                   setOwner(e.target.value);
@@ -207,34 +208,34 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
                 }}
                 required
               >
-                <option value="">اختر العمود…</option>
+                <option value="">{t("records.pickColumn")}</option>
                 {a.columns.map((c) => (
                   <option key={c.header} value={c.header}>
                     {c.header}
                   </option>
                 ))}
               </select>
-              <select className="input h-8" aria-label="نوع الرقم" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-                <option value="nationalId">رقم الهوية</option>
-                <option value="employeeNo">الرقم الوظيفي</option>
+              <select className="input h-8" aria-label={t("records.numberKind")} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+                <option value="nationalId">{t("records.nationalId")}</option>
+                <option value="employeeNo">{t("records.employeeNo")}</option>
               </select>
             </div>
             {a.owner && a.owner.header === owner && (
               <p className="text-xs text-muted num">
-                يطابق {a.owner.matched} من {a.owner.distinct} موظفاً لهم حسابات. يرى كل منهم سطوره في «بياناتي».
+                {t("records.matched", { matched: a.owner.matched, distinct: a.owner.distinct })}
               </p>
             )}
-            {!a.owner && <p className="text-xs text-warning">لم نجد عموداً فيه أرقام هوية أو أرقام وظيفية. اختر العمود الذي يحدد صاحب كل سطر.</p>}
+            {!a.owner && <p className="text-xs text-warning">{t("records.noOwner")}</p>}
           </div>
 
           {owner && (
             <div className="space-y-1 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <span>
-                  لا يتكرر: <b>{label(unique.filter((h) => used.some((c) => c.header === h)))}</b>
+                  {tx("records.unique", { cols: <b>{label(unique.filter((h) => used.some((c) => c.header === h)))}</b> })}
                 </span>
                 <button type="button" className="btn-ghost h-7 text-xs" onClick={() => setEditUnique(!editUnique)}>
-                  {editUnique ? "تم" : "تغيير"}
+                  {editUnique ? t("records.done") : t("records.change")}
                 </button>
               </div>
               {editUnique && (
@@ -257,17 +258,17 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
 
           <div className="flex gap-2">
             <button className="btn-primary" disabled={busy || !owner || !name.trim()}>
-              أنشئ واستورد
+              {t("records.createImport")}
             </button>
             <button type="button" className="btn-ghost" onClick={reset}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           </div>
         </form>
       )}
       {errors.length > 0 && (
         <div className="rounded-lg bg-negative-soft p-2 text-sm text-negative">
-          <div className="font-bold">{a?.ok ? "لم يُنشأ شيء:" : "تعذّرت قراءة الملف:"}</div>
+          <div className="font-bold">{a?.ok ? t("records.nothingCreated") : t("records.unreadable")}</div>
           <ul className="list-disc ps-5">
             {errors.map((e, i) => (
               <li key={i}>{e}</li>
@@ -288,7 +289,7 @@ function SetView({ set, canManage }: { set: SetInfo; canManage: boolean }) {
     <div className="space-y-3">
       {canManage && <ImportBox set={set} />}
       <div className="text-sm text-muted">
-        النسخة الحالية: {set.currentVersion || "—"} · {rows?.total ?? 0} صف
+        {t("records.current", { v: set.currentVersion || "—", rows: tn("count.rows", rows?.total ?? 0) })}
       </div>
       <div className="card max-h-[50vh] overflow-auto">
         <table className="w-full text-sm">
@@ -316,12 +317,12 @@ function SetView({ set, canManage }: { set: SetInfo; canManage: boolean }) {
       </div>
       {imports && imports.length > 0 && (
         <details className="text-sm">
-          <summary className="cursor-pointer text-muted">سجل الاستيراد ({imports.length})</summary>
+          <summary className="cursor-pointer text-muted">{t("records.importLog", { n: imports.length })}</summary>
           <ul className="mt-2 space-y-1">
             {imports.map((i) => (
               <li key={i.version}>
-                النسخة {i.version} — {formatDate(i.importedAt)} — {i.sourceName} — {i.rowCount} صف — {i.importedByName}
-                {i.current && " (الحالية)"}
+                {t("records.logLine", { v: i.version, date: formatDate(i.importedAt), source: i.sourceName ?? "", rows: tn("count.rows", i.rowCount), by: i.importedByName ?? "" })}
+                {i.current && t("records.currentMark")}
               </li>
             ))}
           </ul>
@@ -340,8 +341,8 @@ function ImportBox({ set }: { set: SetInfo }) {
   const [message, setMessage] = useState("");
   return (
     <div className="card space-y-2 p-3">
-      <div className="text-sm font-bold">استيراد من Excel</div>
-      <p className="text-xs text-muted">الأعمدة المطلوبة: {set.columns.map((c) => c.header).join("، ")}. أي خطأ يرفض الملف كله، وكل استيراد ناجح نسخة جديدة مؤرّخة.</p>
+      <div className="text-sm font-bold">{t("records.importTitle")}</div>
+      <p className="text-xs text-muted">{t("records.importHint", { cols: joinList(set.columns.map((c) => c.header)) })}</p>
       <input
         type="file"
         accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -362,10 +363,10 @@ function ImportBox({ set }: { set: SetInfo }) {
           }
         }}
       />
-      {busy && <p className="text-sm text-muted">جارٍ الفحص…</p>}
+      {busy && <p className="text-sm text-muted">{t("records.checking")}</p>}
       {result && !result.ok && (
         <div className="rounded-lg bg-negative-soft p-2 text-sm text-negative">
-          <div className="font-bold">رُفض الملف ولن يُستورد منه شيء:</div>
+          <div className="font-bold">{t("records.rejected")}</div>
           <ul className="list-disc ps-5">
             {result.errors.map((e, i) => (
               <li key={i}>{e}</li>
@@ -376,7 +377,7 @@ function ImportBox({ set }: { set: SetInfo }) {
       {result?.ok && file && (
         <div className="space-y-2">
           <p className="text-sm">
-            الملف سليم: {result.rowCount} صف. معاينة أول {result.sample.length}:
+            {t("records.fileOk", { rows: tn("count.rows", result.rowCount), n: result.sample.length })}
           </p>
           <div className="max-h-60 overflow-auto rounded border border-line">
             <table className="w-full text-xs">
@@ -409,7 +410,7 @@ function ImportBox({ set }: { set: SetInfo }) {
               setBusy(true);
               try {
                 const r = await commit({ recordSetId: set._id as any, fileName: file.name, dataBase64: file.data });
-                setMessage(`استُورد ${r.rowCount} صف كنسخة ${r.version}`);
+                setMessage(t("records.imported", { rows: tn("count.rows", r.rowCount), v: r.version }));
                 setResult(null);
                 setFile(null);
               } catch (err) {
@@ -419,7 +420,7 @@ function ImportBox({ set }: { set: SetInfo }) {
               }
             }}
           >
-            تأكيد الاستيراد
+            {t("records.confirmImport")}
           </button>
         </div>
       )}

@@ -7,20 +7,22 @@ import { useEffect, useState } from "react";
 import { useQuery } from "onebase/react";
 import { ArtifactDock } from "./ArtifactPanel";
 import { api, type SpaceInfo } from "./lib";
+import { t, type Key } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { relTime, startChatWith } from "./ChatView";
 import { EmptyState, PageHeader } from "./ui";
 
 type Kind = "markdown" | "html" | "table" | "image" | "app" | "slides";
-const KINDS: { key: Kind; label: string; icon: IconName }[] = [
-  { key: "markdown", label: "مستندات", icon: "file" },
-  { key: "slides", label: "عروض", icon: "play" },
-  { key: "table", label: "جداول", icon: "table" },
-  { key: "html", label: "صفحات", icon: "code" },
-  { key: "image", label: "صور ورسوم", icon: "eye" },
-  { key: "app", label: "تطبيقات", icon: "code" },
+const KINDS: { key: Kind; label: Key; icon: IconName }[] = [
+  { key: "markdown", label: "works.kinds.markdown", icon: "file" },
+  { key: "slides", label: "works.kinds.slides", icon: "play" },
+  { key: "table", label: "works.kinds.table", icon: "table" },
+  { key: "html", label: "works.kinds.html", icon: "code" },
+  { key: "image", label: "works.kinds.image", icon: "eye" },
+  { key: "app", label: "works.kinds.app", icon: "code" },
 ];
-const KIND_ONE: Record<Kind, string> = { markdown: "مستند", table: "جدول", html: "صفحة", image: "صورة", app: "تطبيق", slides: "عرض" };
+const KIND_ONE: Record<Kind, Key> = { markdown: "works.kind.markdown", table: "works.kind.table", html: "works.kind.html", image: "works.kind.image", app: "works.kind.app", slides: "works.kind.slides" };
+const EXAMPLES: Key[] = ["works.example1", "works.example2", "works.example3"];
 
 export function WorksView({ spaces }: { spaces: SpaceInfo[] }) {
   const [q, setQ] = useState("");
@@ -29,8 +31,8 @@ export function WorksView({ spaces }: { spaces: SpaceInfo[] }) {
   const [spaceId, setSpaceId] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(q.trim()), 200);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebounced(q.trim()), 200);
+    return () => clearTimeout(timer);
   }, [q]);
   const items = useQuery(api.artifacts.mine, { ...(debounced ? { q: debounced } : {}), ...(kind ? { kind } : {}), ...(spaceId ? { spaceId } : {}) });
   const filtered = !!(debounced || kind || spaceId);
@@ -38,11 +40,11 @@ export function WorksView({ spaces }: { spaces: SpaceInfo[] }) {
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader
-        title="أعمالي"
-        subtitle="كل ما صنعه المساعد لك من كل المحادثات: المستندات والجداول والصفحات التفاعلية والرسوم. افتح أياً منها، أو ارجع إلى المحادثة التي جاء منها لتعدّله."
+        title={t("works.title")}
+        subtitle={t("works.subtitle")}
         actions={
           <button className="btn-primary" onClick={() => startChatWith({})}>
-            <Icon name="plus" /> اطلب عملاً جديداً
+            <Icon name="plus" /> {t("works.new")}
           </button>
         }
       />
@@ -50,42 +52,42 @@ export function WorksView({ spaces }: { spaces: SpaceInfo[] }) {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 sm:max-w-sm">
           <Icon name="search" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-faint" />
-          <input className="input w-full ps-9" placeholder="ابحث في العناوين والمحتوى…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input w-full ps-9" placeholder={t("works.searchPlaceholder")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="flex flex-wrap gap-1" role="tablist">
           <Chip on={!kind} onClick={() => setKind("")}>
-            الكل
+            {t("works.all")}
           </Chip>
           {KINDS.map((k) => (
             <Chip key={k.key} on={kind === k.key} onClick={() => setKind(kind === k.key ? "" : k.key)}>
-              {k.label}
+              {t(k.label)}
             </Chip>
           ))}
         </div>
-        <select className="input h-8 w-auto text-sm" aria-label="المساحة" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
-          <option value="">كل المساحات</option>
+        <select className="input h-8 w-auto text-sm" aria-label={t("works.space")} value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+          <option value="">{t("works.allSpaces")}</option>
           {spaces.map((s) => (
             <option key={s._id} value={s._id}>
-              {s.kind === "personal" ? "مساحتي" : s.name}
+              {s.kind === "personal" ? t("space.mine") : s.name}
             </option>
           ))}
         </select>
       </div>
 
       {items === undefined ? (
-        <p className="text-sm text-muted">جارٍ التحميل…</p>
+        <p className="text-sm text-muted">{t("common.loading")}</p>
       ) : items.length === 0 ? (
         filtered ? (
-          <EmptyState icon="search" title="لا نتائج">
-            جرّب كلمة أخرى أو أزل التصفية.
+          <EmptyState icon="search" title={t("works.noResults")}>
+            {t("works.noResultsBody")}
           </EmptyState>
         ) : (
-          <EmptyState icon="file" title="لا أعمال بعد">
-            <p>اطلب من المساعد مستنداً أو جدولاً أو صفحة، فيظهر هنا. مثلاً:</p>
+          <EmptyState icon="file" title={t("works.empty")}>
+            <p>{t("works.emptyBody")}</p>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-              {["اكتب خطاباً رسمياً بطلب اعتماد ميزانية", "حوّل ملف الموظفين إلى صفحة قابلة للبحث", "ارسم توزيع المشتريات حسب الشهر"].map((t) => (
-                <button key={t} className="h-8 rounded-full border border-line px-3 text-xs hover:border-control" onClick={() => startChatWith({ text: t })}>
-                  {t}
+              {EXAMPLES.map((key) => t(key)).map((text) => (
+                <button key={text} className="h-8 rounded-full border border-line px-3 text-xs hover:border-control" onClick={() => startChatWith({ text })}>
+                  {text}
                 </button>
               ))}
             </div>
@@ -106,15 +108,15 @@ export function WorksView({ spaces }: { spaces: SpaceInfo[] }) {
                       {a.title}
                     </span>
                     <span className="mt-0.5 block text-xs text-muted">
-                      {KIND_ONE[a.kind as Kind]}
-                      {a.currentVersion > 1 ? ` · النسخة ${a.currentVersion}` : ""} · {relTime(a.updatedAt)}
+                      {KIND_ONE[a.kind as Kind] ? t(KIND_ONE[a.kind as Kind]) : a.kind}
+                      {a.currentVersion > 1 ? ` · ${t("artifact.version", { n: a.currentVersion })}` : ""} · {relTime(a.updatedAt)}
                     </span>
                   </span>
                 </button>
                 {a.snippet && <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted">{a.snippet}</p>}
                 <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3 text-xs">
                   <span className="badge">{a.spaceName}</span>
-                  {a.classification === "sensitive" && <span className="badge-warning">حسّاس</span>}
+                  {a.classification === "sensitive" && <span className="badge-warning">{t("artifact.sensitive")}</span>}
                   {a.thread && (
                     <a href={`#/chat/${a.thread.id}`} className="ms-auto flex max-w-[60%] items-center gap-1 text-muted hover:text-ink" title={a.thread.title}>
                       <Icon name="chat" size={13} /> <span className="truncate">{a.thread.title}</span>

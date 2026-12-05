@@ -24,6 +24,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertCan, assertTaskCan, currentSpaceRole, Denied, isSharedThread, namedReader, readableSpaceIds, requireActive, taskRoleAllows, threadAllows, type Actor } from "./access";
 import { notify } from "./notifications";
+import { msg } from "./lib/say";
 
 const norm = (s: string) => s.toLowerCase().replace(/[ً-ْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
 const matches = (name: string, q: string) => !q || norm(name).includes(q);
@@ -102,8 +103,8 @@ export async function mentionInChat(ctx: MutationCtx, me: Actor, meta: Doc<"thre
     // A shared chat they can read is linked; a private one never is.
     const threadId = isSharedThread(meta) && (await threadAllows(ctx, uid, meta, "read")) ? meta.threadId : undefined;
     await ctx.db.insert("mentions", { userId: uid, byId: me.userId, source: "chat", spaceId: space._id, threadId, excerpt, createdAt: now });
-    const where = threadId ? `«${meta.title === "محادثة جديدة" ? text.replace(/\s+/g, " ").slice(0, 50) : meta.title}»` : "محادثة";
-    await notify(ctx, uid, { kind: "chat.mention", title: `أشار إليك ${by} في ${where} · ${space.name}`, body: preview, spaceId: space._id, ...(threadId ? { threadId } : {}) });
+    const where = threadId ? `«${meta.title === "محادثة جديدة" ? text.replace(/\s+/g, " ").slice(0, 50) : meta.title}»` : msg("note.aChat");
+    await notify(ctx, uid, { kind: "chat.mention", title: msg("note.chatMention", { who: by, where, space: space.name }), body: preview, spaceId: space._id, ...(threadId ? { threadId } : {}) });
   }
 }
 

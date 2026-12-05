@@ -10,6 +10,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
 import { Icon } from "./icons";
 import { EmptyState, PageHeader, ask } from "./ui";
+import { t, tn } from "./i18n";
 
 export type SkillDraft = { name: string; title: string; description: string; instructions: string; fromThreadId?: string };
 type Skill = SkillDraft & { _id: string; source: string; uses: number; updatedAt: number; files: SkillFile[] };
@@ -37,7 +38,7 @@ export function SkillsView({ onTry }: { onTry: (skill: { id: string; name: strin
   useEffect(() => {
     if (pendingDraft) {
       setEditing(pendingDraft);
-      setNote("مسودة من المحادثة: راجعها وعدّلها ثم احفظها. يُحفظ معها الكود الذي نجح في المحادثة وآخر مخرج كتبه المساعد، إن وُجدا.");
+      setNote(t("skills.draftNote"));
       pendingDraft = null;
     }
   }, []);
@@ -49,7 +50,7 @@ export function SkillsView({ onTry }: { onTry: (skill: { id: string; name: strin
       const { _id, fromThreadId, files, ...fields } = editing;
       if (_id) await update({ skillId: _id, ...fields, ...fileEdits.keep(files) });
       else await create({ ...fields, ...(fromThreadId ? { fromThreadId } : {}) });
-      setNote(`حُفظت /${editing.name.replace(/^\//, "")}. اكتب / في المحادثة لاستخدامها.`);
+      setNote(t("skills.saved", { name: editing.name.replace(/^\//, "") }));
       setEditing(null);
       fileEdits.reset();
     } catch (e) {
@@ -61,19 +62,19 @@ export function SkillsView({ onTry }: { onTry: (skill: { id: string; name: strin
   return (
     <div className="mx-auto w-full max-w-[860px] px-4 py-6 lg:py-9">
       <PageHeader
-        title="مهاراتي"
-        subtitle="طرق عملك المحفوظة. اكتب / في مربع المحادثة واختر مهارة لتطبّق تعليماتها على طلبك. الوكيل المناسب يُختار تلقائياً."
+        title={t("skills.title")}
+        subtitle={t("skills.subtitle")}
         actions={
           <>
             <SkillImport
               panelTarget="skill-import-panel"
               onSave={async (d) => {
                 await create(d);
-                setNote(`استُوردت /${d.name}. اكتب / في المحادثة لاستخدامها، أو يختارها المساعد حين يناسبها الطلب.`);
+                setNote(t("skills.imported", { name: d.name }));
               }}
             />
             <button className="btn-primary" onClick={() => (setEditing({ ...EMPTY }), setNote(""))}>
-              <Icon name="plus" /> مهارة جديدة
+              <Icon name="plus" /> {t("skills.new")}
             </button>
           </>
         }
@@ -86,42 +87,42 @@ export function SkillsView({ onTry }: { onTry: (skill: { id: string; name: strin
         <section className="card mb-6 animate-rise space-y-3 p-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
-              <span className="label">الاسم (يُكتب بعد /)</span>
+              <span className="label">{t("skills.nameLabel")}</span>
               <div className="flex items-center rounded-md border border-control bg-surface focus-within:border-primary">
                 <span className="ps-3 text-faint" dir="ltr">
                   /
                 </span>
-                <input className="h-9 w-full bg-transparent px-1 text-sm outline-none" value={editing.name} maxLength={40} onChange={(e) => set("name", e.target.value.replace(/\s+/g, "-"))} placeholder="خطاب-رسمي" />
+                <input className="h-9 w-full bg-transparent px-1 text-sm outline-none" value={editing.name} maxLength={40} onChange={(e) => set("name", e.target.value.replace(/\s+/g, "-"))} placeholder={t("skills.namePlaceholder")} />
               </div>
             </label>
             <label className="text-sm">
-              <span className="label">العنوان</span>
-              <input className="input w-full" value={editing.title} maxLength={80} onChange={(e) => set("title", e.target.value)} placeholder="خطاب رسمي بصيغة الإدارة" />
+              <span className="label">{t("skills.titleLabel")}</span>
+              <input className="input w-full" value={editing.title} maxLength={80} onChange={(e) => set("title", e.target.value)} placeholder={t("skills.titlePlaceholder")} />
             </label>
           </div>
           <label className="block text-sm">
-            <span className="label">متى تُستخدم</span>
-            <input className="input w-full" value={editing.description} maxLength={300} onChange={(e) => set("description", e.target.value)} placeholder="حين أطلب خطاباً لجهة خارجية" />
+            <span className="label">{t("skills.whenLabel")}</span>
+            <input className="input w-full" value={editing.description} maxLength={300} onChange={(e) => set("description", e.target.value)} placeholder={t("skills.whenPlaceholder")} />
           </label>
           <label className="block text-sm">
-            <span className="label">التعليمات</span>
-            <textarea className="textarea min-h-48 w-full leading-7" dir="auto" value={editing.instructions} maxLength={16000} onChange={(e) => set("instructions", e.target.value)} placeholder="ابدأ بـ«سعادة…»، ثم الموضوع في سطر، ثم فقرتين قصيرتين…" />
+            <span className="label">{t("skills.instructionsLabel")}</span>
+            <textarea className="textarea min-h-48 w-full leading-7" dir="auto" value={editing.instructions} maxLength={16000} onChange={(e) => set("instructions", e.target.value)} placeholder={t("skills.instructionsPlaceholder")} />
           </label>
           {editing.files && <SkillFiles files={editing.files} removed={fileEdits.removed} onToggle={fileEdits.toggle} />}
           <div className="flex gap-2">
             <button className="btn-primary" onClick={() => void save()} disabled={!editing.name.trim() || !editing.instructions.trim()}>
-              حفظ
+              {t("skills.save")}
             </button>
             <button className="btn-ghost" onClick={() => setEditing(null)}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           </div>
         </section>
       )}
 
       {skills && skills.length === 0 && !editing && (
-        <EmptyState icon="bot" title="لا مهارات بعد" action={<button className="btn-secondary" onClick={() => setEditing({ ...EMPTY })}>اكتب أول مهارة</button>}>
-          أنشئ مهارة بنفسك، أو افتح محادثة أعجبتك نتيجتها واختر «اصنع مهارة من المحادثة» من قائمتها لتكتبها لك.
+        <EmptyState icon="bot" title={t("skills.emptyTitle")} action={<button className="btn-secondary" onClick={() => setEditing({ ...EMPTY })}>{t("skills.writeFirst")}</button>}>
+          {t("skills.emptyBody")}
         </EmptyState>
       )}
 
@@ -138,15 +139,15 @@ export function SkillsView({ onTry }: { onTry: (skill: { id: string; name: strin
                     /{s.name}
                   </span>
                   <span className="truncate text-sm text-muted">{s.title}</span>
-                  {s.source === "chat" && <span className="badge">من محادثة</span>}
+                  {s.source === "chat" && <span className="badge">{t("skills.fromChat")}</span>}
                   {s.files.length > 0 && (
                     <button className="badge" onClick={() => setOpen(open === s._id ? null : s._id)} aria-expanded={open === s._id}>
-                      {s.files.length} {s.files.length === 1 ? "ملف" : "ملفات"}
+                      {tn("count.files", s.files.length)}
                     </button>
                   )}
                 </div>
                 <div className="meta truncate">
-                  {s.description || "—"} · استُخدمت {s.uses} · {formatDate(s.updatedAt)}
+                  {s.description || "—"} · {t("skills.uses", { n: s.uses })} · {formatDate(s.updatedAt)}
                 </div>
                 {open === s._id && (
                   <div className="mt-2 space-y-2">
@@ -156,13 +157,13 @@ export function SkillsView({ onTry }: { onTry: (skill: { id: string; name: strin
                 )}
               </div>
               <button className="btn-ghost" onClick={() => onTry({ id: s._id, name: s.name })}>
-                استخدمها
+                {t("skills.use")}
               </button>
               <button className="btn-ghost" onClick={() => (setEditing({ ...s }), fileEdits.reset(), setNote(""))}>
-                تعديل
+                {t("common.edit")}
               </button>
-              <button className="btn-danger" onClick={() => void ask(`حذف /${s.name}؟`, { danger: true, confirmLabel: "حذف" }).then((ok) => { if (ok) void remove({ skillId: s._id }).catch((e) => setError(errorText(e))); })}>
-                حذف
+              <button className="btn-danger" onClick={() => void ask(t("skills.deleteConfirm", { name: s.name }), { danger: true, confirmLabel: t("common.delete") }).then((ok) => { if (ok) void remove({ skillId: s._id }).catch((e) => setError(errorText(e))); })}>
+                {t("common.delete")}
               </button>
             </li>
           ))}

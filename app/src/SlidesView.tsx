@@ -8,6 +8,13 @@ import Reveal from "reveal.js";
 import "reveal.js/dist/reveal.css";
 import { renderSlides } from "./slides";
 import { Icon } from "./icons";
+import { t } from "./i18n";
+
+/** Whether a text reads right to left: its first strong letter is Arabic or Hebrew script. */
+function rightToLeft(text: string): boolean {
+  const m = /[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.exec(text.replace(/^#+\s*/gm, ""));
+  return m ? /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(m[0]) : document.documentElement.dir === "rtl";
+}
 
 export function SlidesView({ content, title }: { content: string; title: string }) {
   const slides = useMemo(() => renderSlides(content), [content]);
@@ -34,7 +41,8 @@ export function SlidesView({ content, title }: { content: string; title: string 
     let gone = false;
     const r = new Reveal(el, {
       embedded: true,
-      rtl: true,
+      // The deck's own text decides its direction (plans/22: what people wrote keeps its direction).
+      rtl: rightToLeft(content),
       hash: false,
       history: false,
       controls: true,
@@ -137,16 +145,16 @@ export function SlidesView({ content, title }: { content: string; title: string 
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
         <button className="btn-primary h-8 px-3 text-sm" onClick={present}>
-          <Icon name="play" size={14} /> اعرض
+          <Icon name="play" size={14} /> {t("slides.present")}
         </button>
         <span className="meta num">
-          {slides.length ? `${at + 1} / ${slides.length}` : "لا شرائح"}
+          {slides.length ? t("slides.position", { at: at + 1, total: slides.length }) : t("slides.none")}
         </span>
-        <span className="meta ms-auto hidden sm:inline">الأسهم أو المسافة للتنقل · Esc للخروج</span>
+        <span className="meta ms-auto hidden sm:inline">{t("slides.keysHint")}</span>
       </div>
       <div ref={stage} className={`os-deck min-h-0 flex-1 ${showing ? "bg-black" : "relative bg-sunken p-3"} ${cover ? "fixed inset-0 z-[100] m-0 h-screen max-h-none w-screen max-w-none border-0 p-0" : ""}`}>
         {cover && (
-          <button className="btn-icon absolute end-3 top-3 z-10 bg-surface/80" aria-label="إنهاء العرض" title="إنهاء العرض (Esc)" onClick={() => setCover(false)}>
+          <button className="btn-icon absolute end-3 top-3 z-10 bg-surface/80" aria-label={t("slides.endShow")} title={t("slides.endShowEsc")} onClick={() => setCover(false)}>
             <Icon name="x" size={17} />
           </button>
         )}
@@ -156,7 +164,7 @@ export function SlidesView({ content, title }: { content: string; title: string 
       </div>
       {notes && !showing && (
         <div className="max-h-[30%] shrink-0 overflow-auto border-t border-line px-4 py-3 text-sm leading-7">
-          <div className="meta mb-1">ملاحظات المقدّم</div>
+          <div className="meta mb-1">{t("slides.notes")}</div>
           <p className="whitespace-pre-wrap">{notes}</p>
         </div>
       )}

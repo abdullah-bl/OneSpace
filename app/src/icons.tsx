@@ -71,6 +71,9 @@ const PATHS: Record<string, string> = {
 
 export type IconName = keyof typeof PATHS;
 
+/** Arrows drawn for right-to-left screens («التالي» points left): mirrored when the page reads left to right. */
+const MIRRORED = new Set<IconName>(["chevron", "next"]);
+
 export function Icon({ name, size = 16, className, ...rest }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -83,7 +86,7 @@ export function Icon({ name, size = 16, className, ...rest }: { name: IconName; 
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={`shrink-0 ${className ?? ""}`}
+      className={`shrink-0 ${MIRRORED.has(name) ? "ltr:-scale-x-100 " : ""}${className ?? ""}`}
       {...rest}
     >
       <path d={PATHS[name]} />

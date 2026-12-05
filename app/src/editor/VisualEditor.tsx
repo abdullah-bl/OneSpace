@@ -9,6 +9,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Icon, type IconName } from "../icons";
 import { renderAnswer } from "../markdown";
+import { t } from "../i18n";
 import { askText, tell } from "../ui";
 import { draftSource, openDocument, saveDocument, unchanged, type OpenDocument } from "./document";
 import { editorExtensions } from "./extensions";
@@ -45,17 +46,17 @@ function keptView(kept: Map<string, string>): NodeViewRenderer {
     const body = document.createElement("div");
     const image = DATA_IMAGE.exec(raw.trim());
     if (image) {
-      label.textContent = "صورة ثابتة: تبقى كما هي، وتقدر تحذفها";
+      label.textContent = t("editor.keptImage");
       const img = document.createElement("img");
       img.src = image[2]!;
       img.alt = image[1]!;
       body.append(img);
     } else {
-      label.textContent = "جزء ثابت: لا يُعدَّل هنا، ويبقى كما هو عند الحفظ";
+      label.textContent = t("editor.keptPart");
       body.inert = true;
       if (/^\s*</.test(raw)) {
         // HTML: its words only. A parsed document runs and loads nothing.
-        body.textContent = new DOMParser().parseFromString(raw, "text/html").body.textContent?.trim() || "(عنصر HTML)";
+        body.textContent = new DOMParser().parseFromString(raw, "text/html").body.textContent?.trim() || t("editor.htmlElement");
       } else {
         const html = renderAnswer(raw, new Set()).trim();
         if (html) body.innerHTML = html;
@@ -135,7 +136,7 @@ const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor
     autofocus: "start",
     injectCSS: true,
     editorProps: {
-      attributes: { class: "doc-editor", dir: setup.dir, role: "textbox", "aria-multiline": "true", "aria-label": "محرر المستند" },
+      attributes: { class: "doc-editor", dir: setup.dir, role: "textbox", "aria-multiline": "true", "aria-label": t("editor.ariaEditor") },
       // While saving, shortcuts (Ctrl+B, Tab…) change nothing either.
       handleKeyDown: () => locked.current,
       transformPastedHTML: tidyPastedTables,
@@ -146,7 +147,7 @@ const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor
         const html = data.getData("text/html");
         const text = data.getData("text/plain");
         const image = /<img\b/i.test(html) || [...data.files].some((f) => f.type.startsWith("image/"));
-        setNotice(image ? "الصور لا تُلصق في المستند. أُلصق النص فقط." : "");
+        setNotice(image ? t("editor.noPasteImages") : "");
         if (self.current?.isActive("table") && !/<table/i.test(html)) {
           // A cell is one line. Pasted as blocks, the second line would land on the next cell's text.
           const words = text || new DOMParser().parseFromString(html, "text/html").body.textContent || "";
@@ -158,7 +159,7 @@ const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor
       handleDrop: (view, event, slice) => {
         if ([...(event.dataTransfer?.files ?? [])].length) {
           event.preventDefault();
-          setNotice("الملفات والصور لا تُضاف بالسحب إلى المستند.");
+          setNotice(t("editor.noDropFiles"));
           return true;
         }
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
@@ -167,7 +168,7 @@ const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor
         const intoCell = Array.from({ length: $at.depth + 1 }, (_, d) => $at.node(d).type.name).includes("table");
         if (!intoCell || (slice.content.childCount <= 1 && slice.content.firstChild?.type.name !== "table" && (slice.content.firstChild?.isTextblock || slice.content.firstChild?.isInline))) return false;
         event.preventDefault();
-        setNotice("الخلية سطر واحد: لا تُسحب إليها عدة أسطر.");
+        setNotice(t("editor.cellOneLine"));
         return true;
       },
     },
@@ -274,24 +275,24 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
 
   const setLink = async () => {
     const { from, to } = editor.state.selection;
-    const answer = await askText("عنوان الرابط", String(editor.getAttributes("link").href ?? ""), { confirmLabel: "أضف الرابط", maxLength: 4000 });
+    const answer = await askText(t("editor.linkAddress"), String(editor.getAttributes("link").href ?? ""), { confirmLabel: t("editor.addLink"), maxLength: 4000 });
     if (!answer) return;
     const href = /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(answer) ? `https://${answer}` : answer;
-    if (!safeHref(href)) return void tell("هذا العنوان لا يصلح رابطاً");
+    if (!safeHref(href)) return void tell(t("editor.badLink"));
     if (from === to && !editor.isActive("link")) go().setTextSelection(from).insertContent({ type: "text", text: answer, marks: [{ type: "link", attrs: { href } }] }).run();
     else go().setTextSelection({ from, to }).extendMarkRange("link").setLink({ href }).run();
   };
 
   return (
     // While saving, nothing changes: what's on screen is what was sent.
-    <fieldset disabled={disabled} className="m-0 min-w-0 shrink-0 border-0 border-b border-line bg-surface p-0" dir="rtl">
-      <div className="flex items-center gap-0.5 overflow-x-auto px-2 py-1.5 [scrollbar-width:none]" role="toolbar" aria-label="تنسيق المستند">
-        <Tool icon="undo" label="تراجع" disabled={!s.undo} run={() => go().undo().run()} />
-        <Tool icon="redo" label="إعادة" disabled={!s.redo} run={() => go().redo().run()} />
+    <fieldset disabled={disabled} className="m-0 min-w-0 shrink-0 border-0 border-b border-line bg-surface p-0">
+      <div className="flex items-center gap-0.5 overflow-x-auto px-2 py-1.5 [scrollbar-width:none]" role="toolbar" aria-label={t("editor.toolbar")}>
+        <Tool icon="undo" label={t("editor.undo")} disabled={!s.undo} run={() => go().undo().run()} />
+        <Tool icon="redo" label={t("editor.redo")} disabled={!s.redo} run={() => go().redo().run()} />
         <Gap />
         <select
           className="h-8 shrink-0 rounded-md border border-line bg-surface px-2 text-xs"
-          aria-label="نوع النص"
+          aria-label={t("editor.textType")}
           value={s.level}
           disabled={s.table}
           onChange={(e) => {
@@ -300,43 +301,43 @@ function Toolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
             else go().setParagraph().run();
           }}
         >
-          <option value={0}>نص عادي</option>
-          <option value={1}>عنوان رئيسي</option>
-          <option value={2}>عنوان فرعي</option>
-          <option value={3}>عنوان صغير</option>
-          {s.level > 3 && <option value={s.level}>عنوان {s.level}</option>}
+          <option value={0}>{t("editor.paragraph")}</option>
+          <option value={1}>{t("editor.heading1")}</option>
+          <option value={2}>{t("editor.heading2")}</option>
+          <option value={3}>{t("editor.heading3")}</option>
+          {s.level > 3 && <option value={s.level}>{t("editor.headingN", { n: s.level })}</option>}
         </select>
         <Gap />
-        <Tool icon="bold" label="عريض" on={s.bold} run={() => go().toggleBold().run()} />
-        <Tool icon="italic" label="مائل" on={s.italic} run={() => go().toggleItalic().run()} />
-        <Tool icon="strike" label="مشطوب" on={s.strike} run={() => go().toggleStrike().run()} />
+        <Tool icon="bold" label={t("editor.bold")} on={s.bold} run={() => go().toggleBold().run()} />
+        <Tool icon="italic" label={t("editor.italic")} on={s.italic} run={() => go().toggleItalic().run()} />
+        <Tool icon="strike" label={t("editor.strike")} on={s.strike} run={() => go().toggleStrike().run()} />
         <Gap />
-        <Tool icon="bullets" label="قائمة نقطية" on={s.bullets} disabled={s.table} run={() => go().toggleBulletList().run()} />
-        <Tool icon="numbers" label="قائمة مرقّمة" on={s.numbers} disabled={s.table} run={() => go().toggleOrderedList().run()} />
-        <Tool icon="tasks" label="قائمة مهام" on={s.tasks} disabled={s.table} run={() => go().toggleTaskList().run()} />
+        <Tool icon="bullets" label={t("editor.bullets")} on={s.bullets} disabled={s.table} run={() => go().toggleBulletList().run()} />
+        <Tool icon="numbers" label={t("editor.numbers")} on={s.numbers} disabled={s.table} run={() => go().toggleOrderedList().run()} />
+        <Tool icon="tasks" label={t("editor.tasks")} on={s.tasks} disabled={s.table} run={() => go().toggleTaskList().run()} />
         {s.inList && (
           <>
-            <Tool icon="indent" label="زيادة الإزاحة" run={() => go().sinkListItem(s.item).run()} />
-            <Tool icon="outdent" label="إنقاص الإزاحة" run={() => go().liftListItem(s.item).run()} />
+            <Tool icon="indent" label={t("editor.indent")} run={() => go().sinkListItem(s.item).run()} />
+            <Tool icon="outdent" label={t("editor.outdent")} run={() => go().liftListItem(s.item).run()} />
           </>
         )}
         <Gap />
-        <Tool icon="link" label={s.link ? "تعديل الرابط" : "رابط"} on={s.link} run={() => void setLink()} />
-        {s.link && <Tool icon="x" label="إزالة الرابط" run={() => go().extendMarkRange("link").unsetLink().run()} />}
-        <Tool icon="table" label="إدراج جدول" on={s.table} disabled={s.table || s.inList} run={() => go().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} />
-        <Tool icon="quote" label="اقتباس" on={s.quote} disabled={s.table} run={() => go().toggleBlockquote().run()} />
-        <Tool icon="rule" label="خط فاصل" disabled={s.table || s.inList} run={() => go().setHorizontalRule().run()} />
+        <Tool icon="link" label={s.link ? t("editor.editLink") : t("editor.link")} on={s.link} run={() => void setLink()} />
+        {s.link && <Tool icon="x" label={t("editor.removeLink")} run={() => go().extendMarkRange("link").unsetLink().run()} />}
+        <Tool icon="table" label={t("editor.insertTable")} on={s.table} disabled={s.table || s.inList} run={() => go().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} />
+        <Tool icon="quote" label={t("editor.quote")} on={s.quote} disabled={s.table} run={() => go().toggleBlockquote().run()} />
+        <Tool icon="rule" label={t("editor.rule")} disabled={s.table || s.inList} run={() => go().setHorizontalRule().run()} />
       </div>
       {s.table && (
-        <div className="flex animate-fade items-center gap-0.5 overflow-x-auto border-t border-line bg-sunken px-2 py-1 [scrollbar-width:none]" role="toolbar" aria-label="الجدول">
-          <Tool icon="plus" label="صف تحته" run={() => go().addRowAfter().run()}>صف تحته</Tool>
-          <Tool icon="plus" label="صف فوقه" disabled={s.header} run={() => go().addRowBefore().run()}>صف فوقه</Tool>
-          <Tool icon="plus" label="عمود بعده" run={() => go().addColumnAfter().run()}>عمود بعده</Tool>
-          <Tool icon="plus" label="عمود قبله" run={() => go().addColumnBefore().run()}>عمود قبله</Tool>
+        <div className="flex animate-fade items-center gap-0.5 overflow-x-auto border-t border-line bg-sunken px-2 py-1 [scrollbar-width:none]" role="toolbar" aria-label={t("editor.table")}>
+          <Tool icon="plus" label={t("editor.rowBelow")} run={() => go().addRowAfter().run()}>{t("editor.rowBelow")}</Tool>
+          <Tool icon="plus" label={t("editor.rowAbove")} disabled={s.header} run={() => go().addRowBefore().run()}>{t("editor.rowAbove")}</Tool>
+          <Tool icon="plus" label={t("editor.colAfter")} run={() => go().addColumnAfter().run()}>{t("editor.colAfter")}</Tool>
+          <Tool icon="plus" label={t("editor.colBefore")} run={() => go().addColumnBefore().run()}>{t("editor.colBefore")}</Tool>
           <Gap />
-          <Tool label="حذف الصف" run={() => go().deleteRow().run()}>حذف الصف</Tool>
-          <Tool label="حذف العمود" run={() => go().deleteColumn().run()}>حذف العمود</Tool>
-          <Tool label="حذف الجدول" run={() => go().deleteTable().run()}>حذف الجدول</Tool>
+          <Tool label={t("editor.deleteRow")} run={() => go().deleteRow().run()}>{t("editor.deleteRow")}</Tool>
+          <Tool label={t("editor.deleteCol")} run={() => go().deleteColumn().run()}>{t("editor.deleteCol")}</Tool>
+          <Tool label={t("editor.deleteTable")} run={() => go().deleteTable().run()}>{t("editor.deleteTable")}</Tool>
         </div>
       )}
     </fieldset>

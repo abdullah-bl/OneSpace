@@ -6,13 +6,11 @@
 // render is always current. Nothing is translated at import time (no t() in module constants).
 
 import { createElement, Fragment, useSyncExternalStore, type ReactNode } from "react";
-import { ar, type Key } from "./ar";
-import { en } from "./en";
+import type { Key } from "./ar";
+import { fillIn, isMsg, localeOf, lookupIn, unkey, wordIn, type Lang, type Msg } from "./msg";
 
-export type Lang = "ar" | "en";
-export type { Key };
-
-const DICTS: Record<Lang, Partial<Record<Key, string>>> = { ar, en };
+export type { Key, Lang, Msg };
+export { msg } from "./msg";
 const STORE_KEY = "onespace.lang";
 const PICKED_KEY = "onespace.langPicked";
 
@@ -80,15 +78,11 @@ export function useLang(): Lang {
 
 type Vars = Record<string, string | number>;
 
-function lookup(key: string, lang: Lang = current): string {
-  return (DICTS[lang] as Record<string, string | undefined>)[key] ?? (ar as Record<string, string>)[key] ?? key;
-}
-
-const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? (typeof vars[k] === "number" ? fmtNum(vars[k] as number) : String(vars[k])) : m)) : s);
+const lookup = (key: string): string => lookupIn(current, key);
 
 /** The sentence for a key in the current language, with {name} filled from vars. */
 export function t(key: Key, vars?: Vars): string {
-  return fill(lookup(key), vars);
+  return fillIn(current, lookup(key), vars);
 }
 
 type Bases<K> = K extends `${infer B}.other` ? B : never;
@@ -96,11 +90,26 @@ export type PluralKey = Bases<Key>;
 
 /** A count with its noun: `${base}.one|two|few|many|other` by the language's plural rules ({n} is the count). */
 export function tn(base: PluralKey, n: number, vars?: Vars): string {
-  const pick = (lang: Lang) => {
-    const d = DICTS[lang] as Record<string, string | undefined>;
-    return d[`${base}.${new Intl.PluralRules(lang).select(n)}`] ?? d[`${base}.other`];
-  };
-  return fill(pick(current) ?? pick("ar") ?? base, { n, ...vars });
+  return wordIn(current, { key: base, values: { n, ...vars } });
+}
+
+/**
+ * Text the server sent (plans/22 step 3): a keyed message, or a keyed error's text, is worded in the
+ * reader's language; a plain string (a row written before keys) is shown as it was stored.
+ */
+export function say(m: Msg | string | null | undefined, fallback = ""): string {
+  if (isMsg(m)) return wordIn(current, m);
+  if (typeof m === "string") {
+    const k = unkey(m);
+    return k.msg ? wordIn(current, k.msg) : k.plain;
+  }
+  return fallback;
+}
+
+/** A tool's running label by its name (`tool.<name>`), else the label the server sent. */
+export function toolLabel(name: string, fallback: string): string {
+  const key = `tool.${name}`;
+  return lookupIn("ar", key) !== key ? lookup(key) : say(fallback);
 }
 
 /** Like t(), but a var may be an element (a link, a styled number): returns nodes. */
@@ -114,7 +123,7 @@ export function tx(key: Key, vars: Record<string, ReactNode>): ReactNode {
 }
 
 /** The locale for numbers and dates. Arabic keeps Latin digits, as the app always has. */
-export const locale = (): string => (current === "en" ? "en-GB" : "ar-SA-u-nu-latn");
+export const locale = (): string => localeOf(current);
 
 export const fmtNum = (n: number): string => n.toLocaleString(locale());
 

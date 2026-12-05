@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "onebase/react";
 import { api, errorText } from "./lib";
+import { t } from "./i18n";
 import { Icon } from "./icons";
 import { ask, Menu, tell } from "./ui";
 import { SkillFiles, useFileEdits, type SkillFile } from "./SkillFiles";
@@ -27,7 +28,7 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
   const fileEdits = useFileEdits();
   const [open, setOpen] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
-  if (data === undefined) return <p className="text-sm text-muted">جارٍ التحميل…</p>;
+  if (data === undefined) return <p className="text-sm text-muted">{t("common.loading")}</p>;
   const run = (p: Promise<unknown>) => p.catch((e) => void tell(errorText(e)));
   const canAdd = data.canManage || data.canPropose;
   const set = (k: keyof Draft, v: string) => setEditing((e) => (e ? { ...e, [k]: v } : e));
@@ -40,7 +41,7 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
       if (_id) await update({ skillId: _id, ...fields, ...fileEdits.keep(files) });
       else {
         const r = await add({ spaceId, ...fields });
-        if (r.state === "proposed") setMsg("أُرسلت لمديري المساحة لاعتمادها");
+        if (r.state === "proposed") setMsg(t("spaceSkills.proposed"));
       }
       setEditing(null);
       fileEdits.reset();
@@ -62,15 +63,15 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
         </button>
         {!proposal && data.canManage && (
           <Menu
-            label="خيارات"
+            label={t("spaceSkills.options")}
             className="opacity-60 group-hover:opacity-100"
             items={[
-              { label: "تعديل", icon: "pencil", onSelect: () => (fileEdits.reset(), setEditing({ _id: s._id, name: s.name, title: s.title, description: s.description, instructions: s.instructions, files: s.files })) },
+              { label: t("common.edit"), icon: "pencil", onSelect: () => (fileEdits.reset(), setEditing({ _id: s._id, name: s.name, title: s.title, description: s.description, instructions: s.instructions, files: s.files })) },
               {
-                label: "احذف",
+                label: t("spaceSkills.delete"),
                 icon: "x",
                 danger: true,
-                onSelect: () => void ask(`حذف /${s.name} من المساحة؟`, { danger: true, confirmLabel: "حذف" }).then((ok) => ok && run(remove({ skillId: s._id }))),
+                onSelect: () => void ask(t("spaceSkills.deleteAsk", { name: s.name }), { danger: true, confirmLabel: t("common.delete") }).then((ok) => ok && run(remove({ skillId: s._id }))),
               },
             ]}
           />
@@ -86,10 +87,10 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
         </div>
       )}
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-faint">
-        <span>{s.mine ? "أنت" : s.by}</span>
+        <span>{s.mine ? t("spaceSkills.you") : s.by}</span>
         {!proposal && (
           <span>
-            · استُخدمت {s.uses} · النسخة {s.version}
+            {t("spaceSkills.usage", { uses: s.uses, version: s.version })}
           </span>
         )}
         {proposal && (
@@ -97,16 +98,16 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
             <span className="ms-auto" />
             {data.canManage && (
               <button className="btn-secondary h-7 px-2 text-xs" onClick={() => void run(review({ skillId: s._id, approve: true }))}>
-                اعتمد
+                {t("spaceSkills.approve")}
               </button>
             )}
             {s.mine && !data.canManage && (
               <button className="btn-ghost h-7 px-2 text-xs" onClick={() => (fileEdits.reset(), setEditing({ _id: s._id, name: s.name, title: s.title, description: s.description, instructions: s.instructions, files: s.files }))}>
-                عدّل
+                {t("spaceSkills.edit")}
               </button>
             )}
             <button className="btn-ghost h-7 px-2 text-xs" onClick={() => void run(data.canManage ? review({ skillId: s._id, approve: false }) : remove({ skillId: s._id }))}>
-              {data.canManage ? "ارفض" : "اسحب"}
+              {data.canManage ? t("spaceSkills.reject") : t("spaceSkills.withdraw")}
             </button>
           </>
         )}
@@ -119,14 +120,14 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
       {data.skills.length === 0 && data.proposals.length === 0 && !editing && (
         <p className="leading-6 text-muted">
           {canAdd
-            ? "طرق عمل الفريق المحفوظة: يستخدمها الأعضاء بكتابة / ويختارها المساعد حين يناسبها الطلب. أسهل طريقة: أنجز المهمة في محادثة هنا ثم قل «احفظها مهارة للمساحة»."
-            : "لا مهارات في هذه المساحة بعد."}
+            ? t("spaceSkills.emptyCanAdd")
+            : t("spaceSkills.empty")}
         </p>
       )}
       {data.skills.length > 0 && <ul className="space-y-2.5">{data.skills.map((s) => item(s, false))}</ul>}
       {data.proposals.length > 0 && (
         <div className="mt-3 border-t border-rule pt-3">
-          <p className="mb-1.5 text-xs font-medium text-muted">{data.canManage ? "مقترحات بانتظار اعتمادك" : "مقترحاتك بانتظار المدير"}</p>
+          <p className="mb-1.5 text-xs font-medium text-muted">{data.canManage ? t("spaceSkills.proposalsManager") : t("spaceSkills.proposalsMine")}</p>
           <ul className="space-y-1.5">{data.proposals.map((s) => item(s, true))}</ul>
         </div>
       )}
@@ -137,18 +138,18 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
             <span className="ps-3 text-faint" dir="ltr">
               /
             </span>
-            <input className="h-8 w-full bg-transparent px-1 text-sm outline-none" aria-label="الاسم" value={editing.name} maxLength={40} onChange={(e) => set("name", e.target.value.replace(/\s+/g, "-"))} placeholder="مفاضلة-المتقدمين" />
+            <input className="h-8 w-full bg-transparent px-1 text-sm outline-none" aria-label={t("common.name")} value={editing.name} maxLength={40} onChange={(e) => set("name", e.target.value.replace(/\s+/g, "-"))} placeholder={t("spaceSkills.namePlaceholder")} />
           </div>
-          <input className="input h-8 w-full" aria-label="العنوان" value={editing.title} maxLength={80} onChange={(e) => set("title", e.target.value)} placeholder="العنوان" />
-          <input className="input h-8 w-full" aria-label="متى تُستخدم" value={editing.description} maxLength={300} onChange={(e) => set("description", e.target.value)} placeholder="متى تُستخدم (يقرؤه المساعد ليختارها)" />
-          <textarea className="textarea min-h-32 w-full text-xs leading-6" aria-label="التعليمات" dir="auto" value={editing.instructions} maxLength={16000} onChange={(e) => set("instructions", e.target.value)} placeholder="الخطوات، الصيغة، ما يجب تجنبه…" />
+          <input className="input h-8 w-full" aria-label={t("spaceSkills.title")} value={editing.title} maxLength={80} onChange={(e) => set("title", e.target.value)} placeholder={t("spaceSkills.title")} />
+          <input className="input h-8 w-full" aria-label={t("spaceSkills.when")} value={editing.description} maxLength={300} onChange={(e) => set("description", e.target.value)} placeholder={t("spaceSkills.whenPlaceholder")} />
+          <textarea className="textarea min-h-32 w-full text-xs leading-6" aria-label={t("spaceSkills.instructions")} dir="auto" value={editing.instructions} maxLength={16000} onChange={(e) => set("instructions", e.target.value)} placeholder={t("spaceSkills.instrPlaceholder")} />
           {editing.files && <SkillFiles files={editing.files} removed={fileEdits.removed} onToggle={fileEdits.toggle} />}
           <div className="flex gap-2">
             <button className="btn-primary h-8" onClick={() => void save()} disabled={!editing.name.trim() || !editing.instructions.trim()}>
-              {editing._id || data.canManage ? "احفظ" : "اقترح"}
+              {editing._id || data.canManage ? t("common.save") : t("spaceSkills.propose")}
             </button>
             <button className="btn-ghost h-8" onClick={() => setEditing(null)}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           </div>
         </div>
@@ -157,31 +158,31 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
       {canAdd && !editing && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button className="btn-secondary h-8" onClick={() => (setEditing({ ...EMPTY }), setMsg(""))}>
-            <Icon name="plus" size={14} /> {data.canManage ? "مهارة جديدة" : "اقترح مهارة"}
+            <Icon name="plus" size={14} /> {data.canManage ? t("spaceSkills.newSkill") : t("spaceSkills.proposeSkill")}
           </button>
           <SkillImport
             className="btn-ghost h-8"
-            saveLabel={data.canManage ? "أضفها للمساحة" : "اقترحها على المدير"}
+            saveLabel={data.canManage ? t("spaceSkills.addToSpace") : t("spaceSkills.proposeToManager")}
             onSave={async (d) => {
               const r = await add({ spaceId, ...d });
-              setMsg(r.state === "proposed" ? "أُرسلت لمديري المساحة لاعتمادها" : "أُضيفت إلى المساحة");
+              setMsg(r.state === "proposed" ? t("spaceSkills.proposed") : t("spaceSkills.added"));
             }}
           />
           {mine && mine.length > 0 && (
             <select
               className="input h-8 w-auto text-xs"
-              aria-label="شارك من مهاراتي"
+              aria-label={t("spaceSkills.shareMine")}
               value=""
               onChange={(e) => {
                 const id = e.target.value;
                 if (!id) return;
                 setMsg("");
                 share({ skillId: id, spaceId })
-                  .then((r) => setMsg(r.state === "proposed" ? "أُرسلت لمديري المساحة لاعتمادها" : "أُضيفت إلى المساحة"))
+                  .then((r) => setMsg(r.state === "proposed" ? t("spaceSkills.proposed") : t("spaceSkills.added")))
                   .catch((err) => setMsg(errorText(err)));
               }}
             >
-              <option value="">شارك من «مهاراتي»…</option>
+              <option value="">{t("spaceSkills.shareMineOption")}</option>
               {mine.map((s) => (
                 <option key={s._id} value={s._id}>
                   /{s.name}

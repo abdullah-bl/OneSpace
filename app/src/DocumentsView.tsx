@@ -9,8 +9,9 @@ import { useState } from "react";
 import { useAction, useMutation, useOnebase, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
 import { WordTemplate, type WordStart } from "./WordTemplate";
+import { joinList, say, t, tn, tx, type Key } from "./i18n";
 
-const STATUS: Record<string, string> = { draft: "مسودة بانتظار الاعتماد", approved: "معتمدة", issued: "صادرة", rejected: "مرفوضة" };
+const STATUS: Record<string, Key> = { draft: "docs.status.draft", approved: "docs.status.approved", issued: "docs.status.issued", rejected: "docs.status.rejected" };
 
 export function DocumentsTab({ space }: { space: SpaceInfo }) {
   const templates = useQuery(api.templates.list, { spaceId: space._id as any });
@@ -30,32 +31,32 @@ export function DocumentsTab({ space }: { space: SpaceInfo }) {
     <div className="space-y-6">
       {error && <p className="rounded-lg bg-negative-soft p-2 text-sm text-negative">{error}</p>}
       <section className="space-y-2">
-        <h2 className="section-title">القوالب</h2>
+        <h2 className="section-title">{t("docs.templates")}</h2>
         {space.canManage && !designing && (
           <button className="btn-ghost" onClick={() => setDesigning({})}>
-            + قالب جديد
+            {t("docs.newTemplate")}
           </button>
         )}
         {designing && <WordTemplate key={designing.start?.templateId ?? "new"} spaceId={space._id} start={designing.start} onDone={() => setDesigning(null)} />}
         <div className="card divide-y divide-rule">
-          {templates?.map((t) => <TemplateRow key={t._id} t={t} canManage={space.canManage} onEdit={(start) => setDesigning({ start })} />)}
-          {templates?.length === 0 && <div className="p-3 text-sm text-faint">لا قوالب بعد.</div>}
+          {templates?.map((x) => <TemplateRow key={x._id} tpl={x} canManage={space.canManage} onEdit={(start) => setDesigning({ start })} />)}
+          {templates?.length === 0 && <div className="p-3 text-sm text-faint">{t("docs.noTemplates")}</div>}
         </div>
       </section>
-      {space.canWrite && templates && templates.some((t) => t.approvedVersion) && <IssuePanel templates={templates.filter((t) => t.approvedVersion)} canManage={space.canManage} />}
+      {space.canWrite && templates && templates.some((x) => x.approvedVersion) && <IssuePanel templates={templates.filter((x) => x.approvedVersion)} canManage={space.canManage} />}
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="section-title flex-1">المستندات</h2>
+          <h2 className="section-title flex-1">{t("docs.documents")}</h2>
           {space.canManage && drafts.length > 0 && (
             <button
               className="btn-primary"
               onClick={() =>
-                void ask(`اعتماد ${drafts.length} مسودة وإصدارها؟ يُسجَّل اسمك كمعتمد لكل منها.`).then((ok) => {
+                void ask(t("docs.approveAllAsk", { count: tn("docs.drafts", drafts.length) })).then((ok) => {
                   if (ok) void run(() => approveAndIssue({ documentIds: drafts.map((d) => d._id as any) }).then(failedText));
                 })
               }
             >
-              اعتمد وأصدر كل المسودات ({drafts.length})
+              {t("docs.approveAll", { n: drafts.length })}
             </button>
           )}
         </div>
@@ -63,10 +64,10 @@ export function DocumentsTab({ space }: { space: SpaceInfo }) {
           <table className="w-full text-sm">
             <thead className="bg-sunken">
               <tr>
-                <th className="th">القالب</th>
-                <th className="th">البيانات</th>
-                <th className="th">الحالة</th>
-                <th className="th">الاعتماد والإصدار</th>
+                <th className="th">{t("docs.template")}</th>
+                <th className="th">{t("docs.data")}</th>
+                <th className="th">{t("docs.status")}</th>
+                <th className="th">{t("docs.approval")}</th>
                 <th className="th"></th>
               </tr>
             </thead>
@@ -74,15 +75,15 @@ export function DocumentsTab({ space }: { space: SpaceInfo }) {
               {docs?.map((d) => (
                 <tr key={d._id} className="border-t border-rule align-top">
                   <td className="td">
-                    {d.templateName} <span className="text-xs text-faint">ن{d.templateVersion}</span>
+                    {d.templateName} <span className="text-xs text-faint">{t("docs.versionShort", { n: d.templateVersion })}</span>
                   </td>
                   <td className="td text-xs">
                     {Object.values(d.data).join(" · ")}
-                    <div className="text-faint">طلبها {d.requestedByName} — {formatDate(d.requestedAt)}</div>
+                    <div className="text-faint">{t("docs.requestedBy", { name: d.requestedByName ?? "", date: formatDate(d.requestedAt) })}</div>
                   </td>
-                  <td className="td">{STATUS[d.status]}</td>
+                  <td className="td">{STATUS[d.status] ? t(STATUS[d.status]!) : d.status}</td>
                   <td className="td text-xs">
-                    {d.approvedByName && <div>اعتمدها {d.approvedByName}</div>}
+                    {d.approvedByName && <div>{t("docs.approvedBy", { name: d.approvedByName })}</div>}
                     {d.serial && (
                       <div dir="ltr" className="text-start">
                         {d.serial} · {d.verifyCode}
@@ -93,22 +94,22 @@ export function DocumentsTab({ space }: { space: SpaceInfo }) {
                   <td className="td whitespace-nowrap">
                     {d.status === "draft" && space.canManage && (
                       <>
-                        <button className="btn-primary" onClick={() => void ask("اعتماد هذا المستند وإصداره؟ يُسجَّل اسمك كمعتمد.").then((ok) => { if (ok) void run(() => approveAndIssue({ documentIds: [d._id as any] }).then(failedText)); })}>
-                          اعتماد وإصدار
+                        <button className="btn-primary" onClick={() => void ask(t("docs.approveOneAsk")).then((ok) => { if (ok) void run(() => approveAndIssue({ documentIds: [d._id as any] }).then(failedText)); })}>
+                          {t("docs.approveIssue")}
                         </button>
                         <button className="btn-ghost" onClick={() => run(() => reject({ documentId: d._id as any }))}>
-                          رفض
+                          {t("docs.reject")}
                         </button>
                       </>
                     )}
                     {d.status === "approved" && space.canWrite && (
                       <button className="btn-primary" onClick={() => run(() => issue({ documentId: d._id as any }))}>
-                        إصدار
+                        {t("docs.issue")}
                       </button>
                     )}
                     {d.status === "issued" && (
                       <button className="btn-ghost" onClick={() => run(async () => window.open(await requestDownload({ documentId: d._id as any }), "_blank", "noopener"))}>
-                        تنزيل PDF
+                        {t("docs.downloadPdf")}
                       </button>
                     )}
                   </td>
@@ -116,10 +117,10 @@ export function DocumentsTab({ space }: { space: SpaceInfo }) {
               ))}
             </tbody>
           </table>
-          {docs?.length === 0 && <div className="p-3 text-sm text-faint">لا مستندات بعد.</div>}
+          {docs?.length === 0 && <div className="p-3 text-sm text-faint">{t("docs.noDocs")}</div>}
         </div>
         <p className="text-xs text-muted">
-          يتحقق أي شخص من مستند صادر برمز التحقق في <a className="underline" href="/verify" target="_blank" rel="noopener">صفحة التحقق</a>.
+          {tx("docs.verifyNote", { link: <a className="underline" href="/verify" target="_blank" rel="noopener">{t("docs.verifyLink")}</a> })}
         </p>
       </section>
     </div>
@@ -127,11 +128,11 @@ export function DocumentsTab({ space }: { space: SpaceInfo }) {
 }
 
 function TemplateRow({
-  t,
+  tpl,
   canManage,
   onEdit,
 }: {
-  t: { _id: string; name: string; currentVersion: number; approvedVersion: number | null; recordSetId: string | null; format: "docx" | "layout" };
+  tpl: { _id: string; name: string; currentVersion: number; approvedVersion: number | null; recordSetId: string | null; format: "docx" | "layout" };
   canManage: boolean;
   onEdit: (start: WordStart) => void;
 }) {
@@ -141,10 +142,10 @@ function TemplateRow({
   const edit = async () => {
     setError("");
     try {
-      const r = await client.query(api.templates.versions, { templateId: t._id as any });
-      const cur = r.versions.find((x) => x.version === t.currentVersion)!;
+      const r = await client.query(api.templates.versions, { templateId: tpl._id as any });
+      const cur = r.versions.find((x) => x.version === tpl.currentVersion)!;
       const mapping = Object.fromEntries(cur.fieldsSchema.map((f) => [f.label, cur.dataBinding.fields[f.key]!]));
-      onEdit({ templateId: t._id, name: t.name, recordSetId: cur.dataBinding.recordSetId, mapping });
+      onEdit({ templateId: tpl._id, name: tpl.name, recordSetId: cur.dataBinding.recordSetId, mapping });
     } catch (e) {
       setError(errorText(e));
     }
@@ -152,19 +153,19 @@ function TemplateRow({
   return (
     <div className="flex flex-wrap items-center gap-2 p-3 text-sm">
       <div className="flex-1">
-        <div className="font-bold">{t.name}</div>
+        <div className="font-bold">{tpl.name}</div>
         <div className="text-xs text-muted">
-          {t.format === "docx" ? "ملف وورد" : "تخطيط"} · آخر نسخة {t.currentVersion} · المعتمدة: {t.approvedVersion ?? "لا يوجد"}
+          {t("docs.templateMeta", { format: tpl.format === "docx" ? t("docs.formatWord") : t("docs.formatLayout"), n: tpl.currentVersion, approved: tpl.approvedVersion ?? t("docs.noneApproved") })}
         </div>
       </div>
-      {canManage && t.format === "docx" && (
+      {canManage && tpl.format === "docx" && (
         <button className="btn-ghost" onClick={() => void edit()}>
-          عدّل
+          {t("docs.edit")}
         </button>
       )}
-      {canManage && t.approvedVersion !== t.currentVersion && (
-        <button className="btn-primary" onClick={() => approveVersion({ templateId: t._id as any, version: t.currentVersion }).catch((e) => setError(errorText(e)))}>
-          اعتماد النسخة {t.currentVersion}
+      {canManage && tpl.approvedVersion !== tpl.currentVersion && (
+        <button className="btn-primary" onClick={() => approveVersion({ templateId: tpl._id as any, version: tpl.currentVersion }).catch((e) => setError(errorText(e)))}>
+          {t("docs.approveVersion", { n: tpl.currentVersion })}
         </button>
       )}
       {error && <span className="text-negative">{error}</span>}
@@ -173,10 +174,10 @@ function TemplateRow({
 }
 
 const failedText = (r: { failed: { error: string }[] }) => {
-  if (r.failed.length) throw new Error(`لم يصدر ${r.failed.length}: ${[...new Set(r.failed.map((f) => f.error))].join("، ")}`);
+  if (r.failed.length) throw new Error(t("docs.failed", { n: r.failed.length, errors: joinList([...new Set(r.failed.map((f) => say(f.error)))]) }));
 };
 
-const ROW_STATUS: Record<string, string> = { none: "بلا مستند", draft: "مسودة", approved: "معتمدة", issued: "صادرة" };
+const ROW_STATUS: Record<string, Key> = { none: "docs.row.none", draft: "docs.row.draft", approved: "docs.row.approved", issued: "docs.row.issued" };
 
 /**
  * Issue from the record set (plans/17 §4): the template's rows with the state of each one's
@@ -209,17 +210,17 @@ function IssuePanel({ templates, canManage }: { templates: { _id: string; name: 
     setMessage("");
     const n = chosen.length;
     if (!n) return;
-    if (canManage && !(await ask(`إصدار ${n} مستند؟ يُسجَّل اسمك كمعتمد لكل منها.`))) return;
+    if (canManage && !(await ask(t("docs.issueAsk", { count: tn("docs.docs", n) })))) return;
     setBusy(true);
     try {
       const fresh = chosen.filter((x) => x.status === "none").map((x) => x.recordId as any);
       const made = fresh.length ? await requestMany({ templateId: templateId as any, recordIds: fresh }) : { documents: [] as { documentId: string }[], created: 0 };
       if (!canManage) {
-        setMessage(`أُنشئت ${made.created} مسودة بانتظار اعتماد مدير المساحة.`);
+        setMessage(tn("docs.created", made.created));
       } else {
         const ids = [...made.documents.map((d) => d.documentId), ...chosen.filter((x) => x.documentId).map((x) => x.documentId as string)];
         const res = await approveAndIssue({ documentIds: ids as any });
-        setMessage(`صدر ${res.issued.length} مستند.`);
+        setMessage(tn("docs.issued", res.issued.length));
         failedText(res);
       }
       setPicked(null);
@@ -233,10 +234,10 @@ function IssuePanel({ templates, canManage }: { templates: { _id: string; name: 
   return (
     <section className="card space-y-3 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-bold">إصدار:</span>
+        <span className="font-bold">{t("docs.issueLabel")}</span>
         <select
           className="input"
-          aria-label="القالب"
+          aria-label={t("docs.template")}
           value={templateId}
           onChange={(e) => {
             setTemplateId(e.target.value);
@@ -251,9 +252,9 @@ function IssuePanel({ templates, canManage }: { templates: { _id: string; name: 
         </select>
         {r && (
           <span className="text-muted num">
-            {r.counts.none > 0 ? <b className="text-ink">{r.counts.none} بلا مستند</b> : "لكل صف مستند"}
-            {r.counts.draft > 0 && ` · ${r.counts.draft} مسودة`}
-            {r.counts.issued > 0 && ` · ${r.counts.issued} صادرة`}
+            {r.counts.none > 0 ? <b className="text-ink">{t("docs.countNone", { n: r.counts.none })}</b> : t("docs.allHave")}
+            {r.counts.draft > 0 && ` · ${tn("docs.drafts", r.counts.draft)}`}
+            {r.counts.issued > 0 && ` · ${t("docs.countIssued", { n: r.counts.issued })}`}
           </span>
         )}
       </div>
@@ -265,7 +266,7 @@ function IssuePanel({ templates, canManage }: { templates: { _id: string; name: 
                 <th className="th">
                   <input
                     type="checkbox"
-                    aria-label="تحديد الكل"
+                    aria-label={t("docs.selectAll")}
                     checked={rows.filter((x) => selectable(x.status)).every((x) => selected.has(x.recordId))}
                     onChange={(e) => setPicked(new Set(e.target.checked ? rows.filter((x) => selectable(x.status)).map((x) => x.recordId as string) : []))}
                   />
@@ -275,14 +276,14 @@ function IssuePanel({ templates, canManage }: { templates: { _id: string; name: 
                     {f.label}
                   </th>
                 ))}
-                <th className="th">الحالة</th>
+                <th className="th">{t("docs.status")}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((x) => (
                 <tr key={x.recordId} className="border-t border-rule">
                   <td className="td">
-                    <input type="checkbox" aria-label={`تحديد الصف ${x.rowNo}`} disabled={!selectable(x.status)} checked={selectable(x.status) && selected.has(x.recordId)} onChange={(e) => toggle(x.recordId, e.target.checked)} />
+                    <input type="checkbox" aria-label={t("docs.selectRow", { n: x.rowNo })} disabled={!selectable(x.status)} checked={selectable(x.status) && selected.has(x.recordId)} onChange={(e) => toggle(x.recordId, e.target.checked)} />
                   </td>
                   {r!.fields.map((f) => (
                     <td key={f.key} className="td">
@@ -290,7 +291,7 @@ function IssuePanel({ templates, canManage }: { templates: { _id: string; name: 
                     </td>
                   ))}
                   <td className="td text-muted">
-                    {ROW_STATUS[x.status]}
+                    {ROW_STATUS[x.status] ? t(ROW_STATUS[x.status]!) : x.status}
                     {x.serial && (
                       <span className="ms-1 text-faint" dir="ltr">
                         {x.serial}
@@ -305,9 +306,9 @@ function IssuePanel({ templates, canManage }: { templates: { _id: string; name: 
       )}
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn-primary" disabled={busy || chosen.length === 0} onClick={() => void go()}>
-          {busy ? "جارٍ الإصدار…" : canManage ? `اعتمد وأصدر (${chosen.length})` : `أنشئ مسودات (${chosen.length})`}
+          {busy ? t("docs.issuing") : canManage ? t("docs.approveIssueN", { n: chosen.length }) : t("docs.makeDrafts", { n: chosen.length })}
         </button>
-        {!canManage && <span className="text-xs text-muted">يعتمدها مدير المساحة ثم تصدر.</span>}
+        {!canManage && <span className="text-xs text-muted">{t("docs.managerApproves")}</span>}
         {message && <span className="text-positive">{message}</span>}
         {error && <span className="text-negative">{error}</span>}
       </div>

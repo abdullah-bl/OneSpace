@@ -4,6 +4,7 @@
 import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
 import { useState } from "react";
+import { t } from "./i18n";
 
 export function MyRecordsView() {
   const mine = useQuery(api.records.mine);
@@ -11,13 +12,13 @@ export function MyRecordsView() {
   const [error, setError] = useState("");
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <h1 className="page-title">بياناتي</h1>
-      <p className="text-sm text-muted">سجلات عنك أدخلتها الإدارات (دورات، نتائج، شهادات). تُطابق برقمك المسجّل على حسابك من مدير مساحة العمل.</p>
+      <h1 className="page-title">{t("myRecords.title")}</h1>
+      <p className="text-sm text-muted">{t("myRecords.intro")}</p>
       {error && <p className="rounded-lg bg-negative-soft p-2 text-sm text-negative">{error}</p>}
-      {mine && !mine.hasIdentity && <div className="card p-4 text-sm">لا يوجد رقم هوية أو رقم وظيفي على حسابك بعد. يضيفه مدير مساحة العمل.</div>}
+      {mine && !mine.hasIdentity && <div className="card p-4 text-sm">{t("myRecords.noIdentity")}</div>}
       {mine?.documents && mine.documents.length > 0 && (
         <section className="space-y-2">
-          <h2 className="section-title">شهاداتي</h2>
+          <h2 className="section-title">{t("myRecords.certificates")}</h2>
           <div className="card divide-y divide-rule">
             {mine.documents.map((d) => (
               <div key={d._id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
@@ -35,7 +36,7 @@ export function MyRecordsView() {
                       .catch((e) => setError(errorText(e)))
                   }
                 >
-                  تنزيل PDF
+                  {t("myRecords.downloadPdf")}
                 </button>
               </div>
             ))}
@@ -71,7 +72,7 @@ export function MyRecordsView() {
           </div>
         </section>
       ))}
-      {mine && mine.hasIdentity && mine.sets.length === 0 && mine.documents.length === 0 && <p className="text-sm text-faint">لا توجد سجلات باسمك.</p>}
+      {mine && mine.hasIdentity && mine.sets.length === 0 && mine.documents.length === 0 && <p className="text-sm text-faint">{t("myRecords.none")}</p>}
     </div>
   );
 }

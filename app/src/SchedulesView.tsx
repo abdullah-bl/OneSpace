@@ -8,32 +8,40 @@ import { api, errorText, spaceName, type SpaceInfo } from "./lib";
 import { Icon } from "./icons";
 import { relTime } from "./ChatView";
 import { EmptyState, Menu, ask } from "./ui";
-import { t } from "./i18n";
+import { locale, say, t, t as tr, tn, type Key } from "./i18n";
 
-const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const DAYS: Key[] = ["schedules.day.0", "schedules.day.1", "schedules.day.2", "schedules.day.3", "schedules.day.4", "schedules.day.5", "schedules.day.6"];
 type Rec = { kind: "daily" | "weekly" | "monthly" | "cron"; time?: string; weekday?: number; monthDay?: number; cron?: string };
 type Draft = { id?: string; title: string; prompt: string; agentId: string; spaceId: string; recurrence: Rec; runAs: string };
 const EMPTY: Draft = { title: "", prompt: "", agentId: "", spaceId: "", recurrence: { kind: "weekly", time: "08:00", weekday: 0 }, runAs: "" };
 
-/** Ready-made starting points: they only fill the form. */
-const TEMPLATES: { title: string; prompt: string; recurrence: Rec; hint: string }[] = [
-  { title: "ملخص الأسبوع", prompt: "لخّص ما أُضيف أو تغيّر في ملفات المساحة هذا الأسبوع في نقاط، مع ذكر المصدر.", recurrence: { kind: "weekly", time: "08:00", weekday: 0 }, hint: "كل أحد 8:00" },
-  { title: "مواعيد قريبة", prompt: "ما المواعيد والمهل النظامية التي تحل خلال الأيام السبعة القادمة في مستندات المساحة؟ رتّبها بالتاريخ.", recurrence: { kind: "daily", time: "07:30" }, hint: "يومياً 7:30" },
-  { title: "تقرير الشهر", prompt: "أعدّ تقريراً شهرياً مختصراً عن بيانات المساحة: أهم الأرقام والتغيّر عن الشهر الماضي والملاحظات.", recurrence: { kind: "monthly", time: "09:00", monthDay: 1 }, hint: "أول كل شهر 9:00" },
-];
+/** Ready-made starting points: they only fill the form (worded when shown, in the reader's language). */
+const TEMPLATES = (): { title: string; prompt: string; recurrence: Rec; hint: string }[] =>
+  (
+    [
+      ["week", { kind: "weekly", time: "08:00", weekday: 0 }],
+      ["soon", { kind: "daily", time: "07:30" }],
+      ["month", { kind: "monthly", time: "09:00", monthDay: 1 }],
+    ] as const
+  ).map(([k, recurrence]) => ({
+    title: tr(`schedules.tpl.${k}.title`),
+    prompt: tr(`schedules.tpl.${k}.prompt`),
+    recurrence,
+    hint: tr(`schedules.tpl.${k}.hint`),
+  }));
 
 /** «بعد ٣ ساعات», «غداً 08:00», else a short date. */
 function nextIn(ms: number | null) {
   if (!ms) return "—";
   const diff = ms - Date.now();
-  const time = new Date(ms).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "2-digit", minute: "2-digit" });
-  if (diff < 60_000) return "الآن";
-  if (diff < 3_600_000) return `بعد ${Math.round(diff / 60_000)} دقيقة`;
-  if (diff < 12 * 3_600_000) return `بعد ${Math.round(diff / 3_600_000)} ساعات`;
+  const time = new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  if (diff < 60_000) return tr("time.now");
+  if (diff < 3_600_000) return tr("schedules.in", { d: tn("count.minutes", Math.round(diff / 60_000)) });
+  if (diff < 12 * 3_600_000) return tr("schedules.in", { d: tn("count.hours", Math.round(diff / 3_600_000)) });
   const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days === 0) return `اليوم ${time}`;
-  if (days === 1) return `غداً ${time}`;
-  return new Date(ms).toLocaleString("ar-SA-u-nu-latn", { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (days === 0) return tr("schedules.todayAt", { time });
+  if (days === 1) return tr("schedules.tomorrowAt", { time });
+  return new Date(ms).toLocaleString(locale(), { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 export function SchedulesPanel({ spaces }: { spaces: SpaceInfo[] }) {
@@ -49,34 +57,34 @@ export function SchedulesPanel({ spaces }: { spaces: SpaceInfo[] }) {
     setNote("");
     try {
       const r: any = await fn();
-      if (r && typeof r === "object" && r.error) setError(r.error);
+      if (r && typeof r === "object" && r.error) setError(say(r.error));
       else if (done) setNote(done);
     } catch (err) {
       setError(errorText(err));
     }
   };
-  const fromTemplate = (t: (typeof TEMPLATES)[number]) => setEditing({ ...EMPTY, title: t.title, prompt: t.prompt, recurrence: t.recurrence });
+  const fromTemplate = (t: ReturnType<typeof TEMPLATES>[number]) => setEditing({ ...EMPTY, title: t.title, prompt: t.prompt, recurrence: t.recurrence });
   return (
     <div className={`grid gap-6 ${editing && items?.length ? "lg:grid-cols-[minmax(0,1fr)_400px]" : ""}`}>
       <section className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 flex-1 text-sm text-muted">يشغّلها المساعد في وقتها بصلاحياتك، وتصلك نتيجتها في محادثة خاصة بها مع إشعار. ما يغيّر البيانات ينتظر «نفّذ» يوماً.</p>
+          <p className="min-w-0 flex-1 text-sm text-muted">{tr("schedules.intro")}</p>
           {!editing && (
             <button className="btn-primary" onClick={() => setEditing({ ...EMPTY })}>
-              <Icon name="plus" /> مهمة مجدولة
+              <Icon name="plus" /> {tr("schedules.new")}
             </button>
           )}
         </div>
         {error && <p className="alert-negative">{error}</p>}
         {note && <p className="alert-info animate-fade">{note}</p>}
-        {items === undefined && <p className="text-sm text-muted">جارٍ التحميل…</p>}
+        {items === undefined && <p className="text-sm text-muted">{tr("common.loading")}</p>}
         {items?.length === 0 && !editing && (
           <div className="space-y-3">
-            <EmptyState icon="clock" title="لا مهام مجدولة بعد">
-              اطلب من المساعد شيئاً يتكرر، ويعمل وحده في الوقت الذي تحدده. ابدأ من أحد هذه:
+            <EmptyState icon="clock" title={tr("schedules.empty.title")}>
+              {tr("schedules.empty.body")}
             </EmptyState>
             <div className="grid gap-2 sm:grid-cols-3">
-              {TEMPLATES.map((t) => (
+              {TEMPLATES().map((t) => (
                 <button key={t.title} className="rounded-xl border border-line p-3 text-start transition-colors hover:border-control hover:bg-sunken" onClick={() => fromTemplate(t)}>
                   <span className="flex items-center gap-1.5 text-sm font-medium">
                     <Icon name="clock" size={14} className="text-muted" />
@@ -92,7 +100,7 @@ export function SchedulesPanel({ spaces }: { spaces: SpaceInfo[] }) {
         <ul className="space-y-2">
           {items?.map((s) => {
             const state = !s.enabled ? (s.stoppedReason ? "stopped" : "paused") : s.lastStatus === "failed" ? "failed" : "active";
-            const chip = { active: ["badge-positive", "نشطة"], paused: ["badge", "موقوفة مؤقتاً"], stopped: ["badge-warning", "متوقفة"], failed: ["badge-negative", "فشل آخر تشغيل"] }[state] as [string, string];
+            const chip = { active: ["badge-positive", tr("schedules.state.active")], paused: ["badge", tr("schedules.state.paused")], stopped: ["badge-warning", tr("schedules.state.stopped")], failed: ["badge-negative", tr("schedules.state.failed")] }[state] as [string, string];
             return (
               <li key={s._id} className={`card p-4 ${s.enabled ? "" : "opacity-80"}`}>
                 <div className="flex items-start gap-3">
@@ -108,34 +116,34 @@ export function SchedulesPanel({ spaces }: { spaces: SpaceInfo[] }) {
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                       <span className="flex items-center gap-1">
                         <Icon name="retry" size={12} />
-                        {s.recurrenceLabel}
+                        {say(s.recurrenceLabel)}
                       </span>
                       <span className="flex items-center gap-1">
                         <Icon name="folder" size={12} />
-                        {s.spaceName ?? (s.spaceId === null && !s.stoppedReason ? "كل ما أملك" : "—")}
+                        {s.spaceName ?? (s.spaceId === null && !s.stoppedReason ? tr("schedules.everything") : "—")}
                       </span>
                       {s.enabled && (
                         <span className="flex items-center gap-1 text-ink">
                           <Icon name="calendar" size={12} />
-                          التالي {nextIn(s.nextRunAt)}
+                          {tr("schedules.next", { when: nextIn(s.nextRunAt) })}
                         </span>
                       )}
-                      <span>آخر تشغيل: {s.lastRunAt ? relTime(s.lastRunAt) : "لم تعمل بعد"}</span>
+                      <span>{tr("schedules.lastRun", { when: s.lastRunAt ? relTime(s.lastRunAt) : tr("schedules.neverRan") })}</span>
                     </div>
-                    {s.stoppedReason && <p className="alert-warning mt-2 text-xs">{s.stoppedReason}</p>}
+                    {s.stoppedReason && <p className="alert-warning mt-2 text-xs">{say(s.stoppedReason)}</p>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <a className="btn-secondary h-8" href={`#/chat/${s.threadId}`}>
-                      النتائج
+                      {tr("schedules.results")}
                     </a>
                     <Menu
-                      label={`خيارات ${s.title}`}
+                      label={tr("schedules.menu", { title: s.title })}
                       items={[
-                        { label: "شغّل الآن", icon: "play", onSelect: () => void act(() => runNow({ scheduleId: s._id }), "بدأ التشغيل. تظهر النتيجة في محادثتها.") },
-                        { label: s.enabled ? "إيقاف مؤقت" : "تفعيل", icon: s.enabled ? "pause" : "play", onSelect: () => void act(() => setEnabled({ scheduleId: s._id, enabled: !s.enabled })) },
-                        { label: "تعديل", icon: "pencil", onSelect: () => setEditing({ id: s._id, title: s.title, prompt: s.prompt, agentId: s.agentId ?? "", spaceId: s.spaceId ?? "", recurrence: s.recurrence as Rec, runAs: s.runAs ?? "" }) },
+                        { label: tr("schedules.runNow"), icon: "play", onSelect: () => void act(() => runNow({ scheduleId: s._id }), tr("schedules.started")) },
+                        { label: tr(s.enabled ? "schedules.pause" : "schedules.enable"), icon: s.enabled ? "pause" : "play", onSelect: () => void act(() => setEnabled({ scheduleId: s._id, enabled: !s.enabled })) },
+                        { label: tr("common.edit"), icon: "pencil", onSelect: () => setEditing({ id: s._id, title: s.title, prompt: s.prompt, agentId: s.agentId ?? "", spaceId: s.spaceId ?? "", recurrence: s.recurrence as Rec, runAs: s.runAs ?? "" }) },
                         "divider",
-                        { label: "حذف", icon: "x", danger: true, onSelect: () => void ask(`حذف «${s.title}»؟ تبقى محادثة نتائجها.`, { danger: true, confirmLabel: "حذف" }).then((ok) => { if (ok) void act(() => remove({ scheduleId: s._id })); })},
+                        { label: tr("common.delete"), icon: "x", danger: true, onSelect: () => void ask(tr("schedules.deleteAsk", { title: s.title }), { danger: true, confirmLabel: tr("common.delete") }).then((ok) => { if (ok) void act(() => remove({ scheduleId: s._id })); })},
                       ]}
                     />
                   </div>
@@ -186,16 +194,16 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
       }}
     >
       <div className="flex items-center gap-2">
-        <h2 className="font-medium">{d.id ? "تعديل المهمة المجدولة" : "مهمة مجدولة جديدة"}</h2>
-        <button type="button" className="btn-icon ms-auto" aria-label="إغلاق" onClick={onDone}>
+        <h2 className="font-medium">{tr(d.id ? "schedules.editTitle" : "schedules.newTitle")}</h2>
+        <button type="button" className="btn-icon ms-auto" aria-label={tr("common.close")} onClick={onDone}>
           <Icon name="x" size={16} />
         </button>
       </div>
-      <Field label="الاسم">
-        <input className="input w-full" value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} maxLength={80} required placeholder="ملخص المشتريات الأسبوعي" />
+      <Field label={tr("common.name")}>
+        <input className="input w-full" value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} maxLength={80} required placeholder={tr("schedules.namePlaceholder")} />
       </Field>
-      <Field label="الطلب">
-        <textarea className="textarea w-full" rows={4} dir="auto" value={d.prompt} onChange={(e) => setD({ ...d, prompt: e.target.value })} maxLength={4000} required placeholder="لخّص ما أُضيف إلى ملفات المساحة هذا الأسبوع في نقاط." />
+      <Field label={tr("schedules.prompt")}>
+        <textarea className="textarea w-full" rows={4} dir="auto" value={d.prompt} onChange={(e) => setD({ ...d, prompt: e.target.value })} maxLength={4000} required placeholder={tr("schedules.promptPlaceholder")} />
       </Field>
       {members.length > 0 && (
         <Field label={t("schedules.runAs")}>
@@ -211,9 +219,9 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
         </Field>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="المساحة">
+        <Field label={tr("schedules.space")}>
           <select className="input w-full" value={d.spaceId} onChange={(e) => setD({ ...d, spaceId: e.target.value })}>
-            <option value="">كل ما أملك</option>
+            <option value="">{tr("schedules.everything")}</option>
             {spaces.map((s) => (
               <option key={s._id} value={s._id}>
                 {spaceName(s)}
@@ -221,68 +229,68 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
             ))}
           </select>
         </Field>
-        {!d.runAs && (<Field label="الوكيل">
+        {!d.runAs && (<Field label={tr("schedules.agent")}>
           <select className="input w-full" value={d.agentId} onChange={(e) => setD({ ...d, agentId: e.target.value })}>
             {(agents ?? []).map((a) => (
               <option key={a._id} value={a.isDefault ? "" : a._id}>
                 {a.name}
-                {a.isDefault ? " (الافتراضي)" : ""}
+                {a.isDefault ? tr("schedules.defaultAgent") : ""}
               </option>
             ))}
           </select>
         </Field>)}
       </div>
-      <Field label="التكرار">
-        <div className="flex rounded-lg bg-sunken p-1" role="radiogroup" aria-label="التكرار">
+      <Field label={tr("schedules.recurrence")}>
+        <div className="flex rounded-lg bg-sunken p-1" role="radiogroup" aria-label={tr("schedules.recurrence")}>
           {(
             [
-              ["daily", "يومياً"],
-              ["weekly", "أسبوعياً"],
-              ["monthly", "شهرياً"],
-              ["cron", "مخصص"],
+              ["daily", "schedules.daily"],
+              ["weekly", "schedules.weekly"],
+              ["monthly", "schedules.monthly"],
+              ["cron", "schedules.custom"],
             ] as const
           ).map(([k, label]) => (
             <button type="button" key={k} role="radio" aria-checked={r.kind === k} className={`h-8 flex-1 rounded-md px-2 text-sm transition-colors ${r.kind === k ? "bg-surface font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-muted hover:text-ink"}`} onClick={() => setR({ kind: k })}>
-              {label}
+              {tr(label)}
             </button>
           ))}
         </div>
       </Field>
       {r.kind === "cron" ? (
-        <Field label="تعبير cron (دقيقة ساعة يوم شهر يوم-الأسبوع)">
+        <Field label={tr("schedules.cron")}>
           <input className="input w-full" dir="ltr" value={r.cron ?? ""} onChange={(e) => setR({ cron: e.target.value })} placeholder="0 9 * * 0-4" required />
         </Field>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="الوقت">
+          <Field label={tr("schedules.time")}>
             <input className="input w-full num" type="time" value={r.time ?? "08:00"} onChange={(e) => setR({ time: e.target.value })} required />
           </Field>
           {r.kind === "weekly" && (
-            <Field label="اليوم">
+            <Field label={tr("schedules.weekday")}>
               <select className="input w-full" value={r.weekday ?? 0} onChange={(e) => setR({ weekday: Number(e.target.value) })}>
-                {DAYS.map((name, i) => (
-                  <option key={name} value={i}>
-                    {name}
+                {DAYS.map((key, i) => (
+                  <option key={key} value={i}>
+                    {tr(key)}
                   </option>
                 ))}
               </select>
             </Field>
           )}
           {r.kind === "monthly" && (
-            <Field label="يوم الشهر">
+            <Field label={tr("schedules.monthDay")}>
               <input className="input w-full num" type="number" min={1} max={28} value={r.monthDay ?? 1} onChange={(e) => setR({ monthDay: Number(e.target.value) })} />
             </Field>
           )}
         </div>
       )}
       {error && <p className="text-sm text-negative">{error}</p>}
-      <p className="meta">بتوقيت الرياض. تُفحص صلاحياتك في كل تشغيل، وإن فقدت الوصول تتوقف ويصلك إشعار بالسبب.</p>
+      <p className="meta">{tr("schedules.note")}</p>
       <div className="flex gap-2 border-t border-rule pt-3">
         <button className="btn-primary" disabled={busy}>
-          {d.id ? "حفظ" : "جدولة"}
+          {tr(d.id ? "schedules.save" : "schedules.schedule")}
         </button>
         <button type="button" className="btn-ghost" onClick={onDone}>
-          إلغاء
+          {tr("common.cancel")}
         </button>
       </div>
     </form>

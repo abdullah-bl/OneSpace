@@ -9,21 +9,22 @@ import { Icon, type IconName } from "./icons";
 import { ADMIN_PAGES } from "./AdminConsole";
 import { ARTICLES, matches } from "./HelpView";
 import { startChatWith } from "./ChatView";
+import { t, type Key } from "./i18n";
 
 type Item = { key: string; group: string; icon: IconName; title: string; detail?: string; run: () => void };
 
-const PAGES: { title: string; path: string; icon: IconName; words?: string }[] = [
-  { title: "محادثة جديدة", path: "/new", icon: "plus", words: "سؤال جديد" },
-  { title: "المحادثات", path: "/chats", icon: "chat" },
-  { title: "المساحات", path: "/spaces", icon: "folder" },
-  { title: "المهام", path: "/tasks", icon: "tasks" },
-  { title: "المهام المجدولة", path: "/schedules", icon: "clock", words: "جدولة تكرار" },
-  { title: "الإشارات", path: "/mentions", icon: "at" },
-  { title: "ذاكرتي", path: "/memory", icon: "memory", words: "ذاكرة تذكر تفضيلات" },
-  { title: "مهاراتي", path: "/skills", icon: "bulb", words: "مهارة /" },
-  { title: "بياناتي", path: "/me", icon: "user", words: "سجلاتي" },
-  { title: "أعمالي", path: "/works", icon: "file", words: "مخرجات مستندات جداول صفحات رسوم تحليل" },
-  { title: "مركز المساعدة", path: "/help", icon: "help", words: "مساعدة شرح دليل" },
+const PAGES: { title: Key; path: string; icon: IconName; words?: Key }[] = [
+  { title: "nav.newChat", path: "/new", icon: "plus", words: "palette.words.newChat" },
+  { title: "nav.chats", path: "/chats", icon: "chat" },
+  { title: "nav.spaces", path: "/spaces", icon: "folder" },
+  { title: "nav.tasks", path: "/tasks", icon: "tasks" },
+  { title: "palette.page.schedules", path: "/schedules", icon: "clock", words: "palette.words.schedules" },
+  { title: "nav.mentions", path: "/mentions", icon: "at" },
+  { title: "palette.page.memory", path: "/memory", icon: "memory", words: "palette.words.memory" },
+  { title: "palette.page.skills", path: "/skills", icon: "bulb", words: "palette.words.skills" },
+  { title: "palette.page.me", path: "/me", icon: "user", words: "palette.words.me" },
+  { title: "nav.works", path: "/works", icon: "file", words: "palette.words.works" },
+  { title: "palette.page.help", path: "/help", icon: "help", words: "palette.words.help" },
 ];
 
 const norm = (s: string) =>
@@ -61,8 +62,8 @@ export function CommandPalette({ onClose, go, isAdmin }: { onClose: () => void; 
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(q), 150);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebounced(q), 150);
+    return () => clearTimeout(timer);
   }, [q]);
   const found = useQuery(api.palette.find, debounced.trim().length >= 2 ? { q: debounced } : "skip");
 
@@ -78,21 +79,21 @@ export function CommandPalette({ onClose, go, isAdmin }: { onClose: () => void; 
         key: "ask",
         group: "",
         icon: "send",
-        title: `اسأل المساعد: «${q.trim()}»`,
+        title: t("palette.ask", { q: q.trim() }),
         run: () => {
           onClose();
           startChatWith({ text: q.trim() });
         },
       });
     }
-    const pages = [...PAGES.map((p) => ({ ...p, words: p.words ?? "" })), ...(isAdmin ? [{ title: "إدارة المنصة", path: "/admin", icon: "gear" as IconName, words: "ادارة مدير" }, ...ADMIN_PAGES.map((p) => ({ title: p.label, path: `/admin/${p.key}`, icon: p.icon, words: `ادارة ${p.hint}` }))] : [])];
-    for (const p of pages.filter((p) => !nq || norm(`${p.title} ${p.words}`).includes(nq)).slice(0, nq ? 5 : 20)) out.push({ key: `page:${p.path}`, group: "الصفحات", icon: p.icon, title: p.title, run: open(p.path) });
+    const pages = [...PAGES.map((p) => ({ ...p, title: t(p.title), words: p.words ? t(p.words) : "" })), ...(isAdmin ? [{ title: t("nav.admin"), path: "/admin", icon: "gear" as IconName, words: t("palette.words.admin") }, ...ADMIN_PAGES.map((p) => ({ title: p.label, path: `/admin/${p.key}`, icon: p.icon, words: t("palette.words.adminPage", { hint: p.hint }) }))] : [])];
+    for (const p of pages.filter((p) => !nq || norm(`${p.title} ${p.words}`).includes(nq)).slice(0, nq ? 5 : 20)) out.push({ key: `page:${p.path}`, group: t("palette.group.pages"), icon: p.icon, title: p.title, run: open(p.path) });
     if (nq && found) {
-      for (const c of found.chats) out.push({ key: `chat:${c.threadId}`, group: "المحادثات", icon: "chat", title: c.title, run: open(`/chat/${c.threadId}`) });
+      for (const c of found.chats) out.push({ key: `chat:${c.threadId}`, group: t("palette.group.chats"), icon: "chat", title: c.title, run: open(`/chat/${c.threadId}`) });
       for (const f of found.files)
         out.push({
           key: `file:${f._id}`,
-          group: "الملفات",
+          group: t("palette.group.files"),
           icon: "file",
           title: f.name,
           detail: f.spaceName,
@@ -101,12 +102,12 @@ export function CommandPalette({ onClose, go, isAdmin }: { onClose: () => void; 
             go(`/space/${f.spaceId}/files`);
           },
         });
-      for (const s of found.spaces) out.push({ key: `space:${s._id}`, group: "المساحات", icon: "folder", title: s.name, run: open(`/space/${s._id}`) });
-      for (const t of found.tasks) out.push({ key: `task:${t._id}`, group: "المهام", icon: "tasks", title: t.title, detail: t.spaceName, run: open(`/tasks/${t._id}`) });
+      for (const s of found.spaces) out.push({ key: `space:${s._id}`, group: t("palette.group.spaces"), icon: "folder", title: s.name, run: open(`/space/${s._id}`) });
+      for (const tk of found.tasks) out.push({ key: `task:${tk._id}`, group: t("palette.group.tasks"), icon: "tasks", title: tk.title, detail: tk.spaceName, run: open(`/tasks/${tk._id}`) });
       for (const s of found.skills)
         out.push({
           key: `skill:${s._id}`,
-          group: "مهاراتي",
+          group: t("palette.group.skills"),
           icon: "bulb",
           title: `/${s.name}`,
           detail: s.title,
@@ -116,7 +117,7 @@ export function CommandPalette({ onClose, go, isAdmin }: { onClose: () => void; 
           },
         });
     }
-    if (nq) for (const a of ARTICLES.filter((a) => (isAdmin || !a.adminOnly) && matches(a, q)).slice(0, 4)) out.push({ key: `help:${a.id}`, group: "مركز المساعدة", icon: "help", title: a.title, detail: a.summary, run: open(`/help/${a.id}`) });
+    if (nq) for (const a of ARTICLES.filter((a) => (isAdmin || !a.adminOnly) && matches(a, q)).slice(0, 4)) out.push({ key: `help:${a.id}`, group: t("palette.group.help"), icon: "help", title: a.title, detail: a.summary, run: open(`/help/${a.id}`) });
     return out;
   }, [q, found, isAdmin]);
 
@@ -135,12 +136,12 @@ export function CommandPalette({ onClose, go, isAdmin }: { onClose: () => void; 
   let lastGroup: string | null = null;
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/30 p-4 pt-[10vh] backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="البحث" className="card flex max-h-[70vh] w-full max-w-xl animate-rise flex-col overflow-hidden shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label={t("palette.label")} className="card flex max-h-[70vh] w-full max-w-xl animate-rise flex-col overflow-hidden shadow-xl">
         <div className="flex items-center gap-2 border-b border-line px-4">
           <Icon name="search" className="shrink-0 text-muted" />
           <input
             className="h-12 min-w-0 flex-1 bg-transparent text-[15px] outline-none"
-            placeholder="ابحث في المحادثات والملفات والمساحات والمهام… أو اكتب سؤالك"
+            placeholder={t("palette.placeholder")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKey}
@@ -175,11 +176,11 @@ export function CommandPalette({ onClose, go, isAdmin }: { onClose: () => void; 
               </li>
             );
           })}
-          {q.trim().length >= 2 && debounced === q && found && items.length <= 1 && <li className="px-3 py-4 text-center text-sm text-muted">لا نتائج بالاسم. اضغط Enter ليبحث المساعد في محتوى الملفات.</li>}
+          {q.trim().length >= 2 && debounced === q && found && items.length <= 1 && <li className="px-3 py-4 text-center text-sm text-muted">{t("palette.noResults")}</li>}
         </ul>
         <div className="flex items-center gap-3 border-t border-line px-4 py-2 text-[11px] text-muted">
-          <span>↑↓ للتنقل</span>
-          <span>Enter للفتح</span>
+          <span>{t("palette.navHint")}</span>
+          <span>{t("palette.openHint")}</span>
           <span className="ms-auto">Ctrl K</span>
         </div>
       </div>

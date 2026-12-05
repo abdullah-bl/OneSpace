@@ -9,6 +9,7 @@ import { useAction } from "onebase/react";
 import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { SkillFiles, useFileEdits, type SkillFile } from "./SkillFiles";
+import { t, tn } from "./i18n";
 
 export type ImportDraft = { name: string; title: string; description: string; instructions: string; files: SkillFile[]; skipped: { path: string; reason: string }[]; steering?: { where: string; quote: string }[] };
 type Save = (d: { name: string; title: string; description: string; instructions: string; files: SkillFile[] }) => Promise<unknown>;
@@ -25,7 +26,7 @@ const toBase64 = async (file: File) => {
  * The button; opens the review panel once a file is read. `panelTarget`: the id of an element to show
  * the panel in (a page header's actions are too narrow for it); inline otherwise.
  */
-export function SkillImport({ onSave, saveLabel = "احفظ المهارة", className = "btn-secondary", panelTarget }: { onSave: Save; saveLabel?: string; className?: string; panelTarget?: string }) {
+export function SkillImport({ onSave, saveLabel = t("skillImport.save"), className = "btn-secondary", panelTarget }: { onSave: Save; saveLabel?: string; className?: string; panelTarget?: string }) {
   const parse = useAction(api.skills.parseImport);
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<ImportDraft | null>(null);
@@ -67,33 +68,33 @@ export function SkillImport({ onSave, saveLabel = "احفظ المهارة", cla
 
   return (
     <>
-      <input ref={input} type="file" accept=".md,.markdown,.zip" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} aria-label="ملف المهارة" />
+      <input ref={input} type="file" accept=".md,.markdown,.zip" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} aria-label={t("skillImport.fileLabel")} />
       {!draft && (
-        <button className={className} disabled={busy} onClick={() => input.current?.click()} title="SKILL.md، أو ملف zip لمجلد المهارة (من skills.sh أو GitHub)">
-          <Icon name="download" size={14} /> {busy ? "يقرأ الملف…" : "استيراد مهارة"}
+        <button className={className} disabled={busy} onClick={() => input.current?.click()} title={t("skillImport.buttonTitle")}>
+          <Icon name="download" size={14} /> {busy ? t("skillImport.reading") : t("skillImport.button")}
         </button>
       )}
       {error && !draft && <p className="text-xs text-negative">{error}</p>}
       {draft &&
         place(
         <section className="card mb-6 w-full animate-rise space-y-2.5 p-3 text-sm">
-          <p className="text-xs text-muted">راجع المهارة قبل حفظها. هي تعليمات فقط: لا تمنح صلاحية، وسكربتاتها لا تعمل إلا في البيئة المعزولة بعد «نفّذ».</p>
+          <p className="text-xs text-muted">{t("skillImport.review")}</p>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block">
-              <span className="label">الاسم (يُكتب بعد /)</span>
+              <span className="label">{t("skills.nameLabel")}</span>
               <input className="input h-8 w-full" dir="ltr" value={draft.name} maxLength={40} onChange={(e) => set("name", e.target.value.replace(/\s+/g, "-"))} />
             </label>
             <label className="block">
-              <span className="label">العنوان</span>
+              <span className="label">{t("skills.titleLabel")}</span>
               <input className="input h-8 w-full" dir="auto" value={draft.title} maxLength={80} onChange={(e) => set("title", e.target.value)} />
             </label>
           </div>
           <label className="block">
-            <span className="label">متى تُستخدم</span>
+            <span className="label">{t("skills.whenLabel")}</span>
             <input className="input h-8 w-full" dir="auto" value={draft.description} maxLength={300} onChange={(e) => set("description", e.target.value)} />
           </label>
           <details>
-            <summary className="cursor-pointer text-xs text-muted">التعليمات ({draft.instructions.length} حرفاً)</summary>
+            <summary className="cursor-pointer text-xs text-muted">{t("skillImport.instructions", { chars: tn("skillImport.chars", draft.instructions.length) })}</summary>
             <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-sunken p-2 text-[11px] leading-5" dir="auto">
               {draft.instructions}
             </pre>
@@ -101,7 +102,7 @@ export function SkillImport({ onSave, saveLabel = "احفظ المهارة", cla
           <SkillFiles files={draft.files} removed={edits.removed} onToggle={edits.toggle} />
           {draft.skipped.length > 0 && (
             <details>
-              <summary className="cursor-pointer text-xs text-faint">لم يُستورد {draft.skipped.length} ملفاً</summary>
+              <summary className="cursor-pointer text-xs text-faint">{t("skillImport.skipped", { files: tn("count.files", draft.skipped.length) })}</summary>
               <ul className="mt-1 space-y-0.5 text-[11px] text-faint">
                 {draft.skipped.map((s) => (
                   <li key={s.path}>
@@ -113,7 +114,7 @@ export function SkillImport({ onSave, saveLabel = "احفظ المهارة", cla
           )}
           {(draft.steering?.length ?? 0) > 0 && (
             <div className="alert bg-warning-soft text-warning space-y-1 text-xs" role="alert">
-              <p className="font-medium">في هذه المهارة نص يحاول توجيه المساعد خارج مهمتها. راجعه قبل الحفظ:</p>
+              <p className="font-medium">{t("skillImport.steeringTitle")}</p>
               <ul className="space-y-1">
                 {draft.steering!.map((s, i) => (
                   <li key={i}>
@@ -122,7 +123,7 @@ export function SkillImport({ onSave, saveLabel = "احفظ المهارة", cla
                   </li>
                 ))}
               </ul>
-              <p className="text-muted">إن حفظتها تبقى تعليمات فقط، والصلاحيات لا تتغير؛ لكن احذف هذا النص إن لم تكن تعرف سببه.</p>
+              <p className="text-muted">{t("skillImport.steeringNote")}</p>
             </div>
           )}
           <div className="flex gap-2">
@@ -130,7 +131,7 @@ export function SkillImport({ onSave, saveLabel = "احفظ المهارة", cla
               {saveLabel}
             </button>
             <button className="btn-ghost h-8" onClick={() => setDraft(null)}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           </div>
           {error && <p className="text-xs text-negative">{error}</p>}
