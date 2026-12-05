@@ -4,11 +4,11 @@
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { bridgeReady, EXPECTED_IMAGE, EXPECTED_RUNNER, forgetSandboxStatus, GVISOR_DOC, judgeHealth, sandboxStatus, UPDATE_COMMAND } from "../onebase/lib/sandboxHealth";
-import { callSandbox, SandboxUnavailable } from "../onebase/lib/sandboxClient";
+import { callSandbox, callSession, SandboxUnavailable, SessionFilesMissing } from "../onebase/lib/sandboxClient";
 import { unkey } from "../src/i18n/msg";
 import { arabic, msg, wordIn } from "../src/i18n/msg";
 
-const current = { ok: true, docker: true, image: true, runtime: "runsc", runner: EXPECTED_RUNNER, imageVersion: EXPECTED_IMAGE, features: ["checks", "bridge"], checks: true };
+const current = { ok: true, docker: true, image: true, runtime: "runsc", runner: EXPECTED_RUNNER, imageVersion: EXPECTED_IMAGE, features: ["checks", "bridge", "sessions"], checks: true };
 const on = { configured: true };
 
 describe("judgeHealth", () => {
@@ -22,12 +22,21 @@ describe("judgeHealth", () => {
     expect(judgeHealth({ ...current, runtime: "runc" }, on)).toMatchObject({ state: "working", weak: true, runtime: "runc" });
   });
 
-  test("an older runner protocol: out of date (runner), and no bridge", () => {
-    const s = judgeHealth({ ...current, runner: EXPECTED_RUNNER - 1 }, on);
+  test("a runner from before the bridge (protocol 0): out of date (runner), no bridge, no sessions", () => {
+    const s = judgeHealth({ ...current, runner: 0 }, on);
     expect(s.state).toBe("outOfDate");
-    expect(s.old).toContain("runner");
-    expect(s.old).toContain("bridge");
-    expect(s.bridge).toBe(false);
+    expect(s.old).toEqual(["runner", "bridge", "sessions"]);
+    expect(s).toMatchObject({ bridge: false, sessions: false });
+  });
+
+  test("a runner and image from before sessions (protocol 1, image 6): out of date; made tools still run", () => {
+    const s = judgeHealth({ ...current, runner: 1, imageVersion: 6, features: ["checks", "bridge"] }, on);
+    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "sessions"], bridge: true, sessions: false });
+    // A new runner on the old image: still no sessions.
+    expect(judgeHealth({ ...current, imageVersion: 6, features: ["checks", "bridge"] }, on)).toMatchObject({ old: ["image", "sessions"], sessions: false, bridge: true });
+    // The current pair: sessions.
+    expect(judgeHealth(current, on)).toMatchObject({ state: "working", sessions: true, old: [] });
+    expect([EXPECTED_RUNNER, EXPECTED_IMAGE]).toEqual([2, 7]);
   });
 
   test("an older image: out of date (image); the bridge still works when it has it", () => {
@@ -38,18 +47,18 @@ describe("judgeHealth", () => {
   test("an image built before the labels: out of date on image, check and bridge", () => {
     const s = judgeHealth({ ...current, imageVersion: null, features: [], checks: false }, on);
     expect(s.state).toBe("outOfDate");
-    expect(s.old).toEqual(["image", "checks", "bridge"]);
+    expect(s.old).toEqual(["image", "checks", "bridge", "sessions"]);
   });
 
   test("no isolation check: out of date, and no bridge (runs there are refused anyway)", () => {
     const s = judgeHealth({ ...current, checks: false }, on);
-    expect(s.old).toEqual(["checks", "bridge"]);
+    expect(s.old).toEqual(["checks", "bridge", "sessions"]);
     expect(s.bridge).toBe(false);
   });
 
   test("a runner from before the versions (2026-12-05): out of date on every count", () => {
     const s = judgeHealth({ ok: true, docker: true, image: true, runtime: "runc" }, on);
-    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "checks", "bridge"], bridge: false, runner: null, imageVersion: null, weak: true });
+    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "checks", "bridge", "sessions"], bridge: false, sessions: false, runner: null, imageVersion: null, weak: true });
   });
 
   test("the image is missing: out of date (image)", () => {
@@ -109,9 +118,11 @@ describe("judgeHealth", () => {
 describe("sandboxStatus and bridgeReady against a fake runner", () => {
   let reply: unknown = current;
   let hits = 0;
+  let sessionReply: { status: number; body: unknown } = { status: 200, body: {} };
   const srv = Bun.serve({
     port: 0,
     fetch(req) {
+      if (new URL(req.url).pathname.startsWith("/sessions/")) return Response.json(sessionReply.body, { status: sessionReply.status });
       // /run on a runner that requires gVisor and lacks it (sandbox-runner/src/server.ts).
       if (new URL(req.url).pathname === "/run") return Response.json({ error: "gVisor (runsc) is required here", reason: "gvisorRequired" }, { status: 503 });
       if (new URL(req.url).pathname !== "/health") return new Response("no", { status: 404 });
@@ -176,6 +187,29 @@ describe("sandboxStatus and bridgeReady against a fake runner", () => {
     const { msg: m } = unkey(err.message);
     expect(m).toEqual({ key: "sandbox.gvisorRequiredRun" });
     expect(wordIn("en", m!)).toContain("requires gVisor");
+  });
+
+  test("callSession (plans/23 step 3): the result; missing files to resend; busy and old runners in the reader's language", async () => {
+    const run = { code: "print(1)", files: [{ name: "d.csv", sha256: "a".repeat(64) }], limits: {} };
+    sessionReply = { status: 200, body: { ok: true, stdout: "1\n", session: "continued", received: [], removed: [] } };
+    expect(await callSession("k".repeat(32), run)).toMatchObject({ ok: true, session: "continued" });
+    sessionReply = { status: 409, body: { reason: "missingFiles", missing: ["d.csv"], session: "new" } };
+    const missing = await callSession("k".repeat(32), run).catch((e) => e);
+    expect(missing).toBeInstanceOf(SessionFilesMissing);
+    expect(missing).toMatchObject({ missing: ["d.csv"], session: "new" });
+    sessionReply = { status: 503, body: { reason: "sessionsFull", error: "every session is busy" } };
+    const busy = await callSession("k".repeat(32), run).catch((e) => e);
+    expect(busy).toBeInstanceOf(SandboxUnavailable);
+    expect(unkey(busy.message).msg).toEqual({ key: "sandbox.sessionsFull" });
+    // A runner from before sessions (no route) or an image without them: the admin console's sentence.
+    for (const old of [{ status: 404, body: { error: "not found" } }, { status: 503, body: { reason: "sessionsUnsupported" } }]) {
+      sessionReply = old;
+      const e = await callSession("k".repeat(32), run).catch((x) => x);
+      expect(e).toBeInstanceOf(SandboxUnavailable);
+      const m = unkey(e.message).msg!;
+      expect(m).toMatchObject({ key: "sandbox.outOfDate" });
+      expect(wordIn("en", m)).toContain(UPDATE_COMMAND);
+    }
   });
 
   test("the status carries no secret", async () => {

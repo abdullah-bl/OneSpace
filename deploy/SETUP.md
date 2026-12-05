@@ -236,7 +236,7 @@ isolation runtime: `runc` is plain Docker, weaker than gVisor (`runsc`, step 4b)
 ## 12. Security notes
 
 - **The sandbox runner is effectively root on the host.** It uses the Docker socket, so never publish its port. Keep `SANDBOX_SECRET` long and private.
-- **Each analysis run** has no network, a read-only root filesystem and a non-root user, with every capability dropped and memory, CPU and time limits. For stronger isolation, install gVisor (`runsc`, step 4b). The runner uses it automatically when Docker has it; `SANDBOX_REQUIRE_GVISOR=on` refuses runs without it.
+- **Each analysis run** has no network, a read-only root filesystem and a non-root user, with every capability dropped and memory, CPU and time limits. For stronger isolation, install gVisor (`runsc`, step 4b). The runner uses it automatically when Docker has it; `SANDBOX_REQUIRE_GVISOR=on` refuses runs without it. A session (one container per chat and person that keeps its variables) has the same isolation and limits for its whole life, ends after 20 minutes idle or 2 hours, and does not survive a restart of the sandbox service.
 - **Secrets stay on the server.** API keys, connection strings and auth headers entered in the app are kept there and never shown again, in the browser or to the model.
 - **Disabling an employee** signs them out of every device at once. A temporary password ends their other sessions too.
 - **The audit log** («سجل التدقيق») records admin actions (including added employees and temporary passwords), file access in sensitive spaces, every data-source query and every assistant action.

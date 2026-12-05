@@ -4,19 +4,25 @@
 //   GET  /health  → { ok, docker, image, runtime, runtimeError?, requireGvisor, gvisor, runner, imageVersion, features, checks }
 //                   (no secret needed, no details leaked)
 //   POST /run     → RunResult                                 (Authorization: Bearer $SANDBOX_SECRET)
-//        body: { code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb } }
+//        body: { code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb }, bridge? }
+//   POST   /sessions/:key/run → SessionRunResult (RunResult + session: "new"|"continued", …)   (secret)
+//        body: as /run; a file the session already has may be sent as { name, sha256 } (sessions.ts)
+//   DELETE /sessions/:key     → { ended }                                                       (secret)
+//   GET    /sessions          → { sessions: [{ key, ageMs, idleMs, busy, runs, memoryBytes, memoryLimitBytes }], max } (secret)
 
 import { timingSafeEqual } from "node:crypto";
 import { loadConfig, type Config } from "./config";
 import { BadRequest, RuntimeUnavailable, dockerAvailable, gvisorRequiredError, imageInfo, removeStaleContainers, resolveRuntime, runInContainer, setDockerHost } from "./docker";
 import { checkGvisor, type GvisorCheck } from "./gvisor";
+import { SESSION_KEY, SessionRefused, Sessions } from "./sessions";
 
 /**
  * This runner's API version. Bump it whenever the API changes (a route, or a request or result field
  * the app relies on); the app (app/onebase/lib/sandboxHealth.ts) holds the version it needs and says
- * "out of date" below it. 1: /health reports the versions; /run takes `bridge`.
+ * "out of date" below it. 1: /health reports the versions; /run takes `bridge`. 2: sessions
+ * (/sessions/:key/run, DELETE /sessions/:key, GET /sessions; plans/23 step 3).
  */
-export const RUNNER_PROTOCOL = 1;
+export const RUNNER_PROTOCOL = 2;
 
 function authorized(req: Request, secret: string): boolean {
   const header = req.headers.get("authorization") ?? "";
@@ -49,7 +55,9 @@ const GVISOR_RECHECK_MS = 60_000;
 
 export async function startServer(cfg: Config = loadConfig(), opts: { checkGvisor?: typeof checkGvisor } = {}) {
   setDockerHost(cfg.dockerHost);
-  await removeStaleContainers().catch(() => {});
+  // No run or session survives a restart: every container with this instance's label goes, sessions
+  // included, and this instance's session folders with them (sessions are kept in memory only).
+  await removeStaleContainers(cfg).catch(() => {});
   // Under runsc: does the bridge work (--host-uds=open)? Checked once at start-up; an undecided answer
   // is asked again in the background from /health. Without runsc, `gvisor` stays null.
   const check = opts.checkGvisor ?? checkGvisor;
@@ -74,8 +82,18 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
     console.log(`gVisor: the bridge ${bridge}; host-uds ${first.hostUds ?? "not in runtimeArgs"}, by ${first.by}`);
   }
   const limit = semaphore(Math.max(1, cfg.maxConcurrency));
+  // A session's runs share the same limit on containers running code at once.
+  const sessions = new Sessions(cfg, limit);
+  sessions.resetFolder();
   const maxBody = Math.ceil(cfg.maxInputMb * 1024 * 1024 * 1.4) + 2 * 1024 * 1024;
-  return Bun.serve({
+  const failure = (e: unknown) => {
+    if (e instanceof BadRequest) return json({ error: e.message }, 400);
+    if (e instanceof SessionRefused) return json({ error: e.message, reason: e.reason, ...e.extra }, e.status);
+    if (e instanceof RuntimeUnavailable) return json({ error: e.message, ...(e.reason ? { reason: e.reason } : {}) }, 503);
+    console.error("run failed:", e);
+    return json({ error: "run failed" }, 500);
+  };
+  const server = Bun.serve({
     hostname: cfg.host,
     port: cfg.port,
     maxRequestBodySize: maxBody,
@@ -127,20 +145,46 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
         try {
           return json(await limit(() => runInContainer(cfg, body)));
         } catch (e) {
-          if (e instanceof BadRequest) return json({ error: e.message }, 400);
-          if (e instanceof RuntimeUnavailable) return json({ error: e.message, ...(e.reason ? { reason: e.reason } : {}) }, 503);
-          console.error("run failed:", e);
-          return json({ error: "run failed" }, 500);
+          return failure(e);
+        }
+      }
+      if (url.pathname === "/sessions" && req.method === "GET") {
+        if (!authorized(req, cfg.secret)) return json({ error: "unauthorized" }, 401);
+        return json({ sessions: await sessions.list(), max: cfg.sessions.max });
+      }
+      const m = /^\/sessions\/([^/]+)(\/run)?$/.exec(url.pathname);
+      if (m && ((m[2] && req.method === "POST") || (!m[2] && req.method === "DELETE"))) {
+        if (!authorized(req, cfg.secret)) return json({ error: "unauthorized" }, 401);
+        let key = "";
+        try {
+          key = decodeURIComponent(m[1]!);
+        } catch {}
+        if (!SESSION_KEY.test(key)) return json({ error: "session key is malformed" }, 400);
+        if (req.method === "DELETE") return json({ ended: await sessions.delete(key) });
+        let body: any;
+        try {
+          body = await req.json();
+        } catch {
+          return json({ error: "invalid JSON" }, 400);
+        }
+        try {
+          return json(await sessions.run(key, body));
+        } catch (e) {
+          return failure(e);
         }
       }
       return json({ error: "not found" }, 404);
     },
   });
+  return Object.assign(server, { sessions });
 }
 
 if (import.meta.main) {
   const cfg = loadConfig();
   const server = await startServer(cfg);
+  // A clean stop ends the sessions (a crash leaves them to the next start-up's cleanup).
+  for (const sig of ["SIGTERM", "SIGINT"] as const)
+    process.once(sig, () => void server.sessions.endAll().finally(() => process.exit(0)));
   const runtime = await resolveRuntime(cfg).catch((e) => `UNAVAILABLE (${e.message})`);
   console.log(`sandbox-runner (protocol ${RUNNER_PROTOCOL}) on http://${server.hostname}:${server.port} engine=${cfg.dockerHost ?? "default"} image=${cfg.image} runtime=${runtime}`);
 }

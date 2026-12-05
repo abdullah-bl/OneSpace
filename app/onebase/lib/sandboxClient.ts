@@ -2,6 +2,8 @@
 // Docker: it sends the code and the exported input bytes, and gets stdout + /output back.
 
 import { keyed, msg } from "./say";
+// (A cycle with sandboxHealth.ts, which reads sandboxConfig; UPDATE_COMMAND is only read at call time.)
+import { UPDATE_COMMAND } from "./sandboxHealth";
 
 export type SandboxLimits = { timeoutMs: number; memoryMb: number; cpus: number; pids: number; outputMb: number };
 
@@ -45,13 +47,17 @@ export function bridgeUrl(): string | null {
   return base ? `${base}/sandbox/bridge` : null;
 }
 
-export async function callSandbox(req: { code: string; files: { name: string; b64: string }[]; limits: Partial<SandboxLimits>; bridge?: { url: string; token: string } }): Promise<SandboxResult> {
+type RunBody = { code: string; limits: Partial<SandboxLimits>; bridge?: { url: string; token: string } };
+
+/** POSTs a run to the runner; the runner's refusals become SandboxUnavailable in the reader's language
+ *  where they have a key. `onRefused` sees a refusal first (sessions: missing files). */
+async function post(path: string, req: RunBody & { files: unknown[] }, onRefused?: (status: number, body: any) => void): Promise<any> {
   const cfg = sandboxConfig();
   if (!cfg) throw new SandboxUnavailable("بيئة التحليل غير مفعّلة على الخادم بعد؛ أبلغ مدير المنصة.");
   const timeout = (req.limits.timeoutMs ?? 60_000) + 90_000;
   let res: Response;
   try {
-    res = await fetch(`${cfg.url}/run`, {
+    res = await fetch(`${cfg.url}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.secret}` },
       body: JSON.stringify(req),
@@ -61,8 +67,54 @@ export async function callSandbox(req: { code: string; files: { name: string; b6
     throw new SandboxUnavailable("تعذّر الوصول إلى بيئة التحليل الآن؛ أعد المحاولة بعد قليل، وإن تكرر فأبلغ مدير المنصة.");
   }
   const body: any = await res.json().catch(() => null);
+  if (!res.ok) onRefused?.(res.status, body);
   // plans/23 step 2: the runner requires gVisor (SANDBOX_REQUIRE_GVISOR=on) and doesn't have it.
   if (res.status === 503 && body?.reason === "gvisorRequired") throw new SandboxUnavailable(keyed(msg("sandbox.gvisorRequiredRun")));
   if (!res.ok || !body) throw new SandboxUnavailable(`رفضت بيئة التحليل الطلب (${res.status}${body?.error ? `: ${body.error}` : ""})`);
-  return body as SandboxResult;
+  return body;
+}
+
+export async function callSandbox(req: RunBody & { files: { name: string; b64: string }[] }): Promise<SandboxResult> {
+  return (await post("/run", req)) as SandboxResult;
+}
+
+// ---------------------------------------------------------------- sessions (plans/23 step 3)
+
+/** A session run's result: a one-shot result, plus whether the session is new (nothing from earlier
+ *  runs is there) or continued, the files it wrote into /input, and the /output files gone since. */
+export type SandboxSessionResult = SandboxResult & {
+  session: "new" | "continued";
+  received: string[];
+  removed: string[];
+  /** The cell's error in one line (the traceback is in stderr). */
+  exception?: string;
+  /** Set when this run ended the session (timeout, out of memory…): the next run starts a new one. */
+  sessionEnded?: string;
+};
+
+/** The session doesn't have these files (it is new, or they changed): send them again with their data. */
+export class SessionFilesMissing extends Error {
+  constructor(
+    readonly missing: string[],
+    readonly session: "new" | "continued",
+  ) {
+    super(`the session needs these files: ${missing.join(", ")}`);
+  }
+}
+
+/**
+ * A run in the session `key` (an opaque hash the app makes from workspace + chat + person; the runner
+ * never sees names). A file the session already has goes as `{ name, sha256 }` only; when the session
+ * lacks one this throws SessionFilesMissing, and the caller sends those with `b64`.
+ */
+export async function callSession(
+  key: string,
+  req: RunBody & { files: ({ name: string; b64: string } | { name: string; sha256: string })[] },
+): Promise<SandboxSessionResult> {
+  return (await post(`/sessions/${encodeURIComponent(key)}/run`, req, (status, body) => {
+    if (status === 409 && body?.reason === "missingFiles") throw new SessionFilesMissing(Array.isArray(body.missing) ? body.missing.map(String) : [], body.session === "continued" ? "continued" : "new");
+    if (status === 503 && body?.reason === "sessionsFull") throw new SandboxUnavailable(keyed(msg("sandbox.sessionsFull")));
+    // A runner or image from before sessions: the same sentence the admin console shows.
+    if ((status === 503 && body?.reason === "sessionsUnsupported") || status === 404) throw new SandboxUnavailable(keyed(msg("sandbox.outOfDate", { command: UPDATE_COMMAND })));
+  })) as SandboxSessionResult;
 }

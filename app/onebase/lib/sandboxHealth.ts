@@ -9,10 +9,12 @@
 
 import { sandboxConfig } from "./sandboxClient";
 
-/** The runner API this app needs (sandbox-runner/src/server.ts RUNNER_PROTOCOL). */
-export const EXPECTED_RUNNER = 1;
-/** The run image this app needs (sandbox-runner/image/Dockerfile, label onespace.sandbox.version). */
-export const EXPECTED_IMAGE = 6;
+/** The runner API this app needs (sandbox-runner/src/server.ts RUNNER_PROTOCOL). 2: sessions (plans/23 step 3). */
+export const EXPECTED_RUNNER = 2;
+/** The run image this app needs (sandbox-runner/image/Dockerfile, label onespace.sandbox.version). 7: sessions. */
+export const EXPECTED_IMAGE = 7;
+/** The runner protocol that has sessions; with an image that lists the "sessions" feature. */
+export const SESSIONS_RUNNER = 2;
 /** What fixes "out of date": run in deploy/ (it rebuilds the runner and the run image together). */
 export const UPDATE_COMMAND = "docker compose up -d --build";
 
@@ -22,7 +24,7 @@ export const GVISOR_DOC = "deploy/SETUP.md, 4b";
 /** gvisorMissing: the runner requires gVisor (SANDBOX_REQUIRE_GVISOR=on) and the runtime isn't runsc, so nothing runs. */
 export type SandboxState = "working" | "outOfDate" | "unreachable" | "unconfigured" | "gvisorMissing";
 /** What is older than the app needs. */
-export type SandboxOld = "runner" | "image" | "checks" | "bridge";
+export type SandboxOld = "runner" | "image" | "checks" | "bridge" | "sessions";
 
 export type SandboxStatus = {
   state: SandboxState;
@@ -39,6 +41,9 @@ export type SandboxStatus = {
   doc: string;
   /** made tools (run_tool) can run: a runner and image with the bridge and the isolation check. */
   bridge: boolean;
+  /** Sessions (plans/23 step 3) can run: runner protocol 2 and an image with the "sessions" feature.
+   *  Without them one-shot runs (`/run`) still work, on an older runner too. */
+  sessions: boolean;
   runner: number | null;
   imageVersion: number | null;
   expected: { runner: number; image: number };
@@ -53,7 +58,7 @@ const num = (x: unknown): number | null => (typeof x === "number" && Number.isFi
  * versions existed sends none of the fields: it is out of date on every count.
  */
 export function judgeHealth(body: unknown, opts: { configured: boolean; now?: number }): SandboxStatus {
-  const base = { old: [] as SandboxOld[], runtime: null, weak: false, requireGvisor: false, gvisorBridge: null, doc: GVISOR_DOC, bridge: false, runner: null, imageVersion: null, expected: { runner: EXPECTED_RUNNER, image: EXPECTED_IMAGE }, command: UPDATE_COMMAND, checkedAt: opts.now ?? Date.now() };
+  const base = { old: [] as SandboxOld[], runtime: null, weak: false, requireGvisor: false, gvisorBridge: null, doc: GVISOR_DOC, bridge: false, sessions: false, runner: null, imageVersion: null, expected: { runner: EXPECTED_RUNNER, image: EXPECTED_IMAGE }, command: UPDATE_COMMAND, checkedAt: opts.now ?? Date.now() };
   if (!opts.configured) return { ...base, state: "unconfigured" };
   const h = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   // No reply, or the runner can't reach its container engine / runtime: nothing runs.
@@ -68,13 +73,15 @@ export function judgeHealth(body: unknown, opts: { configured: boolean; now?: nu
   if (!checks) old.push("checks");
   const bridge = (runner ?? 0) >= 1 && checks && features.includes("bridge");
   if (!bridge) old.push("bridge");
+  const sessions = (runner ?? 0) >= SESSIONS_RUNNER && checks && features.includes("sessions");
+  if (!sessions) old.push("sessions");
   const runtime = h.runtime;
   // plans/23 step 2 (a runner from before it sends neither field: not required, nothing known).
   const requireGvisor = h.requireGvisor === true;
   const g = runtime === "runsc" && h.gvisor && typeof h.gvisor === "object" ? (h.gvisor as Record<string, unknown>) : null;
   const gvisorBridge = typeof g?.bridge === "boolean" ? g.bridge : null;
   const state: SandboxState = requireGvisor && runtime !== "runsc" ? "gvisorMissing" : old.length ? "outOfDate" : "working";
-  return { ...base, state, old, runtime, weak: !!runtime && runtime !== "runsc", requireGvisor, gvisorBridge, bridge, runner, imageVersion };
+  return { ...base, state, old, runtime, weak: !!runtime && runtime !== "runsc", requireGvisor, gvisorBridge, bridge, sessions, runner, imageVersion };
 }
 
 const FRESH_MS = 30_000;

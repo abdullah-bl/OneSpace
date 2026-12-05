@@ -14,6 +14,8 @@ export const sandboxEn = {
   "sandbox.old.image": "the run image",
   "sandbox.old.checks": "the isolation check",
   "sandbox.old.bridge": "the connection made tools need",
+  "sandbox.old.sessions": "keeping variables between runs",
+  "sandbox.sessionsFull": "The analysis environment is busy right now. Try again in a moment.",
   "sandbox.plainStillWork": "Plain analysis works; made tools don't until it's updated.",
   "sandbox.unreachableBody": "The app can't reach the runner, so file analysis doesn't work. Check it on the server with {command}.",
   "sandbox.unconfiguredBody": "SANDBOX_URL and SANDBOX_SECRET aren't set on the server, so file analysis doesn't work.",

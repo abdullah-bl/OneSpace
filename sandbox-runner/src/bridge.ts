@@ -9,7 +9,7 @@
 // The socket closes with the run, and OneSpace refuses the token after it.
 
 import { createServer, type Server, type Socket } from "node:net";
-import { chmodSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 export type BridgeSpec = { url: string; token: string };
@@ -39,11 +39,16 @@ const line = (x: unknown) => JSON.stringify(x) + "\n";
 /**
  * Opens the run's bridge socket in `dir/bridge/` (to be mounted read-only at /bridge). Returns the
  * directory and a close function. `limits` is for tests.
+ *
+ * A session (plans/23) mounts its `bridge/` directory once, when the session starts, and each run that
+ * carries a bridge opens its own socket there with that run's token; close() removes the socket, so
+ * between runs there is no socket and nothing holds a token.
  */
 export async function openBridge(dir: string, spec: BridgeSpec, limits = BRIDGE_LIMITS): Promise<{ dir: string; close: () => Promise<void>; calls: () => number }> {
   const bridgeDir = join(dir, "bridge");
-  mkdirSync(bridgeDir, { mode: 0o755 });
+  mkdirSync(bridgeDir, { mode: 0o755, recursive: true });
   const path = join(bridgeDir, SOCKET_NAME);
+  rmSync(path, { force: true });
   let calls = 0;
   let closed = false;
   const open = new Set<Socket>();
@@ -104,6 +109,7 @@ export async function openBridge(dir: string, spec: BridgeSpec, limits = BRIDGE_
       closed = true;
       for (const s of open) s.destroy();
       await new Promise<void>((r) => server.close(() => r()));
+      rmSync(path, { force: true });
     },
   };
 }
