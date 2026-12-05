@@ -1181,6 +1181,8 @@ function shapeProposal(p: ProposalDoc, now: number) {
     display: p.display ?? null,
     tier: p.tier ?? null,
     auto: !!p.auto,
+    // «تراجع»: what ran without asking, and a connector's database write (plans/21 §5) however it ran.
+    undoable: state === "executed" && (!!p.auto || !!(p.undo as ToolResult["undo"] | undefined)?.connector),
     artifactIds: p.artifactIds ?? [],
   };
 }
@@ -1258,8 +1260,8 @@ export const turnContext = internalQuery({
       const outputs = await outputIndex(ctx, turn.threadId, listSpaces);
       if (outputs) context.push(outputs);
     }
-    // External data sources this employee may read (only if the agent and level allow the tool).
-    if (levelTools(level, agentTools(agent.config)).includes("query_source")) {
+    // Connectors this employee may use (only if the agent and level allow the tool), plans/21 §5.
+    if (levelTools(level, agentTools(agent.config)).includes("connect")) {
       const sources = sourcesContext(await sourcesFor(ctx, turn.userId, shared ? meta.spaceId : undefined));
       if (sources) context.push(sources);
     }
@@ -1868,7 +1870,7 @@ export const runTurn = internalAction({
           // doesn't redo their work. Thinking only if the user asked for «عميق». If a part failed,
           // the merge keeps its tools to fill the gap.
           if (c.turn.effort !== "deep") think = false;
-          if (parts.every((p) => p.ok)) for (const n of [...allowed]) if (!registry[n]!.requiresConfirmation || n === "run_analysis") allowed.delete(n);
+          if (parts.every((p) => p.ok)) for (const n of [...allowed]) if ((!registry[n]!.requiresConfirmation && !registry[n]!.classify) || n === "run_analysis") allowed.delete(n);
           for (const p of parts) {
             usage = { prompt: usage.prompt + p.usage.prompt, completion: usage.completion + p.usage.completion };
             toolRuns.push({ name: "subagent", label: `جزء: ${p.goal}`, args: { agent: p.agent }, ok: p.ok, summary: p.text.slice(0, 200) });
@@ -2081,20 +2083,28 @@ export const runTurn = internalAction({
             // table tools): turned back at once with the fix, so the model retries in this answer.
             plans.push({ tc, tool, kind: "refused", content: pageScriptProblem(tool.name, tc.args)! });
             toolRuns.push({ name: tool.name, label: tool.label, args: null, ok: false, summary: "أُعيد للتعديل" });
-          } else if (tool.requiresConfirmation) {
-            const size = JSON.stringify(tc.args ?? null).length;
-            // An app's files are one output with versions (plans/13): its edits don't use up the turn's actions.
-            const isApp = tool.name === "write_app";
-            const counted = proposals.length + autoRuns.filter((r) => r.tool !== "write_app").length;
-            if ((tc.args as any)?.__invalid !== undefined || size > (isApp ? MAX_APP_ARGS : MAX_PROPOSAL_ARGS) || (!isApp && counted >= MAX_PROPOSALS_PER_TURN)) {
-              plans.push({ tc, tool, kind: "refused", content: "لم يُقترح هذا الإجراء: الوسائط غير صالحة أو كثيرة." });
-              toolRuns.push({ name: tool.name, label: tool.label, args: null, ok: false, summary: "اقتراح مرفوض" });
-              continue;
-            }
-            // What the card must show and pin, filled in by the server (publish_output: version, grants).
-            if (tool.prepare) (tc as { args: unknown }).args = await tool.prepare(tctx, tc.args as any).catch(() => tc.args);
-            plans.push({ tc, tool, kind: "write" });
-          } else plans.push({ tc, tool, kind: "read" });
+          } else {
+            // A read or a write: fixed per tool, or decided by code per call (plans/21 §5: a
+            // connector's tool, by the permission the admin set; never by the model).
+            const kind = await callKind(tool, tctx, tc.args);
+            if (typeof kind === "object") {
+              plans.push({ tc, tool, kind: "refused", content: refusedCall(kind.refused) });
+              toolRuns.push({ name: tool.name, label: tool.label, args: null, ok: false, summary: kind.refused.slice(0, 200) });
+            } else if (kind === "write") {
+              const size = JSON.stringify(tc.args ?? null).length;
+              // An app's files are one output with versions (plans/13): its edits don't use up the turn's actions.
+              const isApp = tool.name === "write_app";
+              const counted = proposals.length + autoRuns.filter((r) => r.tool !== "write_app").length;
+              if ((tc.args as any)?.__invalid !== undefined || size > (isApp ? MAX_APP_ARGS : MAX_PROPOSAL_ARGS) || (!isApp && counted >= MAX_PROPOSALS_PER_TURN)) {
+                plans.push({ tc, tool, kind: "refused", content: "لم يُقترح هذا الإجراء: الوسائط غير صالحة أو كثيرة." });
+                toolRuns.push({ name: tool.name, label: tool.label, args: null, ok: false, summary: "اقتراح مرفوض" });
+                continue;
+              }
+              // What the card must show and pin, filled in by the server (publish_output: version, grants).
+              if (tool.prepare) (tc as { args: unknown }).args = await tool.prepare(tctx, tc.args as any).catch(() => tc.args);
+              plans.push({ tc, tool, kind: "write" });
+            } else plans.push({ tc, tool, kind: "read" });
+          }
         }
         // Reads run together; their results are applied below in call order, so source numbers are stable.
         const reads = await Promise.all(
@@ -2180,13 +2190,17 @@ export const runTurn = internalAction({
               if (tool!.name === "run_analysis") sandboxRuns++;
               const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: tool!.label });
               try {
-                const out = await tool!.run({ ...tctx, expectVersion: await baseVersionOf(tool!, tc.args) }, tc.args as any);
+                const out = await tool!.run({ ...tctx, expectVersion: await baseVersionOf(tool!, tc.args), approved: "auto" }, tc.args as any);
                 if (out.failed) throw new Error(out.content);
                 const target = tool!.edits?.(tc.args as any);
                 if (target && out.version !== undefined) savedHere.set(target, out.version);
                 autoRuns.push({ tool: tool!.name, label: tool!.label, args: tc.args, result: out.content, display: out.display, artifactIds: out.artifactIds ?? [], undo: out.undo ?? null, spaceIds: out.spaceIds ?? [] });
                 for (const sid of out.spaceIds ?? []) touch(sid);
-                content = out.content + "\n\n(نُفّذ مباشرة لأنه في مساحة المستخدم الخاصة، ويستطيع التراجع عنه. لا تطلب منه الضغط على «نفّذ».)";
+                content =
+                  out.content +
+                  (tool!.name === "connect"
+                    ? `\n\n(نُفّذ مباشرة لأن مدير النظام جعل هذه الأداة «مسموحة دائماً»${out.undo ? "، ويستطيع الموظف التراجع عنه" : ""}. لا تطلب منه الضغط على «نفّذ».)`
+                    : "\n\n(نُفّذ مباشرة لأنه في مساحة المستخدم الخاصة، ويستطيع التراجع عنه. لا تطلب منه الضغط على «نفّذ».)");
                 toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: true, summary: (out.display ?? out.content).slice(0, 200) });
                 await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: true, detail: out.display });
               } catch (err) {
@@ -2239,6 +2253,20 @@ const MAX_QUERY = 600;
 /** The person's own message asks for a skill ("اكتبها كمهارة", "save as a skill", a SKILL.md). */
 export function asksForSkill(question: string) {
   return /(مهار[ةه]|مهاراتي|\bskill\b|SKILL\.md)/i.test(question);
+}
+
+/**
+ * Whether a call reads or writes. Most tools are one or the other; a tool with `classify` (connect,
+ * plans/21 §5) is decided per call by code. A failure to decide refuses (never runs as a read).
+ */
+async function callKind(tool: AppTool, t: ToolContext, args: unknown): Promise<"read" | "write" | { refused: string }> {
+  if (tool.classify) return await tool.classify(t, args as any).catch((e) => ({ refused: e instanceof Error ? e.message : String(e) }));
+  return tool.requiresConfirmation ? "write" : "read";
+}
+
+/** What the model hears when code refused a call outright (a connector tool blocked or not available). */
+export function refusedCall(reason: string) {
+  return `لم يُنفَّذ ولم يتغيّر شيء: ${reason}. لا تقل للموظف إنك نفّذته ولا تعرض عليه بطاقة. أخبره بإيجاز بما تعذّر ولماذا، وإن كان قراراً إدارياً فهو لمدير النظام.`;
 }
 
 /** What the model hears when a write it asked for can't be done by this person at all (tiers.resolve). */
@@ -2352,7 +2380,9 @@ async function runPart(
         res.toolCalls.map(async (tc) => {
           if (!offered.includes(tc.name)) return `الأداة ${tc.name} غير متاحة في هذا الجزء.`;
           const tool = registry[tc.name]!;
-          if (tool.requiresConfirmation) {
+          const kind = await callKind(tool, tctx, tc.args);
+          if (typeof kind === "object") return refusedCall(kind.refused);
+          if (kind === "write") {
             const tier: Resolution = await ctx.runQuery(internal.tiers.resolve, {
               userId,
               tool: tool.name,
@@ -2365,7 +2395,7 @@ async function runPart(
             if (sandboxRuns >= 2) return "بلغ هذا الجزء حدّ التشغيلات. اكتب نتيجتك مما لديك.";
             sandboxRuns++;
             try {
-              const out = await tool.run(tctx, tc.args as any);
+              const out = await tool.run({ ...tctx, approved: "auto" }, tc.args as any);
               if (out.failed) return `فشلت الأداة ولم يتغيّر شيء: ${out.content}`;
               o.autoRuns.push({ tool: tool.name, label: tool.label, args: tc.args, result: out.content, display: out.display, artifactIds: out.artifactIds ?? [], undo: out.undo ?? null, spaceIds: out.spaceIds ?? [] });
               for (const sid of out.spaceIds ?? []) o.touch(sid);
@@ -2528,7 +2558,7 @@ export const claimProposal = internalMutation({
     if ((agent.agentId ?? undefined) !== (p.agentId ?? undefined)) return await fail("تغيّر وكيل المحادثة منذ الاقتراح");
     const tool = Object.hasOwn(registry, p.tool) ? registry[p.tool] : undefined;
     const memoryTool = PERSONAL_TOOLS.includes(p.tool) || (MEMORY_TOOLS.includes(p.tool) && (await memoryOn(ctx, userId, meta)));
-    if (!tool || !tool.requiresConfirmation || !(memoryTool || agentTools(agent.config).includes(p.tool))) return await fail("هذه الأداة لم تعد متاحة لهذا الوكيل");
+    if (!tool || !(tool.requiresConfirmation || tool.classify) || !(memoryTool || agentTools(agent.config).includes(p.tool))) return await fail("هذه الأداة لم تعد متاحة لهذا الوكيل");
     if (isSharedThread(meta) && SHARED_CHAT_BLOCKED.has(p.tool)) return await fail("هذه الأداة لا تعمل في المحادثة المشتركة");
     // plans/18: an edit runs only on the version it was based on (the write checks again, atomically).
     const target = editTarget(p.tool, p.args);
@@ -2558,11 +2588,21 @@ async function moveLaterEdits(ctx: MutationCtx, done: Doc<"proposals">, version:
 }
 
 export const finishProposal = internalMutation({
-  args: { proposalId: v.id("proposals"), ok: v.boolean(), result: v.string(), display: v.optional(v.string()), artifactIds: v.array(v.string()), spaceIds: v.array(v.string()), version: v.optional(v.number()) },
+  args: {
+    proposalId: v.id("proposals"),
+    ok: v.boolean(),
+    result: v.string(),
+    display: v.optional(v.string()),
+    artifactIds: v.array(v.string()),
+    spaceIds: v.array(v.string()),
+    version: v.optional(v.number()),
+    // plans/21 §5: a connector's database write keeps the rows as they were, so «تراجع» can put them back.
+    undo: v.optional(v.any()),
+  },
   handler: async (ctx, a) => {
     const p = await ctx.db.get(a.proposalId);
     if (!p || p.state !== "running") return null;
-    await ctx.db.patch(p._id, { state: a.ok ? "executed" : "failed", result: a.result.slice(0, MAX_RUN_RESULT), display: a.display?.slice(0, 500), artifactIds: a.artifactIds });
+    await ctx.db.patch(p._id, { state: a.ok ? "executed" : "failed", result: a.result.slice(0, MAX_RUN_RESULT), display: a.display?.slice(0, 500), artifactIds: a.artifactIds, ...(a.ok && a.undo?.connector ? { undo: { connector: a.undo.connector } } : {}) });
     if (a.ok && a.version !== undefined) await moveLaterEdits(ctx, p, a.version);
     let messageId: string | null = null;
     const tool = Object.hasOwn(registry, p.tool) ? registry[p.tool] : undefined;
@@ -2620,6 +2660,8 @@ export const confirmProposal = action({
       agentId: proposal.agentId ?? undefined,
       sharedSpaceId: (claim.sharedSpaceId as Id<"spaces"> | null) ?? undefined,
       expectVersion: claim.baseVersion,
+      // The person pressed «نفّذ» on this very proposal (claimed above, once).
+      approved: "user",
     };
     let ok = true;
     let result: string;
@@ -2627,6 +2669,7 @@ export const confirmProposal = action({
     let artifactIds: string[] = [];
     let spaceIds: string[] = [];
     let version: number | undefined;
+    let undo: ToolResult["undo"] | undefined;
     try {
       const out = await tool.run(tctx, proposal.args);
       // A refused write (ToolResult.failed) is a failure on the card too, not «تم».
@@ -2636,11 +2679,12 @@ export const confirmProposal = action({
       artifactIds = out.artifactIds ?? [];
       spaceIds = out.spaceIds ?? [];
       version = out.version;
+      undo = out.undo;
     } catch (err) {
       ok = false;
       result = err instanceof Error ? err.message.replace(/^.*Uncaught (OneBaseError: )?/, "") : String(err);
     }
-    await ctx.runMutation(internal.chat.finishProposal, { proposalId: proposal.id, ok, result, display, artifactIds, spaceIds, version });
+    await ctx.runMutation(internal.chat.finishProposal, { proposalId: proposal.id, ok, result, display, artifactIds, spaceIds, version, ...(undo?.connector ? { undo: JSON.parse(JSON.stringify({ connector: undo.connector })) } : {}) });
     return { ok, result, artifactIds };
   },
 });
@@ -2658,8 +2702,18 @@ export const undo = mutation({
     const p = id ? await ctx.db.get(id) : null;
     if (!p || p.userId !== me.userId) throw new Denied();
     await useThread(ctx, me.userId, p.threadId, "write");
-    if (!p.auto || p.state !== "executed") throw new OneBaseError("لا يمكن التراجع عن هذا الإجراء");
     const u = (p.undo ?? {}) as NonNullable<ToolResult["undo"]>;
+    if (!(p.auto || u.connector) || p.state !== "executed") throw new OneBaseError("لا يمكن التراجع عن هذا الإجراء");
+    if (u.connector) {
+      // plans/21 §5: rows in an outside database, put back by an action (it reaches the network).
+      // Marked undone now; a failure puts the card back and says why in the chat (undoFailed).
+      const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", p.threadId)).unique();
+      const spaceId = meta && isSharedThread(meta) ? meta.spaceId : undefined;
+      await ctx.db.patch(p._id, { state: "undone", undoneAt: Date.now() });
+      await ctx.scheduler.runAfter(0, internal.dataSources.runUndo, { proposalId: p._id, userId: me.userId, undo: u.connector, ...(spaceId ? { spaceId } : {}) });
+      await writeAudit(ctx, { userId: me.userId, action: "ai.undo", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, connector: u.connector.sourceId, target: u.connector.write.table } });
+      return { kept: [] as string[] };
+    }
     if (u.deleteMemories?.length) await undoMemories(ctx, me.userId, u.deleteMemories);
     if (u.deleteSkills?.length) await undoSkills(ctx, me.userId, u.deleteSkills);
     if (u.deleteLists?.length || u.lists) await undoLists(ctx, me.userId, { deleteLists: u.deleteLists, ...(u.lists ?? {}) });
@@ -2705,6 +2759,18 @@ export const undo = mutation({
     await ctx.db.patch(p._id, { state: "undone", undoneAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "ai.undo", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, kept: kept.join("، ") || null } });
     return { kept };
+  },
+});
+
+/** A connector's undo didn't go through (dataSources.runUndo): the action counts as done again, and the chat says why. */
+export const undoFailed = internalMutation({
+  args: { proposalId: v.id("proposals"), reason: v.string() },
+  handler: async (ctx, { proposalId, reason }) => {
+    const p = await ctx.db.get(proposalId);
+    if (!p || p.state !== "undone") return;
+    await ctx.db.patch(p._id, { state: "executed", undoneAt: undefined });
+    const messageId = await ctx.components.chat.saveMessage({ threadId: p.threadId, role: "assistant", text: `⚠️ تعذّر التراجع: ${p.label.replace(/…$/, "")}\n${reason}` });
+    await ctx.db.insert("messageMeta", { messageId, threadId: p.threadId, userId: p.userId, citations: [], toolRuns: [], abstained: false, agentId: p.agentId, agentVersion: p.agentVersion });
   },
 });
 

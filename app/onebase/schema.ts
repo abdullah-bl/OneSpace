@@ -690,9 +690,10 @@ export default defineSchema({
   }).index("by_due", ["enabled", "nextRunAt"]),
   syncedFiles: defineTable({ syncId: v.id("folderSyncs"), relPath: v.string(), fileId: v.id("files"), size: v.number(), mtime: v.number(), sha256: v.string() }).index("by_sync_path", ["syncId", "relPath"]),
 
-  // External data sources (dataSources.ts): databases, systems' REST APIs and search engines an
-  // admin connected. Read only; the secret part of `config` never leaves the server. Agents reach
-  // them through the query_source tool, limited by the source's visibility and the employee's level.
+  // Connectors («الموصّلات», dataSources.ts; the table keeps its old name): databases, systems'
+  // REST APIs, search engines and MCP servers an admin connected. The secret part of `config` never
+  // leaves the server. Agents reach them through the connect tool, limited by the connector's
+  // visibility, the employee's level and each tool's permission (allow / ask / block).
   dataSources: defineTable({
     name: v.string(),
     kind: v.union(v.literal("postgres"), v.literal("mysql"), v.literal("sqlite"), v.literal("http"), v.literal("search"), v.literal("mcp")),
@@ -706,6 +707,38 @@ export default defineSchema({
     }),
     schemaHint: v.string(), // tables and columns (databases) or endpoints (http), shown to the model
     rowLimit: v.number(),
+    // plans/21 §5, connectors: the tools pinned at the last «افحص», each with its group and the
+    // admin's permission (lib/connectorTools.ts). Missing = a source from before connectors: its
+    // reading tools stay allowed and nothing else exists until «افحص» (then new tools are blocked).
+    // `pinnedAt` missing = never checked: a new connector's first check takes the defaults by group.
+    toolset: v.optional(
+      v.object({
+        pinnedAt: v.optional(v.number()),
+        tools: v.array(
+          v.object({
+            name: v.string(),
+            title: v.string(),
+            description: v.string(),
+            inputSchema: v.optional(v.any()),
+            group: v.union(v.literal("read"), v.literal("change"), v.literal("delete")),
+            permission: v.union(v.literal("allow"), v.literal("ask"), v.literal("block")),
+            hash: v.string(),
+            review: v.optional(v.union(v.literal("new"), v.literal("changed"))),
+            undo: v.boolean(),
+            op: v.optional(v.union(v.literal("query"), v.literal("add"), v.literal("edit"), v.literal("delete"), v.literal("get"), v.literal("post"), v.literal("put"), v.literal("patch"), v.literal("remove"), v.literal("search"))),
+            table: v.optional(v.string()),
+            columns: v.optional(v.array(v.string())),
+            key: v.optional(v.array(v.string())),
+            path: v.optional(v.string()),
+          }),
+        ),
+      }),
+    ),
+    writeLimit: v.optional(v.number()), // the most rows one database edit/delete/add may change (default 20)
+    // Who the connector runs as. "shared" (missing = shared): one credential (config) for everyone
+    // allowed to use it. "person" is the hook for each person's own sign-in (OAuth, plans/21 §5),
+    // not built yet: save refuses it and calls fail closed.
+    runAs: v.optional(v.union(v.literal("shared"), v.literal("person"))),
     visibility: v.object({ kind: v.union(v.literal("workspace"), v.literal("spaces")), spaceIds: v.array(v.id("spaces")) }),
     enabled: v.boolean(),
     lastCheck: v.optional(v.object({ ok: v.boolean(), at: v.number(), error: v.optional(v.string()) })),

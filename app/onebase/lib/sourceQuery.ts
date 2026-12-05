@@ -1,21 +1,28 @@
-// Running one read-only request against an external data source (dataSources.ts), from an action.
+// Running one call of a connector's tool (dataSources.ts, lib/connectorTools.ts), from an action.
 //
-// Databases (Bun.SQL: postgres, mysql, sqlite): one SELECT/WITH statement only, checked here, then
-// run inside a read-only transaction with a statement timeout and wrapped in an outer LIMIT, so
-// even a statement that slips past the check can't write or run long. Use a database account
-// with read-only grants as well: this is the second lock, not the only one.
-// HTTP: GET only, under the base URL and the allowed path prefixes; the auth header is added here.
-// Search: a SearxNG-style JSON endpoint (…/search?q=…&format=json) or any URL with {q}.
+// Reads, as before:
+//   Databases (Bun.SQL: postgres, mysql, sqlite): one SELECT/WITH statement only, checked here, then
+//   run inside a read-only transaction with a statement timeout and wrapped in an outer LIMIT, so
+//   even a statement that slips past the check can't write or run long.
+//   HTTP: GET only, under the base URL and the allowed path prefixes; the auth header is added here.
+//   Search: a SearxNG-style JSON endpoint (…/search?q=…&format=json) or any URL with {q}.
+// Writes (plans/21 §5), only when the connector's tool allows them (checked by the caller):
+//   Databases: a structured request (table, values, where as column = value) that code turns into a
+//   parameterised statement — never SQL from the model. Edits and deletes need a condition and have
+//   a row ceiling counted inside the transaction (rolled back when over); the rows as they were are
+//   kept so «تراجع» can put them back (undoDbWrite).
+//   HTTP: POST/PUT/PATCH/DELETE with a JSON body, under the tool's path prefix.
 // MCP: a Model Context Protocol server over Streamable HTTP (JSON-RPC POST; JSON or SSE replies).
-// Only the tools the admin listed may be called; MCP can't promise "read only", so the admin
-// lists only tools that read.
+// A tool pinned at «افحص» is called only while the server still describes it the same way.
 
 import { SQL } from "bun";
+import { mcpHash, type ConnectorTool, type McpToolDef, type TableInfo } from "./connectorTools";
 
 export type SourceKind = "postgres" | "mysql" | "sqlite" | "http" | "search" | "mcp";
-export type SourceSecret = { kind: SourceKind; url: string; headerName?: string; headerValue?: string; paths?: string[]; tools?: string[]; rowLimit: number };
-export type SourceRequest = { sql?: string; path?: string; params?: Record<string, string>; query?: string; tool?: string; arguments?: Record<string, unknown> };
-export type SourceAnswer = { columns?: string[]; rows?: Record<string, unknown>[]; text?: string; truncated: boolean };
+export type SourceSecret = { kind: SourceKind; url: string; headerName?: string; headerValue?: string; paths?: string[]; rowLimit: number; writeLimit: number };
+export type SourceAnswer = { columns?: string[]; rows?: Record<string, unknown>[]; text?: string; truncated: boolean; changed?: number; undo?: DbUndo };
+/** What «تراجع» needs to put a database write back. Server code only; never the model's words. */
+export type DbUndo = { op: "add" | "edit" | "delete"; table: string; key: string[]; columns: string[]; rows: Record<string, unknown>[]; keys: Record<string, unknown>[] };
 
 export const TIMEOUT_MS = 15_000;
 const MAX_TEXT = 60_000;
@@ -45,10 +52,10 @@ export function checkReadOnlySql(sql: string): string {
   return text;
 }
 
-function connectUrl(kind: SourceKind, url: string): string {
+function connectUrl(kind: SourceKind, url: string, write = false): string {
   if (kind === "sqlite") {
     const path = url.replace(/^sqlite:\/\//, "").replace(/\?.*$/, "");
-    return `sqlite://${path}?mode=ro`;
+    return `sqlite://${path}?mode=${write ? "rw" : "ro"}`;
   }
   return url;
 }
@@ -63,13 +70,18 @@ function plain(v: unknown): unknown {
   return v;
 }
 
+function withTimeout<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const t = new Promise<never>((_, rej) => (timer = setTimeout(() => rej(new Error("تجاوز الطلب الوقت المسموح")), TIMEOUT_MS)));
+  return Promise.race([work, t]).finally(() => clearTimeout(timer));
+}
+
 async function runSql(src: SourceSecret, raw: string): Promise<SourceAnswer> {
   const q = checkReadOnlySql(raw);
   const limit = Math.max(1, Math.min(src.rowLimit, 1000));
   const db = new SQL(connectUrl(src.kind, src.url), { max: 1, idleTimeout: 5, connectionTimeout: 8 } as any);
   const wrapped = `SELECT * FROM (${q}) AS onespace_q LIMIT ${limit + 1}`;
   try {
-    const timer = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("تجاوز الاستعلام الوقت المسموح")), TIMEOUT_MS));
     const work = (async () => {
       if (src.kind === "sqlite") return await db.unsafe(wrapped);
       return await db.begin(async (tx: any) => {
@@ -82,13 +94,195 @@ async function runSql(src: SourceSecret, raw: string): Promise<SourceAnswer> {
         return await tx.unsafe(wrapped);
       });
     })();
-    const rows = (await Promise.race([work, timer])) as Record<string, unknown>[];
+    const rows = (await withTimeout(work)) as Record<string, unknown>[];
     const list = [...rows].slice(0, limit).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, plain(v)])));
     return { columns: list[0] ? Object.keys(list[0]) : [], rows: list, truncated: rows.length > limit };
   } finally {
     db.close().catch(() => {});
   }
 }
+
+// ---------------------------------------------------------------- database writes
+
+type Value = string | number | boolean | null;
+
+/** An identifier quoted for the dialect. Tables of postgres may be schema.table. */
+function qid(kind: SourceKind, name: string, table = false): string {
+  const parts = table && kind === "postgres" ? name.split(".") : [name];
+  return parts.map((p) => (kind === "mysql" ? "`" + p.replace(/`/g, "``") + "`" : '"' + p.replace(/"/g, '""') + '"')).join(".");
+}
+
+/** Values go in as parameters, never as text in the statement. */
+class Params {
+  list: unknown[] = [];
+  constructor(private kind: SourceKind) {}
+  add(v: Value): string {
+    this.list.push(typeof v === "boolean" && this.kind === "sqlite" ? (v ? 1 : 0) : v);
+    return this.kind === "postgres" ? `$${this.list.length}` : "?";
+  }
+}
+
+function checkValues(what: string, raw: unknown, columns: string[], required: boolean): Record<string, Value> {
+  if (raw === undefined || raw === null) {
+    if (required) throw new Error(`أرسل ${what}`);
+    return {};
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${what}: كائن من «عمود: قيمة»`);
+  const out: Record<string, Value> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!columns.includes(k)) throw new Error(`${what}: لا يوجد عمود «${k}». الأعمدة: ${columns.join("، ")}`);
+    if (v !== null && typeof v !== "string" && typeof v !== "boolean" && !(typeof v === "number" && Number.isFinite(v))) throw new Error(`${what}: قيمة «${k}» نص أو رقم أو صح/خطأ أو null فقط`);
+    if (typeof v === "string" && v.length > 100_000) throw new Error(`${what}: قيمة «${k}» أطول من المسموح`);
+    out[k] = v as Value;
+  }
+  if (required && !Object.keys(out).length) throw new Error(`${what} فارغ`);
+  return out;
+}
+
+function whereSql(kind: SourceKind, p: Params, cond: Record<string, unknown>): string {
+  return Object.entries(cond)
+    .map(([c, v]) => (v === null ? `${qid(kind, c)} IS NULL` : `${qid(kind, c)} = ${p.add(v as Value)}`))
+    .join(" AND ");
+}
+
+/** A value as it can be put back later: plain JSON, nothing lost. Binary data can't be kept. */
+function keepable(v: unknown): Value {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
+  if (v instanceof Date) return v.toISOString();
+  if (v instanceof Uint8Array) throw new Error("في الصفوف بيانات ثنائية لا يمكن حفظها للتراجع، فلم يتغيّر شيء");
+  if (typeof v === "object") return JSON.stringify(v);
+  return v as Value;
+}
+
+function keepRow(r: Record<string, unknown>, cols: string[]): Record<string, Value> {
+  return Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, keepable(r[c])]));
+}
+
+/** The key columns to select: SQLite's rowid by name, the rest as they are. */
+function keySelect(kind: SourceKind, key: string[]): string {
+  return key.map((k) => (k === "rowid" && kind === "sqlite" ? `rowid AS "rowid"` : qid(kind, k))).join(", ");
+}
+
+/** Over the ceiling: thrown inside the transaction, so nothing is written. */
+export class OverCeiling extends Error {}
+
+async function inWriteTx<T>(src: SourceSecret, fn: (tx: any) => Promise<T>): Promise<T> {
+  const db = new SQL(connectUrl(src.kind, src.url, true), { max: 1, idleTimeout: 5, connectionTimeout: 8 } as any);
+  try {
+    return await withTimeout(
+      db.begin(async (tx: any) => {
+        if (src.kind === "postgres") await tx.unsafe(`SET LOCAL statement_timeout = ${TIMEOUT_MS}`);
+        return await fn(tx);
+      }),
+    );
+  } finally {
+    db.close().catch(() => {});
+  }
+}
+
+const countOf = (r: any): number => Number(r?.count ?? r?.affectedRows ?? 0);
+
+/**
+ * Adds, edits or deletes rows through a built-in database tool. The table and columns come from the
+ * tool pinned at «افحص» (never from the model); values only ever travel as parameters.
+ */
+export async function runDbWrite(src: SourceSecret, tool: ConnectorTool, args: Record<string, unknown>): Promise<SourceAnswer> {
+  const kind = src.kind;
+  const table = tool.table!;
+  const columns = tool.columns ?? [];
+  const key = tool.key ?? [];
+  const ceiling = Math.max(1, Math.min(src.writeLimit, 500));
+  const T = qid(kind, table, true);
+  const lock = kind === "sqlite" ? "" : " FOR UPDATE";
+  if (tool.op === "add") {
+    const rows = Array.isArray(args.rows) ? args.rows : args.values ? [args.values] : [];
+    if (!rows.length) throw new Error("أرسل rows: صفوفاً من «عمود: قيمة»");
+    if (rows.length > ceiling) throw new Error(`أكثر من الحد المسموح (${ceiling} صفاً في كل مرة)، فلم يتغيّر شيء`);
+    const vals = rows.map((r, i) => checkValues(`الصف ${i + 1}`, r, columns, true));
+    const returning = tool.undo && kind !== "mysql" ? ` RETURNING ${keySelect(kind, key)}` : "";
+    const keys = await inWriteTx(src, async (tx) => {
+      const out: Record<string, unknown>[] = [];
+      for (const v of vals) {
+        const p = new Params(kind);
+        const cols = Object.keys(v);
+        const r = await tx.unsafe(`INSERT INTO ${T} (${cols.map((c) => qid(kind, c)).join(", ")}) VALUES (${cols.map((c) => p.add(v[c]!)).join(", ")})${returning}`, p.list);
+        if (returning) out.push(keepRow([...r][0] ?? {}, key));
+      }
+      return out;
+    });
+    return { changed: vals.length, text: `أُضيف ${vals.length} صف إلى ${table}.`, truncated: false, ...(returning ? { undo: { op: "add", table, key, columns, rows: [], keys } } : {}) };
+  }
+  if (tool.op !== "edit" && tool.op !== "delete") throw new Error("أداة غير معروفة");
+  const where = checkValues("where (الشرط)", args.where, columns, true);
+  const set = tool.op === "edit" ? checkValues("set (القيم الجديدة)", args.set, columns, true) : {};
+  const captured = await inWriteTx(src, async (tx) => {
+    // Count (and lock) the matching rows first: over the ceiling, nothing is changed.
+    const p = new Params(kind);
+    const sel = `SELECT ${key.length ? keySelect(kind, key) + ", " : ""}* FROM ${T} WHERE ${whereSql(kind, p, where)} LIMIT ${ceiling + 1}${lock}`;
+    const before = [...(await tx.unsafe(sel, p.list))] as Record<string, unknown>[];
+    if (before.length > ceiling) throw new OverCeiling(`الشرط يطابق أكثر من ${ceiling} صفاً، فلم يتغيّر شيء. ضيّق الشرط.`);
+    if (!before.length) return { rows: [] as Record<string, Value>[], keys: [] as Record<string, unknown>[] };
+    const kept = before.map((r) => keepRow(r, [...new Set([...key, ...(tool.op === "edit" ? Object.keys(set) : columns)])]));
+    const q = new Params(kind);
+    const stmt =
+      tool.op === "edit"
+        ? `UPDATE ${T} SET ${Object.keys(set)
+            .map((c) => `${qid(kind, c)} = ${q.add(set[c]!)}`)
+            .join(", ")} WHERE ${whereSql(kind, q, where)}`
+        : `DELETE FROM ${T} WHERE ${whereSql(kind, q, where)}`;
+    const r = await tx.unsafe(stmt, q.list);
+    // Counted again in the same transaction: anything else means roll back.
+    if (countOf(r) !== before.length) throw new OverCeiling(`تغيّر عدد الصفوف أثناء التنفيذ (${countOf(r)} بدل ${before.length})، فلم يتغيّر شيء`);
+    // Where the edited rows are now: their key, with any new key values from `set`.
+    const keys = kept.map((row) => Object.fromEntries(key.map((k) => [k, k in set ? set[k] : row[k]])));
+    return { rows: kept, keys };
+  });
+  const n = captured.rows.length;
+  const verb = tool.op === "edit" ? "عُدّل" : "حُذف";
+  return {
+    changed: n,
+    text: n ? `${verb} ${n} صف في ${table}.` : `لا صفوف تطابق الشرط في ${table}؛ لم يتغيّر شيء.`,
+    truncated: false,
+    ...(n && tool.undo ? { undo: { op: tool.op, table, key, columns: tool.op === "edit" ? Object.keys(set) : columns, rows: captured.rows, keys: captured.keys } } : {}),
+  };
+}
+
+/** «تراجع» for a database write: puts the rows back as they were, in one transaction. */
+export async function undoDbWrite(src: SourceSecret, u: DbUndo): Promise<number> {
+  const kind = src.kind;
+  const T = qid(kind, u.table, true);
+  const keyWhere = (p: Params, k: Record<string, unknown>) => u.key.map((c) => (k[c] === null ? `${c === "rowid" && kind === "sqlite" ? "rowid" : qid(kind, c)} IS NULL` : `${c === "rowid" && kind === "sqlite" ? "rowid" : qid(kind, c)} = ${p.add(k[c] as Value)}`)).join(" AND ");
+  const stale = () => new Error("تغيّرت هذه الصفوف في النظام منذ ذلك، فلم يتغيّر شيء");
+  return await inWriteTx(src, async (tx) => {
+    let n = 0;
+    if (u.op === "add") {
+      for (const k of u.keys) {
+        const p = new Params(kind);
+        if (countOf(await tx.unsafe(`DELETE FROM ${T} WHERE ${keyWhere(p, k)}`, p.list)) !== 1) throw stale();
+        n++;
+      }
+    } else if (u.op === "edit") {
+      for (const [i, row] of u.rows.entries()) {
+        const p = new Params(kind);
+        const sets = u.columns.map((c) => `${qid(kind, c)} = ${p.add(row[c] as Value)}`).join(", ");
+        if (countOf(await tx.unsafe(`UPDATE ${T} SET ${sets} WHERE ${keyWhere(p, u.keys[i]!)}`, p.list)) !== 1) throw stale();
+        n++;
+      }
+    } else {
+      for (const row of u.rows) {
+        const p = new Params(kind);
+        // SQLite's rowid goes back too, so the row returns where it was.
+        const cols = [...new Set([...(u.key.includes("rowid") && kind === "sqlite" ? ["rowid"] : []), ...u.columns])].filter((c) => c in row);
+        await tx.unsafe(`INSERT INTO ${T} (${cols.map((c) => (c === "rowid" && kind === "sqlite" ? "rowid" : qid(kind, c))).join(", ")}) VALUES (${cols.map((c) => p.add(row[c] as Value)).join(", ")})`, p.list);
+        n++;
+      }
+    }
+    return n;
+  });
+}
+
+// ---------------------------------------------------------------- HTTP
 
 function headers(src: SourceSecret): Record<string, string> {
   return { Accept: "application/json, text/plain;q=0.8, */*;q=0.5", ...(src.headerName && src.headerValue ? { [src.headerName]: src.headerValue } : {}) };
@@ -105,7 +299,7 @@ async function readBody(res: Response): Promise<{ text: string; truncated: boole
   return { text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT };
 }
 
-/** The full URL for a GET under the source's base, or an error if it leaves it. */
+/** The full URL for a request under the source's base, or an error if it leaves it. */
 export function httpTarget(src: Pick<SourceSecret, "url" | "paths">, path = "", params: Record<string, string> = {}): string {
   const base = new URL(src.url.endsWith("/") ? src.url : src.url + "/");
   const rel = String(path).replace(/^\/+/, "");
@@ -118,10 +312,26 @@ export function httpTarget(src: Pick<SourceSecret, "url" | "paths">, path = "", 
   return url.toString();
 }
 
-async function runHttp(src: SourceSecret, req: SourceRequest): Promise<SourceAnswer> {
-  const res = await fetch(httpTarget(src, req.path, req.params), { method: "GET", headers: headers(src), redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
+const stringParams = (p: unknown): Record<string, string> => (p && typeof p === "object" && !Array.isArray(p) ? Object.fromEntries(Object.entries(p).map(([k, v]) => [k, String(v)])) : {});
+
+async function runHttp(src: SourceSecret, args: Record<string, unknown>): Promise<SourceAnswer> {
+  const res = await fetch(httpTarget(src, String(args.path ?? ""), stringParams(args.params)), { method: "GET", headers: headers(src), redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`ردّ النظام بـ HTTP ${res.status}`);
   return await readBody(res);
+}
+
+const METHOD = { post: "POST", put: "PUT", patch: "PATCH", remove: "DELETE" } as const;
+
+async function runHttpWrite(src: SourceSecret, tool: ConnectorTool, args: Record<string, unknown>): Promise<SourceAnswer> {
+  const method = METHOD[tool.op as keyof typeof METHOD];
+  if (!method) throw new Error("أداة غير معروفة");
+  // Only under this tool's prefix (and the base URL), whatever the model sends.
+  const url = httpTarget({ url: src.url, paths: [tool.path ?? "/"] }, String(args.path ?? ""), stringParams(args.params));
+  const body = args.body === undefined ? undefined : JSON.stringify(args.body);
+  if (body && body.length > 200_000) throw new Error("المحتوى أطول من المسموح");
+  const res = await fetch(url, { method, headers: { ...headers(src), ...(body ? { "Content-Type": "application/json" } : {}) }, body, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`ردّ النظام بـ HTTP ${res.status}`);
+  return { ...(await readBody(res)), changed: 1 };
 }
 
 async function runSearch(src: SourceSecret, query: string): Promise<SourceAnswer> {
@@ -146,8 +356,6 @@ async function runSearch(src: SourceSecret, query: string): Promise<SourceAnswer
 }
 
 // ---------------------------------------------------------------- MCP (Streamable HTTP)
-
-type McpTool = { name: string; description?: string; inputSchema?: unknown };
 
 /** One JSON-RPC exchange; reads a JSON body or the first matching `data:` line of an SSE stream. */
 async function rpc(src: SourceSecret, session: { id?: string }, method: string, params: unknown, id: number | null): Promise<any> {
@@ -192,25 +400,37 @@ async function mcpSession(src: SourceSecret) {
   return session;
 }
 
-export async function listMcpTools(src: SourceSecret): Promise<McpTool[]> {
-  const session = await mcpSession(src);
-  const tools: McpTool[] = [];
+async function toolsIn(src: SourceSecret, session: { id?: string }): Promise<McpToolDef[]> {
+  const tools: McpToolDef[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 10; page++) {
     const r = await rpc(src, session, "tools/list", cursor ? { cursor } : {}, 2 + page);
-    tools.push(...((r?.tools ?? []) as McpTool[]));
+    tools.push(...((r?.tools ?? []) as McpToolDef[]).filter((t) => t && typeof t.name === "string"));
     cursor = r?.nextCursor;
     if (!cursor) break;
   }
   return tools;
 }
 
-async function runMcp(src: SourceSecret, req: SourceRequest): Promise<SourceAnswer> {
-  const name = String(req.tool ?? "");
-  if (!name) throw new Error("هذا المصدر خادم MCP: أرسل tool و arguments");
-  if (!src.tools?.includes(name)) throw new Error(`الأداة «${name}» غير مسموحة. المسموحة: ${src.tools?.join("، ") || "لا شيء"}`);
+export async function listMcpTools(src: SourceSecret): Promise<McpToolDef[]> {
+  return await toolsIn(src, await mcpSession(src));
+}
+
+/** The server describes a pinned tool differently now (or dropped it): it is not called. */
+export class ToolChanged extends Error {
+  constructor() {
+    super("تغيّرت هذه الأداة على الخادم منذ آخر فحص، فهي محظورة حتى يراجعها مدير النظام");
+  }
+}
+
+async function runMcp(src: SourceSecret, tool: ConnectorTool, args: Record<string, unknown>): Promise<SourceAnswer> {
   const session = await mcpSession(src);
-  const r = await rpc(src, session, "tools/call", { name, arguments: req.arguments ?? {} }, 9);
+  // Pinned at «افحص»: the server must still describe it the same way (a tool from before pinning has no hash).
+  if (tool.hash) {
+    const now = (await toolsIn(src, session)).find((t) => t.name === tool.name);
+    if (!now || mcpHash(now) !== tool.hash) throw new ToolChanged();
+  }
+  const r = await rpc(src, session, "tools/call", { name: tool.name, arguments: args ?? {} }, 90);
   const parts: string[] = [];
   for (const c of (r?.content ?? []) as any[]) {
     if (c?.type === "text") parts.push(String(c.text));
@@ -223,16 +443,59 @@ async function runMcp(src: SourceSecret, req: SourceRequest): Promise<SourceAnsw
   return { text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT };
 }
 
-export async function runSource(src: SourceSecret, req: SourceRequest): Promise<SourceAnswer> {
-  if (src.kind === "mcp") return await runMcp(src, req);
-  if (src.kind === "http") return await runHttp(src, req);
-  if (src.kind === "search") return await runSearch(src, req.query ?? "");
-  if (!req.sql) throw new Error("هذا المصدر قاعدة بيانات: أرسل sql");
-  return await runSql(src, req.sql);
+/** Runs one call of a connector's tool. The caller has already decided it may run. */
+export async function runTool(src: SourceSecret, tool: ConnectorTool, args: Record<string, unknown>): Promise<SourceAnswer> {
+  if (src.kind === "mcp") return await runMcp(src, tool, args);
+  switch (tool.op) {
+    case "query":
+      if (typeof args.sql !== "string" || !args.sql.trim()) throw new Error("أرسل sql: استعلام SELECT واحد");
+      return await runSql(src, args.sql);
+    case "add":
+    case "edit":
+    case "delete":
+      return await runDbWrite(src, tool, args);
+    case "get":
+      return await runHttp(src, args);
+    case "post":
+    case "put":
+    case "patch":
+    case "remove":
+      return await runHttpWrite(src, tool, args);
+    case "search":
+      return await runSearch(src, String(args.query ?? ""));
+  }
+  throw new Error("أداة غير معروفة");
+}
+
+// ---------------------------------------------------------------- «افحص»
+
+/** Tables, their columns and their key, for a database. */
+export async function describeTables(src: SourceSecret): Promise<TableInfo[]> {
+  const sql =
+    src.kind === "sqlite"
+      ? "SELECT m.name AS t, p.name AS c, p.type AS ty, p.pk AS k FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type IN ('table','view') AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, p.cid"
+      : src.kind === "postgres"
+        ? "SELECT c.table_schema || '.' || c.table_name AS t, c.column_name AS c, c.data_type AS ty, CASE WHEN EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage u ON u.constraint_name = tc.constraint_name AND u.table_schema = tc.table_schema AND u.table_name = tc.table_name WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = c.table_schema AND tc.table_name = c.table_name AND u.column_name = c.column_name) THEN 1 ELSE 0 END AS k FROM information_schema.columns c WHERE c.table_schema NOT IN ('pg_catalog','information_schema') ORDER BY c.table_schema, c.table_name, c.ordinal_position"
+        : "SELECT table_name AS t, column_name AS c, data_type AS ty, CASE WHEN column_key = 'PRI' THEN 1 ELSE 0 END AS k FROM information_schema.columns WHERE table_schema = DATABASE() ORDER BY table_name, ordinal_position";
+  const db = new SQL(connectUrl(src.kind, src.url), { max: 1, idleTimeout: 5, connectionTimeout: 8 } as any);
+  try {
+    const rows = (await withTimeout(db.unsafe(sql))) as { t: string; c: string; ty: string; k: number }[];
+    const tables = new Map<string, TableInfo & { types: string[] }>();
+    for (const r of rows) {
+      const t = tables.get(r.t) ?? { name: r.t, columns: [], key: [], types: [] };
+      t.columns.push(r.c);
+      t.types.push(String(r.ty).toLowerCase());
+      if (Number(r.k) > 0) t.key.push(r.c);
+      tables.set(r.t, t);
+    }
+    return [...tables.values()].slice(0, 60);
+  } finally {
+    db.close().catch(() => {});
+  }
 }
 
 /** «افحص»: connects and describes what's there (tables and columns, or the first response). */
-export async function describeSource(src: SourceSecret): Promise<string> {
+export async function describeSource(src: SourceSecret, tables?: (TableInfo & { types?: string[] })[]): Promise<string> {
   if (src.kind === "mcp") {
     const tools = await listMcpTools(src);
     return tools.map((t) => `${t.name}: ${(t.description ?? "").replace(/\s+/g, " ").slice(0, 300)}${t.inputSchema ? `\n  args: ${JSON.stringify((t.inputSchema as any)?.properties ?? {}).slice(0, 400)}` : ""}`).join("\n") || "لا أدوات";
@@ -245,19 +508,6 @@ export async function describeSource(src: SourceSecret): Promise<string> {
     await runSearch(src, "test");
     return "بحث نصي: أرسل query.";
   }
-  const sql =
-    src.kind === "sqlite"
-      ? "SELECT m.name AS t, p.name AS c, p.type AS ty FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type IN ('table','view') AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, p.cid"
-      : src.kind === "postgres"
-        ? "SELECT table_schema || '.' || table_name AS t, column_name AS c, data_type AS ty FROM information_schema.columns WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY table_schema, table_name, ordinal_position"
-        : "SELECT table_name AS t, column_name AS c, data_type AS ty FROM information_schema.columns WHERE table_schema = DATABASE() ORDER BY table_name, ordinal_position";
-  const db = new SQL(connectUrl(src.kind, src.url), { max: 1, idleTimeout: 5, connectionTimeout: 8 } as any);
-  try {
-    const rows = (await Promise.race([db.unsafe(sql), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("لا رد خلال الوقت المسموح")), TIMEOUT_MS))])) as { t: string; c: string; ty: string }[];
-    const tables = new Map<string, string[]>();
-    for (const r of rows) tables.set(r.t, [...(tables.get(r.t) ?? []), `${r.c} ${String(r.ty).toLowerCase()}`]);
-    return [...tables].slice(0, 60).map(([t, cols]) => `${t}(${cols.slice(0, 40).join(", ")})`).join("\n") || "لا جداول";
-  } finally {
-    db.close().catch(() => {});
-  }
+  const list = tables ?? (await describeTables(src));
+  return list.map((t) => `${t.name}(${t.columns.slice(0, 40).map((c, i) => `${c} ${t.types?.[i] ?? ""}`.trim()).join(", ")})`).join("\n") || "لا جداول";
 }

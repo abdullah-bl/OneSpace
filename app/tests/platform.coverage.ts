@@ -16,6 +16,7 @@ export const PLATFORM_COVERED = [
   "dataSources:save",
   "dataSources:remove",
   "dataSources:check",
+  "dataSources:setTools", // also in connectors.test.ts
   "toolsAdmin:overview",
   "artifacts:mine",
   "chat:setPinned",

@@ -30,7 +30,7 @@ export function LevelsView() {
       l.model === "fast" ? "النموذج السريع فقط" : l.deep ? "النموذج الرئيس + تفكير عميق" : "النموذج الرئيس",
       l.tools ? `${l.tools.length} أدوات` : "كل أدوات الوكيل",
       ...(l.spaceIds.length ? [`لأعضاء ${l.spaceIds.map((id) => data.spaces.find((x) => x._id === id)?.name ?? "مساحة").join("، ")}`] : []),
-      ...(data.sources.length ? [l.sources ? (l.sources.length ? `${l.sources.length} من مصادر البيانات` : "بلا مصادر بيانات") : "كل مصادر البيانات"] : []),
+      ...(data.sources.length ? [l.sources ? (l.sources.length ? `${l.sources.length} من الموصّلات` : "بلا موصّلات") : "كل الموصّلات"] : []),
       l.subagents >= 2 ? `حتى ${l.subagents} وكلاء للطلب` : "وكيل واحد للطلب",
       ...(l.memory ? [] : ["بلا ذاكرة"]),
       l.dailyQuestions ? `${l.dailyQuestions} سؤالاً يومياً` : "بلا حد يومي",
@@ -40,7 +40,7 @@ export function LevelsView() {
     <div className="space-y-6">
       <PageHeader
         title="المستويات وحدود الاستخدام"
-        subtitle="ما يحصل عليه كل موظف: النموذج، والتفكير العميق، والأدوات، ومصادر البيانات، وتقسيم الطلب على عدة وكلاء، وعدد الأسئلة في اليوم. من ليس له مستوى يأخذ المستوى الافتراضي، وبلا مستويات لا قيود على أحد."
+        subtitle="ما يحصل عليه كل موظف: النموذج، والتفكير العميق، والأدوات، والموصّلات، وتقسيم الطلب على عدة وكلاء، وعدد الأسئلة في اليوم. من ليس له مستوى يأخذ المستوى الافتراضي، وبلا مستويات لا قيود على أحد."
         actions={
           <button className="btn-primary" onClick={() => setEditing({ ...NEW })}>
             <Icon name="plus" /> مستوى جديد
@@ -132,7 +132,7 @@ export function LevelsView() {
           )}
           {data.sources.length > 0 && (
             <fieldset className="space-y-2 text-sm">
-              <legend className="mb-1 font-medium">مصادر البيانات</legend>
+              <legend className="mb-1 font-medium">الموصّلات</legend>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={editing.sources === null} onChange={(e) => set("sources", e.target.checked ? null : [])} />
                 كل المصادر المتاحة للموظف

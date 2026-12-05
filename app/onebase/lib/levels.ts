@@ -3,6 +3,7 @@
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { currentToolName } from "../tools/renamed";
 
 export type Level = {
   id: string | null;
@@ -20,7 +21,7 @@ export const MAX_SUBAGENTS = 3;
 export const UNLIMITED: Level = { id: null, name: "كامل", model: "main", deep: true, tools: null, sources: null, subagents: MAX_SUBAGENTS, memory: true, dailyQuestions: 0 };
 
 export function asLevel(l: Doc<"levels">): Level {
-  return { id: l._id, name: l.name, model: l.model, deep: l.deep, tools: l.tools ?? null, sources: (l.sources as string[] | undefined) ?? null, subagents: l.subagents, memory: l.memory !== false, dailyQuestions: l.dailyQuestions };
+  return { id: l._id, name: l.name, model: l.model, deep: l.deep, tools: l.tools?.map(currentToolName) ?? null, sources: (l.sources as string[] | undefined) ?? null, subagents: l.subagents, memory: l.memory !== false, dailyQuestions: l.dailyQuestions };
 }
 
 function generosity(l: Doc<"levels">): number {
