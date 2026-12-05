@@ -3,14 +3,14 @@
 Status: proposal, 2026-12-01, revised 2026-12-05. Open decisions are marked **[decide]**.
 
 **Built (2026-12-05), steps 2–7:**
-- §5 connectors: one tool shape, a permission per tool (`lib/connectorTools.ts`, `tools/connect.ts`); database and REST writes, with undo for database rows. Shared credential only: per-person sign-in is not built.
+- §5 connectors: one tool shape, a permission per tool (`lib/connectorTools.ts`, `tools/connect.ts`); database and REST writes, with undo for database rows. Per-person sign-in (`connectorAuth.ts`, `lib/oauth.ts`): OAuth with PKCE, MCP discovery and registration, sealed tokens that refresh, «افصل» and «افصل الجميع», «اربط حساب الوكيل» for agents. Pages use the viewer's account; made tools use the runner's. A directory of general kinds (`lib/connectorDirectory.ts`); a connector off for one chat from the composer; above 40 connector tools the prompt lists connectors only and `connector_tools` loads one.
 - §1 the agent as a member (`agentMembers.ts`, `AgentMemberView.tsx`, «بانتظارك»).
 - §2 delegation (`delegations.ts`, `lib/delegationRules.ts`): admin-only rules; the most restrictive rule wins; a ceiling turns the call into a card; `outsideAsks` per agent.
 - §3 triggers (`triggers.ts`): list rows, forms, files, overdue tasks, signed incoming calls (`X-Hook-Secret`), schedules that run as an agent.
 - §6 made tools (`madeTools.ts`, `tools/run_tool.ts`, `sandbox-runner/src/bridge.ts`): scripts call OneSpace through a bridge with the same checks and delegation; the sandbox still has no network.
 - §7 live pages (`pageLive.ts`): `ask`, `connect`, a per-viewer store, uploads, live data, «عدّل بالمساعد».
 
-**Not built:** step 1 (plans/20 general tools); §4 lasting work (waiting and waking, agents assigning each other) and «التشغيل»; per-person connector sign-in; the connector directory, turning a connector off in a chat, loading tools on demand.
+**Not built:** step 1 (plans/20 general tools); §4 lasting work (waiting and waking, agents assigning each other) and «التشغيل».
 
 Revised after the owner's direction: connections follow Claude's connector model, the agent makes the tools it needs instead of being handed special-purpose ones, and outputs follow Claude's artifacts. English is its own plan (plans/22).
 

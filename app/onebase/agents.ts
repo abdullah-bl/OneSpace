@@ -18,7 +18,7 @@ import { actorFor, assertCan, Denied, readableSpaceIds, requireActive, requireAd
 import { writeAudit } from "./audit";
 import { agentConfig } from "./agentsSchema";
 import { queueTurn } from "./lib/turns";
-import { currentToolName, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { COMPANION_TOOLS, currentToolName, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
 
 type Ctx = QueryCtx | MutationCtx;
 export type AgentConfig = Infer<typeof agentConfig>;
@@ -154,7 +154,7 @@ export async function seedStarters(ctx: MutationCtx, by?: Id<"users">): Promise<
 /** "open" unless the agent was explicitly made document-only (or predates the setting). */
 /** The tools an agent may use: the whole registry for "all", else its own list (registry order). */
 export function agentTools(cfg: AgentConfig): string[] {
-  const all = Object.keys(registry).filter((t) => !MEMORY_TOOLS.includes(t) && !PERSONAL_TOOLS.includes(t));
+  const all = Object.keys(registry).filter((t) => !MEMORY_TOOLS.includes(t) && !PERSONAL_TOOLS.includes(t) && !Object.hasOwn(COMPANION_TOOLS, t));
   const listed = new Set(cfg.allowedTools.map(currentToolName));
   return cfg.toolMode === "all" ? all : all.filter((t) => listed.has(t));
 }
@@ -367,7 +367,7 @@ export const toolRegistry = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    return Object.values(registry).map((t) => ({ name: t.name, label: t.label, description: t.description, requiresConfirmation: !!t.requiresConfirmation }));
+    return Object.values(registry).filter((t) => !Object.hasOwn(COMPANION_TOOLS, t.name)).map((t) => ({ name: t.name, label: t.label, description: t.description, requiresConfirmation: !!t.requiresConfirmation }));
   },
 });
 

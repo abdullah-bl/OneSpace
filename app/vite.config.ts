@@ -14,6 +14,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: backend, ws: true, changeOrigin: false },
       "/download": { target: backend },
+      "/connectors": { target: backend },
     },
   },
   build: { outDir: "dist", emptyOutDir: true, assetsInlineLimit: 0 },

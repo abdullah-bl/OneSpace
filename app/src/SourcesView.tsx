@@ -2,13 +2,17 @@
 // MCP servers the assistant can use with the connect tool. Each connector is a list of tools; the
 // admin sets each tool «مسموح دائماً», «يحتاج موافقة» or «محظور» (a group at once, or one by one).
 // Backend: onebase/dataSources.ts (the table keeps its old name). Connection strings and auth
-// headers are write-only; the list shows them masked.
+// headers are write-only; the list shows them masked. A new connector starts from the short
+// directory of general kinds; one that runs as each employee's own account (OAuth,
+// onebase/connectorAuth.ts) has its accounts screen: the admin's own, «افصل الجميع», and
+// «اربط حساب الوكيل» for member agents.
 
 import { useState } from "react";
 import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
 import { Icon, type IconName } from "./icons";
-import { ask, EmptyState, Menu, PageHeader } from "./ui";
+import { ask, EmptyState, Menu, PageHeader, tell } from "./ui";
+import { useConnectAccount } from "./ConnectedAccounts";
 import { joinList, t, tn, tx, type Key } from "./i18n";
 
 type Kind = "postgres" | "mysql" | "sqlite" | "http" | "search" | "mcp";
@@ -21,6 +25,7 @@ const KINDS: { key: Kind; title: Key; detail: Key; icon: IconName; url: string }
   { key: "mcp", title: "sources.kind.mcp", detail: "sources.kind.mcpDetail", icon: "chip", url: "https://mcp.internal/mcp" },
 ];
 const isDb = (k: Kind) => k === "postgres" || k === "mysql" || k === "sqlite";
+type Entry = NonNullable<ReturnType<typeof useQuery<typeof api.dataSources.directory>>>[number];
 
 type Data = NonNullable<ReturnType<typeof useQuery<typeof api.dataSources.list>>>;
 type Source = Data["sources"][number];
@@ -41,13 +46,20 @@ const GROUPS: { key: Group; title: Key; hint: Key }[] = [
 
 export function SourcesView({ spaces }: { spaces: SpaceInfo[] }) {
   const data = useQuery(api.dataSources.list);
-  const [editing, setEditing] = useState<Source | "new" | null>(null);
+  const [editing, setEditing] = useState<Source | "new" | Entry | null>(null);
   const [toolsOf, setToolsOf] = useState<string | null>(null);
+  const [accountsOf, setAccountsOf] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  if (editing) return <SourceForm key={editing === "new" ? "new" : editing._id} source={editing === "new" ? null : editing} spaces={spaces} onDone={(id) => (setEditing(null), setToolsOf(id ?? null))} />;
+  if (editing === "new") return <Directory onPick={(e) => setEditing(e)} onCancel={() => setEditing(null)} />;
+  if (editing) {
+    const isEntry = "prefill" in editing;
+    return <SourceForm key={isEntry ? `new-${editing.id}` : editing._id} source={isEntry ? null : editing} entry={isEntry ? editing : null} onChangeKind={() => setEditing("new")} spaces={spaces} onDone={(id) => (setEditing(null), setToolsOf(id ?? null))} />;
+  }
   const showing = toolsOf ? data?.sources.find((s) => s._id === toolsOf) : undefined;
   if (showing) return <ToolsPanel key={showing._id} s={showing} onDone={() => setToolsOf(null)} />;
+  const accounts = accountsOf ? data?.sources.find((s) => s._id === accountsOf) : undefined;
+  if (accounts) return <AccountsPanel key={accounts._id} s={accounts} onDone={() => setAccountsOf(null)} />;
   return (
     <div>
       <PageHeader
@@ -69,7 +81,7 @@ export function SourcesView({ spaces }: { spaces: SpaceInfo[] }) {
       ) : (
         <ul className="space-y-2">
           {data.sources.map((s) => (
-            <SourceRow key={s._id} s={s} spaces={spaces} onEdit={() => setEditing(s)} onTools={() => setToolsOf(s._id)} onError={setError} />
+            <SourceRow key={s._id} s={s} spaces={spaces} onEdit={() => setEditing(s)} onTools={() => setToolsOf(s._id)} onAccounts={() => setAccountsOf(s._id)} onError={setError} />
           ))}
         </ul>
       )}
@@ -87,7 +99,7 @@ export function SourcesView({ spaces }: { spaces: SpaceInfo[] }) {
   );
 }
 
-function SourceRow({ s, spaces, onEdit, onTools, onError }: { s: Source; spaces: SpaceInfo[]; onEdit: () => void; onTools: () => void; onError: (e: string) => void }) {
+function SourceRow({ s, spaces, onEdit, onTools, onAccounts, onError }: { s: Source; spaces: SpaceInfo[]; onEdit: () => void; onTools: () => void; onAccounts: () => void; onError: (e: string) => void }) {
   const check = useAction(api.dataSources.check);
   const remove = useMutation(api.dataSources.remove);
   const [busy, setBusy] = useState(false);
@@ -125,6 +137,11 @@ function SourceRow({ s, spaces, onEdit, onTools, onError }: { s: Source; spaces:
           {t("sources.toolsLine", { allow: count("allow"), ask: count("ask"), block: count("block") + waiting })}
           {!s.pinnedAt && ` · ${t("sources.checkToSeeAll")}`}
         </p>
+        {s.runAs === "person" && (
+          <p className="mt-0.5 text-xs text-muted">
+            {t("sources.account.each")} · {tn("sources.count.accounts", s.accounts)}
+          </p>
+        )}
         <p className="mt-0.5 text-xs">
           {!s.lastCheck ? (
             <span className="text-muted">{t("sources.notChecked")}</span>
@@ -137,6 +154,11 @@ function SourceRow({ s, spaces, onEdit, onTools, onError }: { s: Source; spaces:
           )}
         </p>
       </div>
+      {s.runAs === "person" && (
+        <button className="btn-secondary h-8 text-xs" onClick={onAccounts}>
+          {t("sources.accounts")}
+        </button>
+      )}
       <button className="btn-secondary h-8 text-xs" onClick={onTools}>
         {t("sources.toolsPerms")}
       </button>
@@ -325,28 +347,88 @@ function ToolsPanel({ s, onDone }: { s: Source; onDone: () => void }) {
   );
 }
 
-function SourceForm({ source, spaces, onDone }: { source: Source | null; spaces: SpaceInfo[]; onDone: (showToolsOf?: string) => void }) {
+/** «موصّل جديد»: a short directory of general kinds; the pick pre-fills the form. */
+function Directory({ onPick, onCancel }: { onPick: (e: Entry) => void; onCancel: () => void }) {
+  const entries = useQuery(api.dataSources.directory);
+  return (
+    <div>
+      <button className="btn-ghost mb-3 h-8 px-2 text-sm" onClick={onCancel}>
+        <Icon name="next" size={14} /> {t("sources.title")}
+      </button>
+      <PageHeader title={t("directory.title")} subtitle={t("directory.subtitle")} />
+      {entries === undefined ? (
+        <p className="text-sm text-muted">{t("common.loading")}</p>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {entries.map((e) => (
+            <button type="button" key={e.id} onClick={() => onPick(e)} className="card flex items-start gap-3 p-4 text-start hover:border-control">
+              <Icon name={e.icon} className="mt-0.5 text-muted" />
+              <span>
+                <span className="block text-sm font-medium">{t(e.title as Key)}</span>
+                <span className="block text-xs text-muted">{t(e.detail as Key)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const PERSON_KINDS: Kind[] = ["http", "search", "mcp"];
+
+function SourceForm({ source, entry, onChangeKind, spaces, onDone }: { source: Source | null; entry: Entry | null; onChangeKind: () => void; spaces: SpaceInfo[]; onDone: (showToolsOf?: string) => void }) {
   const save = useMutation(api.dataSources.save);
   const check = useAction(api.dataSources.check);
+  const discover = useAction(api.connectorAuth.discover);
+  const callback = useQuery(api.connectorAuth.callbackInfo);
   const shared = spaces.filter((s) => s.kind === "shared");
+  const pre = entry?.prefill;
   const [f, setF] = useState({
-    kind: (source?.kind ?? "postgres") as Kind,
+    kind: (source?.kind ?? pre?.kind ?? "postgres") as Kind,
     name: source?.name ?? "",
     description: source?.description ?? "",
     url: "",
-    headerName: source?.headerName ?? "",
+    headerName: source?.headerName ?? pre?.headerName ?? "",
     headerValue: "",
     clearHeader: false,
-    paths: (source?.paths ?? []).join("\n"),
+    paths: (source?.paths ?? pre?.paths ?? []).join("\n"),
     schemaHint: source?.schemaHint ?? "",
-    rowLimit: source?.rowLimit ?? 100,
-    writeLimit: source?.writeLimit ?? 20,
+    rowLimit: source?.rowLimit ?? pre?.rowLimit ?? 100,
+    writeLimit: source?.writeLimit ?? pre?.writeLimit ?? 20,
     visibility: (source?.visibility ?? { kind: "workspace", spaceIds: [] }) as { kind: "workspace" | "spaces"; spaceIds: string[] },
     enabled: source?.enabled ?? true,
+    runAs: (source?.runAs ?? pre?.runAs ?? "shared") as "shared" | "person",
+    authorizeUrl: source?.oauth?.authorizeUrl ?? "",
+    tokenUrl: source?.oauth?.tokenUrl ?? "",
+    clientId: source?.oauth?.clientId ?? "",
+    clientSecret: "",
+    clearClientSecret: false,
+    scopes: source?.oauth?.scopes ?? "",
+    discovered: source?.oauth?.discovered ?? false,
   });
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const kind = KINDS.find((k) => k.key === f.kind)!;
+  const person = f.runAs === "person" && PERSON_KINDS.includes(f.kind);
+  const callbackUrl = callback?.url ?? `${window.location.origin}/connectors/callback`;
+  const readDetails = async (register: boolean) => {
+    if (!f.url.trim()) return setError(t("sources.oauth.needUrl"));
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      const r = await discover({ url: f.url.trim(), register, origin: window.location.origin });
+      if (!r.found) return setNote(t("sources.oauth.notFound"));
+      setF((x) => ({ ...x, authorizeUrl: r.authorizeUrl, tokenUrl: r.tokenUrl, scopes: r.scopes || x.scopes, discovered: true, ...(r.clientId ? { clientId: r.clientId, clientSecret: r.clientSecret ?? "" } : {}) }));
+      setNote(t("sources.oauth.found"));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const submit = async (andCheck: boolean) => {
@@ -366,10 +448,14 @@ function SourceForm({ source, spaces, onDone }: { source: Source | null; spaces:
         schemaHint: f.schemaHint,
         rowLimit: Number(f.rowLimit),
         writeLimit: Number(f.writeLimit),
+        runAs: person ? "person" : "shared",
+        ...(person ? { oauth: { authorizeUrl: f.authorizeUrl, tokenUrl: f.tokenUrl, clientId: f.clientId, clientSecret: f.clientSecret || undefined, clearClientSecret: f.clearClientSecret, scopes: f.scopes, discovered: f.discovered } } : {}),
         visibility: f.visibility as any,
         enabled: f.enabled,
       })) as string;
       if (!andCheck) return onDone();
+      // Each employee's own account: the admin checks it once their own account is connected.
+      if (person && !source) return onDone();
       const r = await check({ sourceId: id });
       if (!r.ok) setError(t("sources.savedConnectFailed", { error: r.error ?? "" }));
       // Connected: on to its tools, to set what the assistant may do.
@@ -394,6 +480,16 @@ function SourceForm({ source, spaces, onDone }: { source: Source | null; spaces:
           void submit(true);
         }}
       >
+        {!source && (
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <Icon name={kind.icon} className="text-primary" /> <span className="font-medium">{t(kind.title)}</span>
+            <span className="text-muted">{t(kind.detail)}</span>
+            <button type="button" className="btn-ghost h-7 px-2 text-xs" onClick={onChangeKind}>
+              {t("directory.change")}
+            </button>
+          </p>
+        )}
+        {source && (
         <fieldset>
           <legend className="mb-2 font-medium">{t("sources.kind")}</legend>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -408,6 +504,7 @@ function SourceForm({ source, spaces, onDone }: { source: Source | null; spaces:
             ))}
           </div>
         </fieldset>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">
@@ -470,15 +567,80 @@ function SourceForm({ source, spaces, onDone }: { source: Source | null; spaces:
         <fieldset>
           <legend className="mb-2 font-medium">{t("sources.account")}</legend>
           <div className="grid gap-2 sm:grid-cols-2">
-            <div className="rounded-lg border border-primary bg-primary-soft p-3 text-start" aria-current="true">
-              <span className="block text-sm font-medium">{t("sources.account.shared")}</span>
-              <span className="block text-xs text-muted">{t("sources.account.sharedDetail")}</span>
-            </div>
-            <div className="rounded-lg border border-line p-3 text-start opacity-60" aria-disabled="true">
-              <span className="block text-sm font-medium">{t("sources.account.each")}</span>
-              <span className="block text-xs text-muted">{t("sources.account.eachDetail")}</span>
-            </div>
+            {(
+              [
+                ["shared", "sources.account.shared", "sources.account.sharedDetail"],
+                ["person", "sources.account.each", "sources.account.eachDetail"],
+              ] as const
+            ).map(([k, title, d]) => {
+              const on = (k === "person") === person;
+              const off = k === "person" && !PERSON_KINDS.includes(f.kind);
+              return (
+                <button type="button" key={k} disabled={off} onClick={() => set("runAs", k)} aria-pressed={on} className={`rounded-lg border p-3 text-start disabled:opacity-60 ${on ? "border-primary bg-primary-soft" : "border-line hover:border-control"}`}>
+                  <span className="block text-sm font-medium">{t(title)}</span>
+                  <span className="block text-xs text-muted">{off ? t("sources.account.eachNotDb") : t(d)}</span>
+                </button>
+              );
+            })}
           </div>
+          {person && (
+            <div className="mt-3 space-y-3 rounded-lg border border-line p-3">
+              <div>
+                <p className="text-sm font-medium">{t("sources.oauth.title")}</p>
+                <p className="mt-0.5 text-xs text-muted">{t("sources.account.eachReady")}</p>
+                <p className="mt-1.5 text-xs text-muted">
+                  {t("sources.oauth.hint")}{" "}
+                  <code className="select-all rounded bg-sunken px-1" dir="ltr">
+                    {callbackUrl}
+                  </code>
+                </p>
+              </div>
+              {f.kind === "mcp" && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-secondary h-8 text-xs" disabled={busy} onClick={() => void readDetails(false)}>
+                    {busy ? t("sources.oauth.discovering") : t("sources.oauth.discover")}
+                  </button>
+                  <button type="button" className="btn-ghost h-8 text-xs" disabled={busy} onClick={() => void readDetails(true)}>
+                    {t("sources.oauth.register")}
+                  </button>
+                </div>
+              )}
+              {note && (
+                <p className="text-xs text-positive" role="status">
+                  {note}
+                </p>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm">
+                  <span className="label">{t("sources.oauth.authorizeUrl")}</span>
+                  <input className="input w-full" dir="ltr" value={f.authorizeUrl} onChange={(e) => set("authorizeUrl", e.target.value)} placeholder="https://login.example/authorize" required />
+                </label>
+                <label className="block text-sm">
+                  <span className="label">{t("sources.oauth.tokenUrl")}</span>
+                  <input className="input w-full" dir="ltr" value={f.tokenUrl} onChange={(e) => set("tokenUrl", e.target.value)} placeholder="https://login.example/token" required />
+                </label>
+                <label className="block text-sm">
+                  <span className="label">{t("sources.oauth.clientId")}</span>
+                  <input className="input w-full" dir="ltr" value={f.clientId} onChange={(e) => set("clientId", e.target.value)} required />
+                </label>
+                <label className="block text-sm">
+                  <span className="label">
+                    {t("sources.oauth.clientSecret")} {source?.oauth?.hasClientSecret && <span className="text-xs text-muted">{t("sources.oauth.secretSaved")}</span>}
+                  </span>
+                  <input className="input w-full" dir="ltr" type="password" autoComplete="off" value={f.clientSecret} onChange={(e) => set("clientSecret", e.target.value)} placeholder={source?.oauth?.hasClientSecret ? "••••••••" : ""} />
+                  {source?.oauth?.hasClientSecret && (
+                    <label className="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
+                      <input type="checkbox" checked={f.clearClientSecret} onChange={(e) => set("clearClientSecret", e.target.checked)} /> {t("sources.oauth.clearSecret")}
+                    </label>
+                  )}
+                </label>
+                <label className="block text-sm sm:col-span-2">
+                  <span className="label">{t("sources.oauth.scopes")}</span>
+                  <input className="input w-full" dir="ltr" value={f.scopes} onChange={(e) => set("scopes", e.target.value)} placeholder="read write" />
+                </label>
+              </div>
+            </div>
+          )}
         </fieldset>
 
         <fieldset>
@@ -529,6 +691,92 @@ function SourceForm({ source, spaces, onDone }: { source: Source | null; spaces:
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/**
+ * A connector that runs as each employee's own account: the admin's own (needed for «افحص»),
+ * «افصل الجميع», and each member agent's account («اربط حساب الوكيل»).
+ */
+function AccountsPanel({ s, onDone }: { s: Source; onDone: () => void }) {
+  const mine = useQuery(api.connectorAuth.mine);
+  const agents = useQuery(api.connectorAuth.agents, { sourceId: s._id });
+  const disconnect = useMutation(api.connectorAuth.disconnect);
+  const disconnectAll = useMutation(api.connectorAuth.disconnectAll);
+  const connect = useConnectAccount();
+  const me = mine?.find((x) => x._id === s._id);
+  const fail = (e: unknown) => void tell(errorText(e));
+  return (
+    <div>
+      <button className="btn-ghost mb-3 h-8 px-2 text-sm" onClick={onDone}>
+        <Icon name="next" size={14} /> {t("sources.title")}
+      </button>
+      <PageHeader
+        title={t("sources.accountsOf", { name: s.name })}
+        subtitle={t("sources.accountsSubtitle")}
+        actions={
+          <button
+            className="btn-secondary"
+            disabled={!s.accounts}
+            onClick={() =>
+              void ask(t("sources.disconnectAllConfirm", { name: s.name }), { danger: true, confirmLabel: t("sources.disconnectAll") }).then((ok) => {
+                if (ok) void disconnectAll({ sourceId: s._id }).catch(fail);
+              })
+            }
+          >
+            {t("sources.disconnectAll")}
+          </button>
+        }
+      />
+      <p className="mb-4 text-sm text-muted">{tn("sources.count.accounts", s.accounts)}</p>
+      <section className="card mb-4 flex flex-wrap items-center gap-3 p-4">
+        <div className="min-w-48 flex-1">
+          <p className="font-medium">{t("sources.myAccount")}</p>
+          <p className="text-xs text-muted">{me?.connected && me.connectedAt ? t("accounts.connectedAt", { date: formatDate(me.connectedAt) }) : t("sources.myAccountHint")}</p>
+        </div>
+        {me?.connected ? (
+          <button className="btn-secondary h-8 text-xs" onClick={() => void disconnect({ sourceId: s._id }).catch(fail)}>
+            {t("accounts.disconnect")}
+          </button>
+        ) : (
+          <button className="btn-primary h-8 text-xs" disabled={!me} onClick={() => void connect(s._id)}>
+            {t("accounts.connect")}
+          </button>
+        )}
+      </section>
+      <section className="card">
+        <header className="border-b border-rule px-4 py-3">
+          <h2 className="font-medium">{t("sources.agents")}</h2>
+          <p className="text-xs text-muted">{t("sources.agentsHint")}</p>
+        </header>
+        {agents === undefined ? (
+          <p className="px-4 py-3 text-sm text-muted">{t("common.loading")}</p>
+        ) : agents.length === 0 ? (
+          <p className="px-4 py-3 text-sm text-muted">{t("sources.noAgents")}</p>
+        ) : (
+          <ul className="divide-y divide-rule">
+            {agents.map((a) => (
+              <li key={a.userId} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <Icon name="bot" size={16} className="text-muted" />
+                <div className="min-w-48 flex-1">
+                  <p className="text-sm font-medium">{a.name}</p>
+                  <p className={`text-xs ${a.connected ? "text-positive" : "text-muted"}`}>{!a.canUse ? t("sources.agentCantUse") : a.connected && a.connectedAt ? t("accounts.connectedAt", { date: formatDate(a.connectedAt) }) : t("accounts.notConnected")}</p>
+                </div>
+                {a.connected ? (
+                  <button className="btn-secondary h-8 text-xs" onClick={() => void disconnect({ sourceId: s._id, agentUserId: a.userId }).catch(fail)}>
+                    {t("accounts.disconnect")}
+                  </button>
+                ) : (
+                  <button className="btn-secondary h-8 text-xs" disabled={!a.canUse} onClick={() => void connect(s._id, a.userId)}>
+                    {t("sources.connectAgent")}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

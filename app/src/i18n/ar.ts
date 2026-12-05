@@ -10,6 +10,7 @@ import { helpAr } from "./parts/help.ar";
 import { adminAr } from "./parts/admin.ar";
 import { agentsAr } from "./parts/agents.ar";
 import { serverAr } from "./parts/server.ar";
+import { connectorsAr } from "./parts/connectors.ar";
 
 export const ar = {
   "app.name": "مساحة",
@@ -756,6 +757,7 @@ export const ar = {
   ...adminAr,
   ...agentsAr,
   ...serverAr,
+  ...connectorsAr,
 } as const;
 
 export type Key = keyof typeof ar;

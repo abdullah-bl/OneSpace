@@ -4,6 +4,7 @@
 // Routes live in the URL hash so back/forward and links work: #/new, #/chat/<id>, #/chats,
 // #/spaces, #/space/<id>[/<tab>|/new], #/tasks[/<taskId>], #/schedules, #/mentions, #/me, …
 
+import { ConnectedAccountsView, ConnectFinish } from "./ConnectedAccounts";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { useAction, useAuthActions, useMutation, useOnebaseAuth, useQuery } from "onebase/react";
 import { api, errorText, spaceName, useSignInMethods, type SpaceInfo } from "./lib";
@@ -283,6 +284,8 @@ function Shell({ me }: { me: Me }) {
   else if (head === "agent" && a) screen = <AgentPage key={a} agentId={a} go={go} />;
   else if (head === "me") screen = <Wide><MyRecordsView /></Wide>;
   else if (head === "memory") screen = <Wide><MemoryView /></Wide>;
+  else if (head === "accounts") screen = <Wide><ConnectedAccountsView /></Wide>;
+  else if (head === "connected" && a && b) screen = <ConnectFinish key={a} state={a} code={b} go={go} />;
   else if (head === "lists") screen = <ListsPage spaces={spaces} go={go} />;
   else if (head === "published") screen = <PublishedPage />;
   else if (head === "open" && a) screen = <OpenPublication key={a + (b ?? "")} slug={a} preview={b === "preview"} />;
@@ -540,6 +543,7 @@ function UserMenu({ me, isAdmin, managesAny, go }: { me: Me; isAdmin: boolean; m
           {item(t("menu.skills"), "/skills")}
           {item(t("menu.published"), "/published")}
           {item(t("menu.myData"), "/me")}
+          {item(t("menu.accounts"), "/accounts")}
           {item(t("menu.scheduled"), "/schedules")}
           {item(t("menu.help"), "/help")}
           {(isAdmin || managesAny) && <div className="my-1 border-t border-rule" />}

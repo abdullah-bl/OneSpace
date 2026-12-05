@@ -24,6 +24,7 @@ import { AGENT_MEMBERS_COVERED } from "./agent-members.coverage";
 import { TRIGGERS_COVERED } from "./triggers.coverage";
 import { DELEGATIONS_COVERED } from "./delegations.coverage";
 import { MADE_TOOLS_COVERED } from "./made-tools.coverage";
+import { CONNECTOR_SIGNIN_COVERED } from "./connector-signin.coverage";
 import { ACTORS, addFile, buildFixture, expectedAllowed, SPACES, type ActorKey, type Fixture, type Need, type SpaceKey } from "./fixture";
 
 let s: Server;
@@ -361,6 +362,7 @@ describe("workspace-level functions", () => {
       ...TRIGGERS_COVERED, // checked in triggers.test.ts
       ...DELEGATIONS_COVERED, // checked in delegations.test.ts
       ...MADE_TOOLS_COVERED, // checked in made-tools.test.ts
+      ...CONNECTOR_SIGNIN_COVERED, // checked in connector-signin.test.ts
     ]);
     expect(publicFns.filter((n) => !covered.has(n))).toEqual([]);
     // Nothing public writes or deletes audit rows, and no component function is exposed.

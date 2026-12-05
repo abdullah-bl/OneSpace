@@ -19,7 +19,8 @@ import { SQL } from "bun";
 import { mcpHash, type ConnectorTool, type McpToolDef, type TableInfo } from "./connectorTools";
 
 export type SourceKind = "postgres" | "mysql" | "sqlite" | "http" | "search" | "mcp";
-export type SourceSecret = { kind: SourceKind; url: string; headerName?: string; headerValue?: string; paths?: string[]; rowLimit: number; writeLimit: number };
+/** `bearer`: the caller's own access token, for a connector that runs as each person's account (plans/21 §5). */
+export type SourceSecret = { kind: SourceKind; url: string; headerName?: string; headerValue?: string; paths?: string[]; rowLimit: number; writeLimit: number; bearer?: string };
 export type SourceAnswer = { columns?: string[]; rows?: Record<string, unknown>[]; text?: string; truncated: boolean; changed?: number; undo?: DbUndo };
 /** What «تراجع» needs to put a database write back. Server code only; never the model's words. */
 export type DbUndo = { op: "add" | "edit" | "delete"; table: string; key: string[]; columns: string[]; rows: Record<string, unknown>[]; keys: Record<string, unknown>[] };
@@ -284,8 +285,18 @@ export async function undoDbWrite(src: SourceSecret, u: DbUndo): Promise<number>
 
 // ---------------------------------------------------------------- HTTP
 
+/** The connector's own header, and the person's bearer on top (it replaces a shared Authorization). */
+function authHeaders(src: SourceSecret): Record<string, string> {
+  const out: Record<string, string> = src.headerName && src.headerValue ? { [src.headerName]: src.headerValue } : {};
+  if (src.bearer) {
+    for (const k of Object.keys(out)) if (k.toLowerCase() === "authorization") delete out[k];
+    out.Authorization = `Bearer ${src.bearer}`;
+  }
+  return out;
+}
+
 function headers(src: SourceSecret): Record<string, string> {
-  return { Accept: "application/json, text/plain;q=0.8, */*;q=0.5", ...(src.headerName && src.headerValue ? { [src.headerName]: src.headerValue } : {}) };
+  return { Accept: "application/json, text/plain;q=0.8, */*;q=0.5", ...authHeaders(src) };
 }
 
 async function readBody(res: Response): Promise<{ text: string; truncated: boolean }> {
@@ -366,7 +377,7 @@ async function rpc(src: SourceSecret, session: { id?: string }, method: string, 
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": "2025-06-18",
       ...(session.id ? { "Mcp-Session-Id": session.id } : {}),
-      ...(src.headerName && src.headerValue ? { [src.headerName]: src.headerValue } : {}),
+      ...authHeaders(src),
     },
     body: JSON.stringify(id === null ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id, method, params }),
     redirect: "error",

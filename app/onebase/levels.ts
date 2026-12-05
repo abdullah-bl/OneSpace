@@ -9,7 +9,7 @@ import { mutation, query } from "./_generated/server";
 import { Denied, requireActive, requireAdmin, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { asLevel, levelOf, levelSource, MAX_SUBAGENTS, usedToday } from "./lib/levels";
-import { currentToolName, tools as registry } from "./tools";
+import { COMPANION_TOOLS, currentToolName, tools as registry } from "./tools";
 
 const NAME_MAX = 40;
 const MAX_LEVELS = 20;
@@ -48,7 +48,7 @@ export const list = query({
         .sort((a, b) => a.createdAt - b.createdAt)
         .map((l) => ({ ...asLevel(l), _id: l._id, description: l.description, isDefault: l.isDefault, members: assignments.filter((a) => a.levelId === l._id).length, spaceIds: (l.spaceIds ?? []) as string[] })),
       spaces: (await ctx.db.query("spaces").withIndex("by_workspace_kind", (q) => q.eq("workspaceId", me.workspace._id).eq("kind", "shared")).collect()).map((sp) => ({ _id: sp._id, name: sp.name })),
-      tools: Object.values(registry).map((t) => ({ name: t.name, label: t.label.replace(/…$/, ""), writes: !!t.requiresConfirmation })),
+      tools: Object.values(registry).filter((t) => !Object.hasOwn(COMPANION_TOOLS, t.name)).map((t) => ({ name: t.name, label: t.label.replace(/…$/, ""), writes: !!t.requiresConfirmation })),
       sources: (await ctx.db.query("dataSources").collect()).map((d) => ({ _id: d._id, name: d.name, kind: d.kind, enabled: d.enabled })),
       users: users.sort((a, b) => a.name.localeCompare(b.name, "ar")),
       maxSubagents: MAX_SUBAGENTS,

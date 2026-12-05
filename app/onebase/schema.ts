@@ -507,6 +507,10 @@ export default defineSchema({
     // threadAllows). Off = private to its owner, as every chat was before.
     shared: v.optional(v.boolean()),
     titlePending: v.optional(v.boolean()), // the fast model names the chat after its first answer
+    // plans/21 §5: connectors turned off in this chat (their tools aren't offered; calls are refused).
+    connectorsOff: v.optional(v.array(v.string())),
+    // Per-person connectors a call here needed the asker's account for («اربط حسابك» above the composer).
+    connectorsNeeded: v.optional(v.array(v.string())),
     scheduleId: v.optional(v.string()), // the results thread of a scheduled task (schedules.ts)
     // Long chats: the fast model's running summary of the messages older than the verbatim window
     // (covered = how many of the thread's user/assistant messages it covers, from the start).
@@ -868,9 +872,21 @@ export default defineSchema({
     ),
     writeLimit: v.optional(v.number()), // the most rows one database edit/delete/add may change (default 20)
     // Who the connector runs as. "shared" (missing = shared): one credential (config) for everyone
-    // allowed to use it. "person" is the hook for each person's own sign-in (OAuth, plans/21 §5),
-    // not built yet: save refuses it and calls fail closed.
+    // allowed to use it. "person": each person's own account (OAuth, plans/21 §5; connectorAuth.ts),
+    // for REST systems, search engines and MCP servers; a call without the caller's account is refused.
     runAs: v.optional(v.union(v.literal("shared"), v.literal("person"))),
+    // The provider's details for "person" (the client secret is sealed, lib/secrets.ts, and write-only).
+    oauth: v.optional(
+      v.object({
+        authorizeUrl: v.string(),
+        tokenUrl: v.string(),
+        clientId: v.string(),
+        clientSecret: v.optional(v.string()),
+        scopes: v.string(),
+        resource: v.optional(v.string()), // an MCP server: its address, sent as `resource` (RFC 8707)
+        discovered: v.optional(v.boolean()), // filled from the server's own metadata
+      }),
+    ),
     visibility: v.object({ kind: v.union(v.literal("workspace"), v.literal("spaces")), spaceIds: v.array(v.id("spaces")) }),
     enabled: v.boolean(),
     lastCheck: v.optional(v.object({ ok: v.boolean(), at: v.number(), error: v.optional(v.string()) })),
@@ -878,6 +894,35 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }),
+  // plans/21 §5: a person's own account on a connector that runs as each person ("person"). The
+  // tokens are sealed (lib/secrets.ts), never returned to a browser, never logged. userId is the
+  // person, or a member agent whose account the admin connected («اربط حساب الوكيل»).
+  connectorAccounts: defineTable({
+    sourceId: v.id("dataSources"),
+    userId: v.id("users"),
+    access: v.string(),
+    refresh: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    scope: v.optional(v.string()),
+    connectedBy: v.id("users"), // the person, or the admin for an agent
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_source_user", ["sourceId", "userId"])
+    .index("by_user", ["userId"]),
+  // A sign-in in progress: bound to the person who started it and the connector, single use, ten
+  // minutes. Only a hash of `state` is kept; the PKCE verifier stays here, never in the browser.
+  connectorSignins: defineTable({
+    stateHash: v.string(),
+    userId: v.id("users"), // who started it (and must finish it)
+    forUserId: v.id("users"), // whose account it becomes: the same person, or an agent (admin only)
+    sourceId: v.id("dataSources"),
+    verifier: v.string(),
+    redirectUri: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_state", ["stateHash"])
+    .index("by_expiry", ["expiresAt"]),
 
   // plans/21 §3: «المشغّلات». An event in a space becomes a task assigned to a member agent, and
   // the agent's turn runs on it (triggers.ts). Made by the space's manager or the admin.

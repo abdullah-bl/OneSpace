@@ -8,6 +8,7 @@
 // copied or retried. Write tools arrive as proposal cards ("نفّذ"); their outputs open in a side
 // panel. Threads opened from a task, test threads and scheduled-task threads use the same screen.
 
+import { ConnectorSwitches, NeedsAccountBar } from "./ConnectedAccounts";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "onebase/react";
 import { ArtifactDock, GoneChip, OutputChip, OutputGone } from "./ArtifactPanel";
@@ -315,12 +316,13 @@ export function ChatScreen({ threadId, spaceId, mentionSpace, spaces, go }: { th
           <div className="shrink-0 px-4 pb-4">
             <div className="mx-auto w-full max-w-[760px]">
               {error && <p className="mb-2 text-sm text-negative">{error}</p>}
+              {threadId && data?.canWrite && <NeedsAccountBar threadId={threadId} />}
               {data && !data.canWrite ? (
                 <p className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-control p-4 text-center text-sm text-muted">
                   <Icon name="eye" size={15} /> {t("chat.readerOnly")}
                 </p>
               ) : (
-              <Composer key={taskDraft ? `${threadId}:task:${picked}` : threadId} initial={taskDraft ? { mentions: [], text: taskDraft.text } : undefined} spaces={spaces} space={space} agentId={agentId} onAgent={data?.test ? undefined : changeAgent} effort={effort} onEffort={setEffort} working={working} onStop={() => threadId && void stopTurn({ threadId }).catch((e) => setError(errorText(e)))} onSubmit={submit} shared={!!data?.shared} context={data?.context} newChatHref={data?.spaceId ? `#/space/${data.spaceId}/new` : "#/new"} />
+              <Composer key={taskDraft ? `${threadId}:task:${picked}` : threadId} initial={taskDraft ? { mentions: [], text: taskDraft.text } : undefined} spaces={spaces} space={space} agentId={agentId} onAgent={data?.test ? undefined : changeAgent} effort={effort} onEffort={setEffort} working={working} onStop={() => threadId && void stopTurn({ threadId }).catch((e) => setError(errorText(e)))} onSubmit={submit} shared={!!data?.shared} context={data?.context} newChatHref={data?.spaceId ? `#/space/${data.spaceId}/new` : "#/new"} threadId={threadId ?? undefined} />
               )}
             </div>
           </div>
@@ -452,6 +454,8 @@ function Composer(props: {
   context?: { used: number; limit: number } | null;
   /** Where «محادثة جديدة» goes from the context meter. */
   newChatHref?: string;
+  /** plans/21 §5: an existing chat, whose connectors can be turned off here. */
+  threadId?: string;
 }) {
   // Mentioned files and spaces live in the chips above the text, not in the text itself.
   const [text, setText] = useState(props.initial?.text ?? "");
@@ -762,6 +766,7 @@ function Composer(props: {
                 />
                 <PopoverItem icon="at" title={t("composer.mention")} description={t("composer.mentionHint")} hint="@" onSelect={() => (close(), insertTrigger("@"))} />
                 <PopoverItem icon="bot" title={t("composer.useSkill")} description={t("composer.useSkillHint")} hint="/" onSelect={() => (close(), insertTrigger("/"))} />
+                {props.threadId && <ConnectorSwitches threadId={props.threadId} />}
               </>
             )}
           </Popover>
