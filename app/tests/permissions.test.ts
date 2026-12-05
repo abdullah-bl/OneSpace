@@ -21,6 +21,7 @@ import { LONGCHAT_COVERED } from "./longchat.coverage";
 import { STAFF_FILE_COVERED } from "./staff-file.coverage";
 import { ACCOUNTS_COVERED } from "./accounts.coverage";
 import { AGENT_MEMBERS_COVERED } from "./agent-members.coverage";
+import { DELEGATIONS_COVERED } from "./delegations.coverage";
 import { ACTORS, addFile, buildFixture, expectedAllowed, SPACES, type ActorKey, type Fixture, type Need, type SpaceKey } from "./fixture";
 
 let s: Server;
@@ -355,6 +356,7 @@ describe("workspace-level functions", () => {
       ...SHARED_CHATS_COVERED, // checked in shared-chats.test.ts
       ...LONGCHAT_COVERED, // checked in longchat.test.ts
       ...AGENT_MEMBERS_COVERED, // checked in agent-members.test.ts
+      ...DELEGATIONS_COVERED, // checked in delegations.test.ts
     ]);
     expect(publicFns.filter((n) => !covered.has(n))).toEqual([]);
     // Nothing public writes or deletes audit rows, and no component function is exposed.

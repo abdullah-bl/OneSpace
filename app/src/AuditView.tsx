@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "onebase/react";
 import { api, formatDate, type SpaceInfo } from "./lib";
+import { t, type Key } from "./i18n";
 
 const ACTION_LABELS: Record<string, string> = {
   "workspace.bootstrap": "تهيئة مساحة العمل",
@@ -47,6 +48,15 @@ const ACTION_LABELS: Record<string, string> = {
   "agent.test": "تجربة وكيل",
   "agent.testQuestions": "تعديل أسئلة اختبار وكيل",
 };
+
+/** plans/21 §2: delegation rows (labels through the dictionaries; looked up at render, not import). */
+const DELEG_LABELS: Record<string, Key> = {
+  "ai.autorun": "audit.autorun",
+  "delegation.save": "audit.delegationSave",
+  "delegation.remove": "audit.delegationRemove",
+  "delegation.outside": "audit.delegationOutside",
+};
+const labelOf = (action: string) => ACTION_LABELS[action] ?? (DELEG_LABELS[action] ? t(DELEG_LABELS[action]) : action);
 
 /** Workspace admin: everything with filters. Space manager: pick one of the spaces they manage. */
 export function AuditView({ isAdmin, spaces }: { isAdmin: boolean; spaces: SpaceInfo[] }) {
@@ -136,12 +146,13 @@ export function AuditTable({ args }: { args: Record<string, unknown> }) {
             <tr key={r._id} className="border-t border-rule">
               <td className="td whitespace-nowrap text-xs text-muted">{formatDate(r.at)}</td>
               <td className="td">{r.userName ?? "—"}</td>
-              <td className="td">{ACTION_LABELS[r.action] ?? r.action}</td>
+              <td className="td">{labelOf(r.action)}</td>
               <td className="td">{r.spaceName ?? "—"}</td>
               <td className="td text-xs text-muted">
                 {Object.entries(r.detail)
-                  .filter(([, v]) => v !== null)
-                  .map(([k, v]) => `${k}: ${v}`)
+                  .filter(([k, v]) => v !== null && k !== "rule")
+                  // The delegation rule that allowed an agent's action reads as a sentence of its own.
+                  .map(([k, v]) => (k === "ruleText" ? String(v) : `${k}: ${v}`))
                   .join(" · ")}
               </td>
             </tr>

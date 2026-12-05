@@ -104,7 +104,9 @@ export const connect: AppTool<Args> = {
     if (writes && !t.approved) return await refuse(`الأداة «${f.tool.name}» تغيّر بيانات ولا تعمل كقراءة`);
     const via = t.approved ?? "allow";
     try {
-      const r = await runTool(f.secret, f.tool, c.arguments);
+      // A delegation's rows-per-run ceiling narrows the connector's own (never widens it).
+      const secret = t.rowCeiling !== undefined ? { ...f.secret, writeLimit: Math.max(1, Math.min(f.secret.writeLimit, t.rowCeiling)) } : f.secret;
+      const r = await runTool(secret, f.tool, c.arguments);
       await log({ ok: true, rows: r.rows?.length, ...(r.changed !== undefined ? { changed: r.changed } : {}), via });
       const body = r.rows ? table(r.columns ?? [], r.rows) : (r.text ?? "");
       const head = `من «${f.name}» (${f.tool.name})${r.rows ? ` (${r.rows.length} صف${r.truncated ? "، وهناك المزيد: ضيّق الاستعلام أو استخدم التجميع" : ""})` : r.truncated ? " (الرد مقتطع)" : ""}`;

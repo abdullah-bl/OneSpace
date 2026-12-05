@@ -8,6 +8,8 @@ import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { Page, relTime } from "./ChatView";
 import { ask } from "./ui";
+import { t } from "./i18n";
+import { DelegationSection } from "./DelegationSection";
 
 const ROLE: Record<string, string> = { manager: "مدير", member: "عضو", reader: "قارئ" };
 const STATUS: Record<string, string> = { todo: "جديدة", doing: "قيد العمل", review: "للمراجعة", done: "منجزة" };
@@ -162,7 +164,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
               عمل اليوم: <span className="num">{data.turnsToday}</span> من <span className="num">{data.dailyTurns}</span>
             </p>
           )}
-          <p className="text-xs text-muted">لا يدخل النظام بنفسه، وكل ما يكتبه ينتظر موافقة المسؤول عنه أو مدير المساحة.</p>
+          <p className="text-xs text-muted">{t("agentPage.how")}</p>
         </section>
         <section className="card space-y-2 p-4 text-sm">
           <h2 className="font-medium">المساحات</h2>
@@ -181,6 +183,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
             </ul>
           )}
         </section>
+        <DelegationSection agentId={agentId} />
         <section className="card space-y-2 p-4 md:col-span-2">
           <h2 className="font-medium">بانتظار موافقة</h2>
           {taskList(data.tasks.waiting, "لا شيء.")}
@@ -199,6 +202,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
                 <li key={i} className="flex items-center gap-2 py-1.5">
                   <span className={a.ok ? "" : "text-negative"}>{a.label}</span>
                   {a.spaceName && <span className="text-xs text-muted">في {a.spaceName}</span>}
+                  {a.rule && <span className="text-xs text-muted">· {a.rule}</span>}
                   <span className="ms-auto text-xs text-muted">{relTime(a.at)}</span>
                 </li>
               ))}

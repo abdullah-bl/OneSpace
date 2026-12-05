@@ -576,6 +576,9 @@ export default defineSchema({
     userMessageId: v.optional(v.string()), // the question's own message: its attached files show on it
     handoffOf: v.optional(v.string()), // plans/16: the team message this turn works on (its author is told when it's done)
     asAgent: v.optional(v.boolean()), // plans/21: runs as a member agent (userId is the agent's user row)
+    // plans/21 §2: started from outside content (an incoming call or message, an event: triggers set
+    // it). The agent's delegation then asks for anything without «تراجع», even under an allow.
+    fromOutside: v.optional(v.boolean()),
     steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))), // live step timeline (plans/07 §D)
     // Decision-model calls for this turn (plans/12): kind, time, the output or why code decided.
     decisions: v.optional(v.array(v.object({ kind: v.string(), ms: v.number(), ok: v.boolean(), why: v.optional(v.string()), out: v.optional(v.any()) }))),
@@ -758,4 +761,29 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }),
+
+  // Delegation («التفويض», plans/21 §2, delegations.ts and lib/delegationRules.ts): what a member
+  // agent may do without asking. One row per rule, written by the admin only. `action` is a kind of
+  // write (create, edit, delete, share, run, message, or "*") or a connector's tool ("tool:<name>",
+  // "tool:*"); `where` is spaces and kinds of thing, or a connector. No rule = ask.
+  delegations: defineTable({
+    agentUserId: v.id("users"),
+    action: v.string(),
+    where: v.union(
+      v.object({ kind: v.literal("spaces"), spaceIds: v.optional(v.array(v.id("spaces"))), things: v.optional(v.array(v.string())) }),
+      v.object({ kind: v.literal("connector"), connectorId: v.id("dataSources") }),
+    ),
+    mode: v.union(v.literal("allow"), v.literal("ask"), v.literal("block")),
+    limit: v.optional(v.object({ perDay: v.optional(v.number()), rowsPerRun: v.optional(v.number()), field: v.optional(v.string()), max: v.optional(v.number()) })),
+    grantedBy: v.id("users"),
+    at: v.number(),
+  }).index("by_agent", ["agentUserId"]),
+  // A run taken under a rule, counted in the mutation that claims it (delegations.claim), so two
+  // runs can't both take the last slot of a day's ceiling. Released when the run failed.
+  delegationUses: defineTable({
+    ruleId: v.id("delegations"),
+    day: v.number(), // start of the day (lib/levels.startOfToday)
+    at: v.number(),
+    released: v.optional(v.boolean()),
+  }).index("by_rule_day", ["ruleId", "day"]),
 });

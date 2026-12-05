@@ -26,6 +26,11 @@ export type ToolContext = {
    * (tier 1); "user": the person pressed «نفّذ». Set by server code only (chat.ts), never the model.
    */
   approved?: "auto" | "user";
+  /**
+   * plans/21 §2: a member agent's run under a delegation with a rows-per-run ceiling. A connector's
+   * database write changes at most this many rows (counted in its transaction). Server code only.
+   */
+  rowCeiling?: number;
 };
 
 export type Citation = {
