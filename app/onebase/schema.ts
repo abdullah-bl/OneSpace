@@ -3,6 +3,8 @@ import { v } from "onebase/values";
 import { outputsTables } from "./outputsSchema";
 import { agentsTables } from "./agentsSchema";
 
+/** plans/22: the screen language. Arabic is the default; English is the second. */
+export const uiLang = v.union(v.literal("ar"), v.literal("en"));
 export const userStatus = v.union(v.literal("pending"), v.literal("active"), v.literal("disabled"));
 export const memberRole = v.union(v.literal("manager"), v.literal("member"), v.literal("reader"));
 export const taskStatus = v.union(v.literal("new"), v.literal("inProgress"), v.literal("review"), v.literal("done"));
@@ -32,6 +34,7 @@ export default defineSchema({
     mustChangePassword: v.optional(v.boolean()), // an admin gave a temporary password; the app asks for a new one
     employeeNo: v.optional(v.string()),
     nationalId: v.optional(v.string()), // set by the workspace admin only; my_records matches on it (Phase 4)
+    lang: v.optional(uiLang), // plans/22: the person's own choice; unset follows the workspace default
   })
     .index("email", ["email"])
     .index("by_status", ["status"])
@@ -46,6 +49,8 @@ export default defineSchema({
     createdAt: v.number(),
     // plans/11 step 3: whether outputs may be published for anyone with the link (admin; off by default).
     publicPublishing: v.optional(v.boolean()),
+    // plans/22: the language for people who haven't chosen one (admin; unset = Arabic).
+    defaultLang: v.optional(uiLang),
   }).index("by_team", ["teamId"]),
 
   spaces: defineTable({

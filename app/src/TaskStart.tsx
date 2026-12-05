@@ -5,6 +5,7 @@
 
 import { Icon } from "./icons";
 import { STATUS, PRIORITY } from "./TasksView";
+import { t as tr } from "./i18n";
 
 export type TaskInfo = { _id: string; title: string; body: string | null; status: string; priority: string; due: number | null; spaceName: string; mine: boolean; manages: boolean };
 
@@ -12,18 +13,16 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** Ready requests for this task, the first one written into the box. */
 export function taskDrafts(t: TaskInfo): { label: string; text: string }[] {
-  const brief = t.body ? `\nالمطلوب: ${t.body}` : "";
-  const due = t.due ? `\nالموعد: ${day(t.due)}` : "";
+  const v = { title: t.title, space: t.spaceName };
+  const brief = t.body ? `\n${tr("taskStart.brief", { body: t.body })}` : "";
+  const due = t.due ? `\n${tr("taskStart.due", { due: day(t.due) })}` : "";
   const out = [
-    {
-      label: "ابدأ معي",
-      text: `أعمل على المهمة «${t.title}» في «${t.spaceName}».${brief}${due}\nساعدني أبدأ: ضع خطة مختصرة بالخطوات، واذكر ما يلزمني من ملفات المساحة، ثم جهّز أول مسودة لما هو مطلوب.`,
-    },
-    { label: "خطة بالخطوات", text: `ضع خطة عمل بالخطوات لإنجاز المهمة «${t.title}»${t.due ? ` قبل ${day(t.due)}` : ""}، مع من يفعل ماذا وما يلزم من ملفات المساحة.${brief}` },
-    { label: "مسودة المطلوب", text: `جهّز مسودة أولى لما تطلبه المهمة «${t.title}» كمخرج أعدّله بعدها.${brief}` },
-    { label: "الملفات ذات الصلة", text: `ما الملفات في «${t.spaceName}» المتعلقة بالمهمة «${t.title}»؟ لخّص المهم منها مع المصادر.` },
+    { label: tr("taskStart.start"), text: tr("taskStart.startText", { ...v, brief, due }) },
+    { label: tr("taskStart.plan"), text: tr("taskStart.planText", { ...v, before: t.due ? tr("taskStart.before", { due: day(t.due) }) : "", brief }) },
+    { label: tr("taskStart.draft"), text: tr("taskStart.draftText", { ...v, brief }) },
+    { label: tr("taskStart.files"), text: tr("taskStart.filesText", v) },
   ];
-  if (t.manages) out.push({ label: "وضع المهمة", text: `وش وضع المهمة «${t.title}»؟ لخّص حالتها والتعليقات والمرفقات وما بقي عليها.` });
+  if (t.manages) out.push({ label: tr("taskStart.status"), text: tr("taskStart.statusText", v) });
   return out;
 }
 
@@ -36,9 +35,9 @@ export function TaskStart({ task, picked, onPick }: { task: TaskInfo; picked: nu
     <div className="animate-rise space-y-4">
       <div className="rounded-xl border border-line bg-surface p-4">
         <div className="flex items-center gap-2 text-xs text-muted">
-          <Icon name="tasks" size={14} /> مهمة في «{task.spaceName}»
+          <Icon name="tasks" size={14} /> {tr("taskStart.inSpace", { space: task.spaceName })}
           <a href={`#/tasks/${task._id}`} className="ms-auto text-primary hover:underline">
-            افتح المهمة
+            {tr("prop.openTask")}
           </a>
         </div>
         <h2 className="mt-1.5 text-lg font-bold leading-snug" dir="auto">
@@ -47,8 +46,8 @@ export function TaskStart({ task, picked, onPick }: { task: TaskInfo; picked: nu
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
           {st && <span className={`rounded-full px-2 py-0.5 ${st.tone}`}>{st.label}</span>}
           {pr && task.priority !== "normal" && <span className={`rounded-full px-2 py-0.5 ${pr.tone}`}>{pr.label}</span>}
-          {task.due && <span className="rounded-full bg-raised px-2 py-0.5 text-muted num">الموعد {day(task.due)}</span>}
-          {task.mine && <span className="rounded-full bg-raised px-2 py-0.5 text-muted">مسندة إليك</span>}
+          {task.due && <span className="rounded-full bg-raised px-2 py-0.5 text-muted num">{tr("taskStart.dueChip", { due: day(task.due) })}</span>}
+          {task.mine && <span className="rounded-full bg-raised px-2 py-0.5 text-muted">{tr("taskStart.mine")}</span>}
         </div>
         {task.body && (
           <p className="mt-3 line-clamp-4 whitespace-pre-wrap text-sm leading-7 text-muted" dir="auto">
@@ -57,7 +56,7 @@ export function TaskStart({ task, picked, onPick }: { task: TaskInfo; picked: nu
         )}
       </div>
       <div>
-        <p className="text-sm text-muted">المساعد لم يبدأ بعد. كتبنا لك طلباً من المهمة في الصندوق أدناه: عدّله كما تريد ثم أرسله، أو اختر طلباً آخر.</p>
+        <p className="text-sm text-muted">{tr("taskStart.note")}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {drafts.map((d, i) => (
             <button

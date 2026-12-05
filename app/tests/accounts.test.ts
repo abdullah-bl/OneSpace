@@ -156,6 +156,42 @@ describe("password accounts with sign-up closed", () => {
     expect((await s.call("action", "passwords:issue", { userId: me._id }, admin)).ok).toBe(false);
   });
 
+  test("plans/22: a language per person, with a workspace default only the admin sets", async () => {
+    const newcomer = async (email: string) => {
+      const userId = must(await s.call("mutation", "admin:addAccount", { email, name: "موظف" }, admin));
+      const { password } = must(await s.call("action", "passwords:issue", { userId }, admin));
+      return (await signIn(s, email, password)).body.token as string;
+    };
+    const lina = await newcomer("lina@org.test");
+    const omar = await newcomer("omar2@org.test");
+    const lang = async (token: string) => {
+      const me = must(await s.call("query", "account:me", {}, token));
+      return [me.lang, me.langChosen, me.workspaceLang];
+    };
+    // Arabic until someone chooses.
+    expect(await lang(lina)).toEqual(["ar", false, "ar"]);
+    must(await s.call("mutation", "account:setLanguage", { lang: "en" }, lina));
+    expect(await lang(lina)).toEqual(["en", true, "ar"]);
+    expect(await lang(omar)).toEqual(["ar", false, "ar"]);
+    expect((await s.call("mutation", "account:setLanguage", { lang: "fr" }, lina)).ok).toBe(false);
+    expect((await s.call("mutation", "account:setLanguage", { lang: "en" })).ok).toBe(false);
+
+    // The workspace default: the admin's alone; it reaches those who haven't chosen.
+    expect((await s.call("mutation", "account:setWorkspaceLanguage", { lang: "en" }, omar)).ok).toBe(false);
+    expect((await s.call("mutation", "account:setWorkspaceLanguage", { lang: "en" })).ok).toBe(false);
+    must(await s.call("mutation", "account:setWorkspaceLanguage", { lang: "en" }, admin));
+    expect(await lang(omar)).toEqual(["en", false, "en"]);
+    must(await s.call("mutation", "account:setLanguage", { lang: "ar" }, lina));
+    expect(await lang(lina)).toEqual(["ar", true, "en"]);
+    // null goes back to the default.
+    must(await s.call("mutation", "account:setLanguage", { lang: null }, lina));
+    expect(await lang(lina)).toEqual(["en", false, "en"]);
+    must(await s.call("mutation", "account:setWorkspaceLanguage", { lang: "ar" }, admin));
+    expect(await lang(lina)).toEqual(["ar", false, "ar"]);
+    const audit = must(await s.call("query", "audit:list", {}, admin));
+    expect(audit.some((r: any) => r.action === "workspace.language")).toBe(true);
+  });
+
   test("disabling an account signs it out at once", async () => {
     const userId = must(await s.call("mutation", "admin:addAccount", { email: "leaver@org.test", name: "مغادر" }, admin));
     const { password } = must(await s.call("action", "passwords:issue", { userId }, admin));

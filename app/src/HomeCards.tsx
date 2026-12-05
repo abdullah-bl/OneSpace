@@ -9,29 +9,30 @@ import { Icon, type IconName } from "./icons";
 import { api } from "./lib";
 import { relTime } from "./ChatView";
 import { STATUS } from "./TasksView";
+import { t as tr, tn, type Key } from "./i18n";
 
 const SHOWN = 4;
 const DAY = 86_400_000;
-const KIND: Record<string, { label: string; icon: IconName }> = {
-  markdown: { label: "مستند", icon: "file" },
-  html: { label: "صفحة", icon: "code" },
-  table: { label: "جدول", icon: "table" },
-  app: { label: "تطبيق", icon: "code" },
-  slides: { label: "عرض شرائح", icon: "play" },
-  image: { label: "صورة", icon: "file" },
+const KIND: Record<string, { label: Key; icon: IconName }> = {
+  markdown: { label: "home.kind.markdown", icon: "file" },
+  html: { label: "home.kind.html", icon: "code" },
+  table: { label: "home.kind.table", icon: "table" },
+  app: { label: "home.kind.app", icon: "code" },
+  slides: { label: "home.kind.slides", icon: "play" },
+  image: { label: "home.kind.image", icon: "file" },
 };
 
-/** «فارغة / صف واحد / صفّان / 3 صفوف / 11 صفاً»: a list's size as Arabic counts it. */
-const rowsAr = (n: number) => (n === 0 ? "فارغة" : n === 1 ? "صف واحد" : n === 2 ? "صفّان" : n <= 10 ? `${n} صفوف` : `${n} صفاً`);
+/** «فارغة / صف واحد / صفّان / 3 صفوف / 11 صفاً»: a list's size in the reader's language. */
+const rows = (n: number) => (n === 0 ? tr("home.emptyList") : tn("count.rows", n));
 
 /** «متأخرة يومين», «اليوم», «غداً», «بعد ٣ أيام»: the due date as it matters today. */
 function dueWords(due: number): { text: string; late: boolean } {
   const start = (t: number) => new Date(new Date(t).toDateString()).getTime();
   const n = Math.round((start(due) - start(Date.now())) / DAY);
-  if (n < 0) return { text: n === -1 ? "متأخرة يوماً" : n === -2 ? "متأخرة يومين" : `متأخرة ${-n} أيام`, late: true };
-  if (n === 0) return { text: "اليوم", late: true };
-  if (n === 1) return { text: "غداً", late: false };
-  return { text: n === 2 ? "بعد يومين" : `بعد ${n} أيام`, late: false };
+  if (n < 0) return { text: tr("home.late", { days: tn("count.days", -n) }), late: true };
+  if (n === 0) return { text: tr("home.today"), late: true };
+  if (n === 1) return { text: tr("home.tomorrow"), late: false };
+  return { text: tr("home.inDays", { days: tn("count.days", n) }), late: false };
 }
 
 function Card({ icon, title, count, all, children }: { icon: IconName; title: string; count?: number; all: { href: string; label: string }; children: ReactNode }) {
@@ -82,7 +83,7 @@ export function HomeCards({ onOpenArtifact }: { onOpenArtifact: (id: string) => 
   return (
     <div className="mt-8 grid gap-3 sm:grid-cols-2 animate-fade">
       {open.length > 0 && (
-        <Card icon="tasks" title="مهامي المفتوحة" count={open.length} all={{ href: "#/tasks", label: "كل المهام" }}>
+        <Card icon="tasks" title={tr("home.openTasks")} count={open.length} all={{ href: "#/tasks", label: tr("home.allTasks") }}>
           {open.slice(0, SHOWN).map((t) => {
             const due = t.due ? dueWords(t.due) : null;
             return (
@@ -99,14 +100,14 @@ export function HomeCards({ onOpenArtifact }: { onOpenArtifact: (id: string) => 
         </Card>
       )}
       {recentLists.length > 0 && (
-        <Card icon="table" title="قوائمي" all={{ href: "#/lists", label: "كل القوائم" }}>
+        <Card icon="table" title={tr("home.myLists")} all={{ href: "#/lists", label: tr("home.allLists") }}>
           {recentLists.slice(0, SHOWN).map((l) => (
-            <Row key={l._id} href={`#/list/${l._id}`} icon="table" title={l.title} meta={`${rowsAr(l.rowCount)} · ${l.spaceName} · ${relTime(l.updatedAt)}`} />
+            <Row key={l._id} href={`#/list/${l._id}`} icon="table" title={l.title} meta={`${rows(l.rowCount)} · ${l.spaceName} · ${relTime(l.updatedAt)}`} />
           ))}
         </Card>
       )}
       {runs.length > 0 && (
-        <Card icon="clock" title="آخر التشغيلات المجدولة" all={{ href: "#/schedules", label: "المجدولة" }}>
+        <Card icon="clock" title={tr("home.lastRuns")} all={{ href: "#/schedules", label: tr("home.scheduled") }}>
           {runs.slice(0, SHOWN).map((r) => (
             <Row
               key={r._id}
@@ -114,15 +115,15 @@ export function HomeCards({ onOpenArtifact }: { onOpenArtifact: (id: string) => 
               icon="clock"
               title={r.title}
               tone={r.lastStatus === "failed" ? "text-negative" : undefined}
-              meta={[r.lastStatus === "failed" ? "تعذّر آخر تشغيل" : r.lastStatus === "running" ? "يعمل الآن" : "نجح", relTime(r.lastRunAt!), r.spaceName].filter(Boolean).join(" · ")}
+              meta={[r.lastStatus === "failed" ? tr("home.runFailed") : r.lastStatus === "running" ? tr("home.running") : tr("home.runOk"), relTime(r.lastRunAt!), r.spaceName].filter(Boolean).join(" · ")}
             />
           ))}
         </Card>
       )}
       {recentWork.length > 0 && (
-        <Card icon="file" title="أعمالي الأخيرة" all={{ href: "#/works", label: "كل الأعمال" }}>
+        <Card icon="file" title={tr("home.recentWork")} all={{ href: "#/works", label: tr("home.allWork") }}>
           {recentWork.slice(0, SHOWN).map((w) => (
-            <Row key={w._id} onClick={() => onOpenArtifact(w._id)} icon={KIND[w.kind]?.icon ?? "file"} title={w.title} meta={`${KIND[w.kind]?.label ?? "مخرج"} · ${w.spaceName} · ${relTime(w.updatedAt)}`} />
+            <Row key={w._id} onClick={() => onOpenArtifact(w._id)} icon={KIND[w.kind]?.icon ?? "file"} title={w.title} meta={`${tr(KIND[w.kind]?.label ?? "prop.theOutput")} · ${w.spaceName} · ${relTime(w.updatedAt)}`} />
           ))}
         </Card>
       )}

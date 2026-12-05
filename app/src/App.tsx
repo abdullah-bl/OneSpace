@@ -6,7 +6,8 @@
 
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { useAction, useAuthActions, useMutation, useOnebaseAuth, useQuery } from "onebase/react";
-import { api, errorText, ROLE_LABELS, spaceName, useSignInMethods, type SpaceInfo } from "./lib";
+import { api, errorText, spaceName, useSignInMethods, type SpaceInfo } from "./lib";
+import { clearPickedLang, getLang, pickedLang, pickLangBeforeSignIn, setLang, t, t as tr, type Key, type Lang } from "./i18n";
 import { Icon, Mark, type IconName } from "./icons";
 import { ChatScreen, ChatsPage, relTime, startChatWith } from "./ChatView";
 import { ListPage, ListsPage } from "./ListView";
@@ -27,10 +28,10 @@ import { hasUnsaved, leaveUnsaved } from "./unsaved";
 
 export function App() {
   const { isLoading, isAuthenticated, error } = useOnebaseAuth() as { isLoading: boolean; isAuthenticated: boolean; error?: string | null };
-  if (isLoading) return <Centered>جارٍ التحميل…</Centered>;
+  if (isLoading) return <Centered>{t("common.loading")}</Centered>;
   return (
     <>
-      {isAuthenticated ? <Gate /> : <Login ssoError={error ? "تعذّر الدخول بحساب الجهة. حاول مرة أخرى، أو راجع مسؤول الأنظمة." : ""} />}
+      {isAuthenticated ? <Gate /> : <Login ssoError={error ? t("auth.ssoFailed") : ""} />}
       <ConfirmHost />
     </>
   );
@@ -46,14 +47,15 @@ function Login({ ssoError }: { ssoError: string }) {
   const [flow, setFlow] = useState<"signIn" | "signUp">("signIn");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  if (!methods) return <Centered>جارٍ التحميل…</Centered>;
+  if (!methods) return <Centered>{t("common.loading")}</Centered>;
   const header = (
     <>
       <div className="flex items-center gap-2">
         <Mark size={28} />
-        <h1 className="page-title">مساحة</h1>
+        <h1 className="page-title">{t("app.name")}</h1>
+        <LangSwitch />
       </div>
-      <p className="text-sm text-muted">{flow === "signIn" ? "مساعد الإدارة: محادثات، ومساحات العمل، والمهام." : "إنشاء حساب: يُفعَّل بعد موافقة مدير مساحة العمل."}</p>
+      <p className="text-sm text-muted">{flow === "signIn" ? t("auth.tagline") : t("auth.signUpTagline")}</p>
     </>
   );
   const sso = methods.sso && flow === "signIn" && (
@@ -98,7 +100,7 @@ function Login({ ssoError }: { ssoError: string }) {
           try {
             await signIn("password", { flow, email: form.get("email"), password: form.get("password"), ...(flow === "signUp" ? { name: form.get("name") } : {}) });
           } catch (err) {
-            setError(flow === "signIn" ? "البريد أو كلمة المرور غير صحيحة" : errorText(err));
+            setError(flow === "signIn" ? t("auth.wrong") : errorText(err));
           } finally {
             setBusy(false);
           }
@@ -108,57 +110,77 @@ function Login({ ssoError }: { ssoError: string }) {
         {sso && (
           <>
             {sso}
-            <p className="flex items-center gap-3 text-xs text-faint before:h-px before:flex-1 before:bg-rule after:h-px after:flex-1 after:bg-rule">أو بالبريد وكلمة المرور</p>
+            <p className="flex items-center gap-3 text-xs text-faint before:h-px before:flex-1 before:bg-rule after:h-px after:flex-1 after:bg-rule">{t("auth.orEmail")}</p>
           </>
         )}
         {flow === "signUp" && (
           <label className="block space-y-1 text-sm">
-            <span>الاسم</span>
+            <span>{t("auth.name")}</span>
             <input className="input w-full" name="name" required />
           </label>
         )}
         <label className="block space-y-1 text-sm">
-          <span>البريد الإلكتروني</span>
+          <span>{t("auth.email")}</span>
           <input className="input w-full" name="email" type="email" dir="ltr" required />
         </label>
         <label className="block space-y-1 text-sm">
-          <span>كلمة المرور</span>
+          <span>{t("auth.password")}</span>
           <input className="input w-full" name="password" type="password" dir="ltr" minLength={8} required />
         </label>
         {(error || ssoError) && <p className="text-sm text-negative">{error || ssoError}</p>}
         <button className="btn-primary w-full" disabled={busy}>
-          {flow === "signIn" ? "دخول" : "إنشاء الحساب"}
+          {flow === "signIn" ? t("auth.signIn") : t("auth.createAccount")}
         </button>
         {methods.signUp ? (
           <button type="button" className="btn-ghost w-full" onClick={() => setFlow(flow === "signIn" ? "signUp" : "signIn")}>
-            {flow === "signIn" ? "ليس لديك حساب؟ أنشئ حساباً" : "لديك حساب؟ سجّل الدخول"}
+            {flow === "signIn" ? t("auth.toSignUp") : t("auth.toSignIn")}
           </button>
         ) : (
-          <p className="text-center text-xs text-muted">ليس لديك حساب أو نسيت كلمة المرور؟ تواصل مع مدير مساحة العمل.</p>
+          <p className="text-center text-xs text-muted">{t("auth.noAccount")}</p>
         )}
       </form>
     </div>
   );
 }
 
+/** The sign-in screen's language switch: the other language, named in itself. */
+function LangSwitch() {
+  const other: Lang = getLang() === "ar" ? "en" : "ar";
+  return (
+    <button type="button" className="btn-ghost ms-auto h-8 px-2 text-xs" lang={other} onClick={() => pickLangBeforeSignIn(other)}>
+      <Icon name="globe" size={14} /> {other === "en" ? "English" : "العربية"}
+    </button>
+  );
+}
+
 function Gate() {
   const me = useQuery(api.account.me);
   const { signOut } = useAuthActions();
-  if (me === undefined) return <Centered>جارٍ التحميل…</Centered>;
-  if (me === null) return <Centered>انتهت الجلسة</Centered>;
+  const saveLang = useMutation(api.account.setLanguage);
+  // The page follows the account's language. A language picked on the sign-in screen becomes the
+  // account's own when it has none yet.
+  useEffect(() => {
+    if (!me) return;
+    const picked = pickedLang();
+    if (picked && !me.langChosen) return void saveLang({ lang: picked }).catch(() => {});
+    clearPickedLang();
+    setLang(me.lang);
+  }, [me?.lang, me?.langChosen]);
+  if (me === undefined) return <Centered>{t("common.loading")}</Centered>;
+  if (me === null) return <Centered>{t("auth.sessionEnded")}</Centered>;
   if (me.status !== "active" || !me.workspaceRole) {
     return (
       <div className="flex h-full items-center justify-center p-4">
         <div className="card max-w-md space-y-3 p-6">
-          <h1 className="page-title">{me.status === "disabled" ? "الحساب معطّل" : "حسابك بانتظار التفعيل"}</h1>
+          <h1 className="page-title">{me.status === "disabled" ? t("auth.disabledTitle") : t("auth.pendingTitle")}</h1>
           <p className="text-sm text-muted">
-            {me.status === "disabled" ? "عطّل مدير مساحة العمل هذا الحساب. تواصل معه إن كان ذلك خطأ." : "سجّلت الدخول بنجاح، لكن لا يظهر لك شيء حتى يضيفك مدير مساحة العمل."}
+            {me.status === "disabled" ? t("auth.disabledBody") : t("auth.pendingBody")}
           </p>
           <p className="text-xs text-muted" dir="ltr">
             {me.email}
           </p>
           <button className="btn-secondary" onClick={() => void signOut()}>
-            تسجيل الخروج
+            {t("auth.signOut")}
           </button>
         </div>
       </div>
@@ -169,7 +191,7 @@ function Gate() {
       <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
         <ChangePassword required />
         <button className="btn-ghost text-sm" onClick={() => void signOut()}>
-          تسجيل الخروج
+          {t("auth.signOut")}
         </button>
       </div>
     );
@@ -218,7 +240,7 @@ function useRoute(): [string[], (path: string) => void] {
   return [parts, (path: string) => (window.location.hash = "#" + path)];
 }
 
-type Me = { name: string | null; email: string | null; workspaceRole: string | null; workspaceName: string | null };
+type Me = { name: string | null; email: string | null; workspaceRole: string | null; workspaceName: string | null; lang: Lang };
 
 function Shell({ me }: { me: Me }) {
   const spaces = useQuery(api.spaces.mine);
@@ -241,7 +263,7 @@ function Shell({ me }: { me: Me }) {
   const sidebar = <Sidebar me={me} spaces={spaces ?? []} route={route} section={section} go={go} isAdmin={isAdmin} managesAny={managesAny} />;
 
   let screen: ReactNode;
-  if (!spaces) screen = <Centered>جارٍ التحميل…</Centered>;
+  if (!spaces) screen = <Centered>{t("common.loading")}</Centered>;
   else if (!head || head === "new") screen = <ChatScreen key={`new-${route.join("/")}`} threadId={null} spaces={spaces} go={go} />;
   else if (head === "chat" && a) screen = <ChatScreen key={a} threadId={a} spaces={spaces} go={go} />;
   else if (head === "task-chat" && a) screen = <TaskChat taskId={a} go={go} />;
@@ -283,25 +305,25 @@ function Shell({ me }: { me: Me }) {
     <div className="flex h-full flex-col lg:flex-row">
       {/* Phone and tablet: a 48px bar; the sidebar opens as a full-screen sheet. */}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-ground px-2 lg:hidden">
-        <button className="btn-ghost w-10 px-0" aria-label="القائمة" onClick={() => setMenuOpen(true)}>
+        <button className="btn-ghost w-10 px-0" aria-label={t("nav.menu")} onClick={() => setMenuOpen(true)}>
           <Icon name="menu" size={20} />
         </button>
         <a href="#/" className="flex items-center gap-2 font-medium">
-          <Mark size={22} /> مساحة
+          <Mark size={22} /> {t("app.name")}
         </a>
         <span className="ms-auto" />
-        <button className="btn-ghost w-10 px-0" aria-label="ابحث" onClick={() => setSearchOpen(true)}>
+        <button className="btn-ghost w-10 px-0" aria-label={t("nav.search")} onClick={() => setSearchOpen(true)}>
           <Icon name="search" size={20} />
         </button>
         <NotificationBell go={go} />
-        <button className="btn-ghost w-10 px-0" aria-label="محادثة جديدة" onClick={() => go("/new")}>
+        <button className="btn-ghost w-10 px-0" aria-label={t("nav.newChat")} onClick={() => go("/new")}>
           <Icon name="plus" size={20} />
         </button>
       </div>
       {menuOpen && (
         <div className="fixed inset-0 z-40 flex bg-ground lg:hidden">
           <div className="flex w-full flex-col">{sidebar}</div>
-          <button className="btn-ghost absolute end-2 top-2 w-10 px-0" aria-label="إغلاق القائمة" onClick={() => setMenuOpen(false)}>
+          <button className="btn-ghost absolute end-2 top-2 w-10 px-0" aria-label={t("nav.closeMenu")} onClick={() => setMenuOpen(false)}>
             <Icon name="x" size={20} />
           </button>
         </div>
@@ -322,10 +344,10 @@ function Wide({ children }: { children: ReactNode }) {
 function NotAvailable() {
   return (
     <Wide>
-      <h1 className="page-title">غير متاح</h1>
-      <p className="mt-2 text-muted">هذه الصفحة غير موجودة أو لا تملك صلاحية الوصول إليها.</p>
+      <h1 className="page-title">{t("common.notAvailable")}</h1>
+      <p className="mt-2 text-muted">{t("common.notAvailableBody")}</p>
       <a className="btn-secondary mt-4" href="#/">
-        محادثة جديدة
+        {t("nav.newChat")}
       </a>
     </Wide>
   );
@@ -344,11 +366,11 @@ function TaskChat({ taskId, go }: { taskId: string; go: (p: string) => void }) {
     <Wide>
       <p className="text-negative">{error}</p>
       <button className="btn-secondary mt-3" onClick={() => go("/tasks")}>
-        المهام
+        {t("nav.tasks")}
       </button>
     </Wide>
   ) : (
-    <Centered>يفتح محادثة المهمة…</Centered>
+    <Centered>{t("chat.openingTask")}</Centered>
   );
 }
 
@@ -368,7 +390,7 @@ function Sidebar(props: { me: Me; spaces: SpaceInfo[]; route: string[]; section:
       <div className="flex h-14 shrink-0 items-center gap-2 px-4">
         <Mark size={24} />
         <span className="min-w-0">
-          <span className="block text-[15px] font-medium leading-5">مساحة</span>
+          <span className="block text-[15px] font-medium leading-5">{t("app.name")}</span>
           <span className="block truncate text-xs text-muted">{me.workspaceName}</span>
         </span>
         <span className="ms-auto hidden lg:block">
@@ -377,42 +399,42 @@ function Sidebar(props: { me: Me; spaces: SpaceInfo[]; route: string[]; section:
       </div>
       <div className="px-3">
         <button className="btn-primary h-10 w-full justify-start gap-2 px-3" onClick={() => go("/new")}>
-          <Icon name="plus" size={18} /> محادثة جديدة
+          <Icon name="plus" size={18} /> {t("nav.newChat")}
         </button>
         <button className="mt-2 flex h-9 w-full items-center gap-2 rounded-md border border-line px-3 text-sm text-muted hover:border-control hover:text-ink" onClick={() => window.dispatchEvent(new Event("onespace:search"))}>
-          <Icon name="search" size={16} /> ابحث
+          <Icon name="search" size={16} /> {t("nav.search")}
           <kbd className="ms-auto rounded border border-line px-1.5 text-[11px]">Ctrl K</kbd>
         </button>
       </div>
-      <nav className="mt-3 space-y-0.5 px-3" aria-label="التنقل">
+      <nav className="mt-3 space-y-0.5 px-3" aria-label={t("nav.label")}>
         <NavLink href="#/chats" icon="chat" on={section === "chats"}>
-          المحادثات
+          {t("nav.chats")}
         </NavLink>
         <NavLink href="#/works" icon="file" on={section === "works" || section === "analysis"}>
-          أعمالي
+          {t("nav.works")}
         </NavLink>
         <NavLink href="#/spaces" icon="folder" on={section === "spaces"}>
-          المساحات
+          {t("nav.spaces")}
         </NavLink>
         <NavLink href="#/tasks" icon="tasks" on={section === "tasks" || section === "schedules"} count={openTasks}>
-          المهام
+          {t("nav.tasks")}
         </NavLink>
         <NavLink href="#/lists" icon="table" on={section === "lists" || section === "list"}>
-          القوائم
+          {t("nav.lists")}
         </NavLink>
         <NavLink href="#/mentions" icon="at" on={section === "mentions"} count={mentionsUnread}>
-          الإشارات
+          {t("nav.mentions")}
         </NavLink>
         {props.isAdmin && (
           <NavLink href="#/admin" icon="gear" on={section === "admin" || section === "agents" || section === "levels" || section === "audit"}>
-            إدارة المنصة
+            {t("nav.admin")}
           </NavLink>
         )}
       </nav>
       <div className="mt-5 flex min-h-0 flex-1 flex-col">
         {pinned.length > 0 && (
           <>
-            <div className="px-6 pb-1 text-xs text-muted">المثبّتة</div>
+            <div className="px-6 pb-1 text-xs text-muted">{t("nav.pinned")}</div>
             <ul className="shrink-0 px-3 pb-3">
               {pinned.map((t) => (
                 <ThreadLink key={t.threadId} t={t} current={current} />
@@ -421,15 +443,15 @@ function Sidebar(props: { me: Me; spaces: SpaceInfo[]; route: string[]; section:
           </>
         )}
         <div className="flex items-center px-6 pb-1 text-xs text-muted">
-          الأخيرة
+          {t("nav.recent")}
           {recent.length > 12 && (
             <a href="#/chats" className="ms-auto hover:text-ink">
-              عرض الكل
+              {t("nav.seeAll")}
             </a>
           )}
         </div>
         <ul className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-          {threads && recent.length === 0 && <li className="px-3 py-2 text-xs text-muted">لا محادثات بعد.</li>}
+          {threads && recent.length === 0 && <li className="px-3 py-2 text-xs text-muted">{t("nav.noChats")}</li>}
           {recent.slice(0, 30).map((t) => (
             <ThreadLink key={t.threadId} t={t} current={current} />
           ))}
@@ -448,16 +470,16 @@ function ThreadLink({ t, current }: { t: { threadId: string; title: string; spac
       <a
         href={`#/chat/${t.threadId}`}
         className={`flex h-8 items-center gap-2 rounded-md pe-8 ps-3 text-sm ${current === t.threadId ? "bg-active text-ink" : "text-ink hover:bg-active"}`}
-        title={`${t.title}${t.spaceName ? ` · ${t.spaceName}` : ""}${t.shared ? (t.mine === false ? ` · مشتركة، بدأها ${t.ownerName ?? "زميل"}` : " · مشتركة") : ""} · ${relTime(t.lastAt)}`}
+        title={`${t.title}${t.spaceName ? ` · ${t.spaceName}` : ""}${t.shared ? ` · ${t.mine === false ? tr("chat.sharedBy", { name: t.ownerName ?? tr("common.colleague") }) : tr("chat.shared")}` : ""} · ${relTime(t.lastAt)}`}
       >
-        {t.shared && <Icon name="users" size={13} className="shrink-0 text-faint" aria-label="مشتركة" />}
+        {t.shared && <Icon name="users" size={13} className="shrink-0 text-faint" aria-label={tr("chat.shared")} />}
         <span className="truncate">{t.title}</span>
       </a>
       {t.mine !== false && (
       <button
         className={`absolute end-1 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-muted hover:bg-surface hover:text-ink opacity-0 focus:opacity-100 group-hover:opacity-100`}
-        aria-label={t.pinned ? `إلغاء تثبيت ${t.title}` : `تثبيت ${t.title}`}
-        title={t.pinned ? "إلغاء التثبيت" : "تثبيت في الأعلى"}
+        aria-label={t.pinned ? tr("nav.unpinThread", { title: t.title }) : tr("nav.pinThread", { title: t.title })}
+        title={t.pinned ? tr("chat.unpin") : tr("chat.pin")}
         onClick={() => void setPinned({ threadId: t.threadId, pinned: !t.pinned }).catch((e) => void tell(errorText(e)))}
       >
         <Icon name={t.pinned ? "x" : "pin"} size={14} />
@@ -501,20 +523,21 @@ function UserMenu({ me, isAdmin, managesAny, go }: { me: Me; isAdmin: boolean; m
         <div className="absolute inset-x-3 bottom-full z-20 mb-1 rounded-lg border border-line bg-surface p-1 shadow-[0_8px_24px_rgba(0,0,0,0.08)]" role="menu">
           {level?.configured && (
             <div className="mb-1 rounded-md bg-sunken px-3 py-2 text-xs text-muted">
-              مستواك: <span className="font-medium text-ink">{level.name}</span>
-              {level.dailyQuestions > 0 && <span className="num"> · {Math.max(0, level.dailyQuestions - level.usedToday)} من {level.dailyQuestions} سؤالاً باقية اليوم</span>}
+              {t("menu.level")} <span className="font-medium text-ink">{level.name}</span>
+              {level.dailyQuestions > 0 && <span className="num"> · {t("menu.questionsLeft", { left: Math.max(0, level.dailyQuestions - level.usedToday), total: level.dailyQuestions })}</span>}
             </div>
           )}
-          {item("ذاكرتي", "/memory")}
-          {item("مهاراتي", "/skills")}
-          {item("منشوراتي", "/published")}
-          {item("بياناتي", "/me")}
-          {item("المهام المجدولة", "/schedules")}
-          {item("مركز المساعدة", "/help")}
+          {item(t("menu.memory"), "/memory")}
+          {item(t("menu.skills"), "/skills")}
+          {item(t("menu.published"), "/published")}
+          {item(t("menu.myData"), "/me")}
+          {item(t("menu.scheduled"), "/schedules")}
+          {item(t("menu.help"), "/help")}
           {(isAdmin || managesAny) && <div className="my-1 border-t border-rule" />}
-          {isAdmin && item("إدارة المنصة", "/admin")}
-          {!isAdmin && managesAny && item("سجل التدقيق", "/admin/audit")}
+          {isAdmin && item(t("nav.admin"), "/admin")}
+          {!isAdmin && managesAny && item(t("menu.audit"), "/admin/audit")}
           <div className="my-1 border-t border-rule" />
+          <LanguagePicker current={me.lang} />
           {methods?.password && (
             <button
               className="block w-full rounded-md px-3 py-2 text-start text-sm hover:bg-active"
@@ -523,11 +546,11 @@ function UserMenu({ me, isAdmin, managesAny, go }: { me: Me; isAdmin: boolean; m
                 setChanging(true);
               }}
             >
-              تغيير كلمة المرور
+              {t("menu.changePassword")}
             </button>
           )}
           <button className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-start text-sm hover:bg-active" onClick={() => void signOut()}>
-            <Icon name="logout" size={16} /> تسجيل الخروج
+            <Icon name="logout" size={16} /> {t("auth.signOut")}
           </button>
         </div>
       )}
@@ -535,7 +558,7 @@ function UserMenu({ me, isAdmin, managesAny, go }: { me: Me; isAdmin: boolean; m
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-active text-sm font-medium">{(me.name ?? me.email ?? "؟").trim().charAt(0)}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{me.name ?? me.email}</span>
-          <span className="block truncate text-xs text-muted">{ROLE_LABELS[me.workspaceRole ?? ""] ?? "موظف"}</span>
+          <span className="block truncate text-xs text-muted">{t(ROLE_KEY[me.workspaceRole ?? ""] ?? "role.employee")}</span>
         </span>
         <Icon name="up" size={14} className="text-muted" />
       </button>
@@ -544,6 +567,32 @@ function UserMenu({ me, isAdmin, managesAny, go }: { me: Me; isAdmin: boolean; m
           <ChangePassword onDone={() => setChanging(false)} onCancel={() => setChanging(false)} />
         </div>
       )}
+    </div>
+  );
+}
+
+const ROLE_KEY: Record<string, Key> = { admin: "role.admin", member: "role.member" };
+
+/** «اللغة» in the user menu: the person's own screen language, kept on their account. */
+function LanguagePicker({ current }: { current: Lang }) {
+  const save = useMutation(api.account.setLanguage);
+  const choose = (lang: Lang) => {
+    if (lang === current) return;
+    void save({ lang })
+      .then(() => setLang(lang))
+      .catch((e) => void tell(errorText(e)));
+  };
+  return (
+    <div className="flex items-center gap-2 px-3 py-1.5 text-sm" role="group" aria-label={t("menu.language")}>
+      <Icon name="globe" size={16} className="text-muted" />
+      <span className="flex-1">{t("menu.language")}</span>
+      <span className="inline-flex rounded-md border border-line p-0.5 text-xs">
+        {(["ar", "en"] as const).map((l) => (
+          <button key={l} lang={l} className={`h-6 rounded px-2 ${l === current ? "bg-active text-ink" : "text-muted hover:text-ink"}`} aria-pressed={l === current} onClick={() => choose(l)}>
+            {l === "ar" ? "العربية" : "English"}
+          </button>
+        ))}
+      </span>
     </div>
   );
 }
@@ -566,12 +615,12 @@ function ChangePassword({ required = false, onDone, onCancel }: { required?: boo
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         const next = String(form.get("next") ?? "");
-        if (next !== String(form.get("again") ?? "")) return setError("كلمتا المرور الجديدتان غير متطابقتين");
+        if (next !== String(form.get("again") ?? "")) return setError(t("pw.mismatch"));
         setBusy(true);
         setError("");
         try {
           await change({ current: String(form.get("current") ?? ""), next });
-          if (!required) void tell("غُيّرت كلمة المرور", "خرجت حساباتك من الأجهزة الأخرى، وبقيت داخلاً هنا.");
+          if (!required) void tell(t("pw.changedTitle"), t("pw.changedBody"));
           onDone?.();
         } catch (err) {
           setError(errorText(err));
@@ -581,30 +630,30 @@ function ChangePassword({ required = false, onDone, onCancel }: { required?: boo
       }}
     >
       <h1 id="pw-title" className="page-title">
-        {required ? "اختر كلمة مرور جديدة" : "تغيير كلمة المرور"}
+        {required ? t("pw.chooseNew") : t("menu.changePassword")}
       </h1>
-      {required && <p className="text-sm text-muted">دخلت بكلمة مرور مؤقتة من مدير مساحة العمل. اختر كلمة مرور لا يعرفها غيرك قبل المتابعة.</p>}
+      {required && <p className="text-sm text-muted">{t("pw.tempNote")}</p>}
       <label className="block space-y-1 text-sm">
-        <span>{required ? "كلمة المرور المؤقتة" : "كلمة المرور الحالية"}</span>
+        <span>{required ? t("pw.temp") : t("pw.current")}</span>
         <input className="input w-full" name="current" type="password" dir="ltr" autoComplete="current-password" required autoFocus />
       </label>
       <label className="block space-y-1 text-sm">
-        <span>كلمة المرور الجديدة</span>
+        <span>{t("pw.new")}</span>
         <input className="input w-full" name="next" type="password" dir="ltr" autoComplete="new-password" minLength={8} required />
-        <span className="block text-xs text-muted">٨ أحرف على الأقل.</span>
+        <span className="block text-xs text-muted">{t("pw.min", { n: 8 })}</span>
       </label>
       <label className="block space-y-1 text-sm">
-        <span>أعد كتابتها</span>
+        <span>{t("pw.again")}</span>
         <input className="input w-full" name="again" type="password" dir="ltr" autoComplete="new-password" minLength={8} required />
       </label>
       {error && <p className="text-sm text-negative">{error}</p>}
       <div className="flex gap-2">
         <button className="btn-primary flex-1" disabled={busy}>
-          {busy ? "جارٍ الحفظ…" : "احفظ"}
+          {busy ? t("common.saving") : t("common.save")}
         </button>
         {onCancel && (
           <button type="button" className="btn-ghost" onClick={onCancel}>
-            إلغاء
+            {t("common.cancel")}
           </button>
         )}
       </div>

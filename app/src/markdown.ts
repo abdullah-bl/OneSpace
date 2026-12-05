@@ -3,6 +3,7 @@
 // and "[n]" source markers become small citation chips (data-cite) the chat opens on click.
 
 import { Marked } from "marked";
+import { t, type Key } from "./i18n";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const safeHref = (href: string) => (/^(https?:|mailto:)/i.test(href.trim()) ? href.trim() : null);
@@ -31,12 +32,12 @@ const md = new Marked({
 
 /** Renders answer text to safe HTML. `cites` = the source numbers that exist (others stay plain text). */
 function citeChip(n: number, check?: "unrelated" | "contradicts") {
-  if (!check) return `<button type="button" class="cite" data-cite="${n}" aria-label="المصدر ${n}">${n}</button>`;
-  return `<button type="button" class="cite cite-${check}" data-cite="${n}" aria-label="المصدر ${n}: ${CITE_CHECK[check]}" title="${CITE_CHECK[check]}">${n}<span aria-hidden="true">؟</span></button>`;
+  if (!check) return `<button type="button" class="cite" data-cite="${n}" aria-label="${esc(t("cite.source", { n }))}">${n}</button>`;
+  return `<button type="button" class="cite cite-${check}" data-cite="${n}" aria-label="${esc(t("cite.source", { n }))}: ${esc(t(CITE_CHECK[check]))}" title="${esc(t(CITE_CHECK[check]))}">${n}<span aria-hidden="true">${t("cite.mark")}</span></button>`;
 }
 
 /** plans/12: a citation the check doubted gets a mark on its chip (the text stays as written). */
-export const CITE_CHECK: Record<"unrelated" | "contradicts", string> = { unrelated: "المصدر لا يذكر هذا بوضوح", contradicts: "المصدر يقول خلاف هذا" };
+export const CITE_CHECK: Record<"unrelated" | "contradicts", Key> = { unrelated: "cite.unrelated", contradicts: "cite.contradicts" };
 
 export function renderAnswer(text: string, cites: Set<number>, checks?: Map<number, "unrelated" | "contradicts">): string {
   const html = md.parse(text) as string;
