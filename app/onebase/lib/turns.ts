@@ -42,7 +42,7 @@ export async function queueTurn(
     handoffOf?: string;
     /** A retry: the question it answers again (saveUser false). */
     userMessageId?: string;
-    /** plans/21 §3: started from outside content (an event, an incoming call). */
+    /** plans/21 §2: started from outside content (triggers): a member agent's delegation asks for anything without «تراجع». */
     fromOutside?: boolean;
   },
 ): Promise<Id<"turns">> {
@@ -81,7 +81,6 @@ export async function queueTurn(
     userMessageId,
     ...(t.handoffOf ? { handoffOf: t.handoffOf } : {}),
     ...(asAgent ? { asAgent: true } : {}),
-    // TODO(plans/21 §2): the delegation branch reads this to ask before anything that can't be undone.
     ...(t.fromOutside ? { fromOutside: true } : {}),
   });
   await ctx.components.gpu.enqueueAction({ fn: internal.chat.runTurn, args: { turnId }, onComplete: internal.chat.turnDone, context: { turnId } });

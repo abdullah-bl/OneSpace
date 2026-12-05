@@ -22,12 +22,13 @@ import { SummaryDivider, type ChatSummaryInfo } from "./ChatSummary";
 import { HomeCards } from "./HomeCards";
 import { TaskStart, taskDrafts, type TaskInfo } from "./TaskStart";
 import { HandoffLine, TeamMessage, type TeamTo } from "./TeamMessage";
+import { ruleLabel, type RuleSnapshot } from "./DelegationSection";
 
 export type Scope = { kind: "all" | "space" | "file"; id?: string; label?: string };
 // "person": a named member of this shared space's chat, told this one message (mentions.mentionInChat).
 type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: string; name: string; spaceId?: string };
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
-type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean };
+type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
 type Step = { label: string; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
 type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
@@ -1459,7 +1460,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
               {title}
             </span>
             <span className={`rounded px-2 py-0.5 text-xs ${st.tone}`}>{p.auto && p.state === "executed" ? t("prop.autoDone") : pending ? (p.mine === false ? t("prop.waitsRequester") : t("prop.waitsYou")) : st.label}</span>
-            {p.auto && p.state === "executed" && <span className="meta">{p.tool === "notify_colleague" ? t("prop.inThisChat") : p.tool === "connect" ? t("prop.byAdminPermission") : t("prop.inYourSpace")}</span>}
+            {p.auto && p.state === "executed" && <span className="meta">{p.rule ? t("prop.byRule", { rule: ruleLabel(p.rule) }) : p.tool === "notify_colleague" ? t("prop.inThisChat") : p.tool === "connect" ? t("prop.byAdminPermission") : t("prop.inYourSpace")}</span>}
             {p.tier === 3 && pending && <span className="badge-warning">{t("prop.sensitive")}</span>}
           </div>
           {pending && p.stale && (

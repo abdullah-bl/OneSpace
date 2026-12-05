@@ -7,13 +7,14 @@
 //   - it is never a workspace admin or a space manager (admin.ts, spaces.ts refuse);
 //   - it reads only the spaces it was added to (no "everyone" spaces by default, access.ts);
 //   - work reaches it as a task assigned to it or an @mention in a shared chat, and runs as it;
-//   - every write it asks for waits for a person: its responsible person, or a manager of the space
-//     the write lands in («بانتظارك»). Never auto-run in this step (delegation is plans/21 §2);
+//   - a write runs at once when the admin delegated it (delegations.ts, plans/21 §2); anything else
+//     waits for a person: its responsible person, or a manager of the space the write lands in
+//     («بانتظارك»). No rule means ask;
 //   - a daily ceiling on turns, a stop switch, and an agent's own writes never wake an agent.
 
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { actorFor, assertTaskCan, assigneesOf, currentSpaceRole, Denied, isAgentUser, requireActive, requireAdmin, roleAllows, threadAllows, type Actor } from "./access";
 import { loadAgent, normalizeConfig, type AgentConfig, type ResolvedAgent } from "./agents";
 import { writeAudit } from "./audit";
@@ -149,6 +150,25 @@ export async function wakeForTask(ctx: MutationCtx, by: Actor, task: Doc<"tasks"
   }
 }
 
+/**
+ * plans/21 step 6 (triggers) hook: work on a task started by outside content (an incoming call or
+ * message, an event in a space). The turn is marked `fromOutside`, so its delegation asks for anything
+ * without «تراجع» even under an allow. Internal: only server code starts it.
+ */
+export const wakeFromOutside = internalMutation({
+  args: { taskId: v.id("tasks"), agentUserId: v.id("users"), text: v.string() },
+  handler: async (ctx, { taskId, agentUserId, text }) => {
+    const task = await ctx.db.get(taskId);
+    if (!task || !assigneesOf(task).includes(agentUserId)) throw new OneBaseError("المهمة غير مسندة إلى هذا الوكيل");
+    const r = await resolveMemberAgent(ctx, agentUserId);
+    if ("error" in r) throw new OneBaseError(r.error);
+    const threadId = await agentTaskThread(ctx, agentUserId, task);
+    const turnId = await queueTurn(ctx, { threadId, userId: agentUserId, text: text.slice(0, 20_000), agentId: r.agentId, agentVersion: r.version, skipLimit: true, fromOutside: true });
+    await writeAudit(ctx, { userId: agentUserId, action: "agent.wake", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { source: "outside", turnId } });
+    return turnId;
+  },
+});
+
 /** Tells who may answer that a member agent's turn left proposals waiting (once per person per turn). */
 export async function tellDeciders(ctx: MutationCtx, agentUserId: Id<"users">, proposals: { label: string; approvalSpaceId?: Id<"spaces"> }[]) {
   if (!proposals.length) return;
@@ -278,6 +298,7 @@ export const mine = query({
 const ACTION_LABELS: Record<string, string> = {
   "ai.turn": "عمل على طلب",
   "ai.confirm": "نفّذ إجراءً بموافقة",
+  "ai.autorun": "نفّذ إجراءً بتفويض",
   "ai.cancel": "أُلغي إجراء اقترحه",
   "agent.wake": "بدأ العمل على مهمة",
   "agent.skip": "لم يبدأ مهمة",
@@ -338,7 +359,9 @@ export const page = query({
       if (r.spaceId ? !(await canRead(r.spaceId)) : !access.full) continue;
       const space = r.spaceId ? await ctx.db.get(r.spaceId) : null;
       const tool = typeof r.detail?.tool === "string" ? r.detail.tool : null;
-      actions.push({ at: r.at, label: ACTION_LABELS[r.action] ?? "إجراء", tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false });
+      // plans/21 §2: an action that ran under a delegation names the rule that allowed it.
+      const rule = typeof r.detail?.ruleText === "string" ? r.detail.ruleText : null;
+      actions.push({ at: r.at, action: r.action, label: ACTION_LABELS[r.action] ?? "إجراء", tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false, rule });
       if (actions.length >= 30) break;
     }
     const level = await levelOf(ctx, agentUserId);

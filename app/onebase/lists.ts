@@ -627,12 +627,20 @@ export async function listIndex(ctx: QueryCtx, userId: Id<"users">, spaceIds: Id
   return `القوائم الحية هنا (جداول يحدّثها الموظف ويتابعها؛ اقرأ واحدة بـ read_list وعدّلها بـ update_list بدل كتابة جدول جديد):\n${lines.slice(0, 20).join("\n")}`;
 }
 
-/** «تراجع» for list changes the assistant made in my personal space. */
-export async function undoLists(ctx: MutationCtx, userId: Id<"users">, u: { deleteLists?: string[]; listId?: string; deleteRows?: string[]; restoreRows?: { rowId?: string; cells: Record<string, Cell>; order: number }[]; dropColumns?: string[] }) {
-  const mine = async (spaceId: Id<"spaces">) => {
-    const space = await ctx.db.get(spaceId);
-    return !!space && space.kind === "personal" && space.ownerId === userId;
-  };
+/** «تراجع» for list changes the assistant made in my personal space (or a member agent made where it writes). */
+export async function undoLists(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  u: { deleteLists?: string[]; listId?: string; deleteRows?: string[]; restoreRows?: { rowId?: string; cells: Record<string, Cell>; order: number }[]; dropColumns?: string[] },
+  /** plans/21 §2: where a member agent's undo may reach (a space it may still write); default my personal space. */
+  may?: (spaceId: Id<"spaces">) => Promise<boolean>,
+) {
+  const mine =
+    may ??
+    (async (spaceId: Id<"spaces">) => {
+      const space = await ctx.db.get(spaceId);
+      return !!space && space.kind === "personal" && space.ownerId === userId;
+    });
   for (const raw of u.deleteLists ?? []) {
     const id = ctx.db.normalizeId("lists", raw);
     const list = id ? await ctx.db.get(id) : null;
