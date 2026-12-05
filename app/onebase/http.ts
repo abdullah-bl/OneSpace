@@ -95,6 +95,26 @@ http.route({
   }),
 });
 
+/**
+ * plans/21 §5: GET /connectors/callback?code=…&state=… — where a provider sends a person back after
+ * «اربط حسابك». The browser carries no session here, so the code and state go on to the app
+ * (#/connected/…), which finishes as the signed-in person (connectorAuth.finish): the sign-in must
+ * be theirs, unexpired and unused. Nothing is exchanged or stored on this route.
+ */
+http.route({
+  path: "/connectors/callback",
+  method: "GET",
+  handler: httpAction(async (_ctx, request) => {
+    const q = new URL(request.url).searchParams;
+    const state = q.get("state") ?? "";
+    const code = q.get("code") ?? "";
+    const ok = /^[A-Za-z0-9_-]{16,200}$/.test(state) && code.length > 0 && code.length <= 4000;
+    const to = ok ? `/#/connected/${encodeURIComponent(state)}/${encodeURIComponent(code)}` : `/#/connected/error/${encodeURIComponent((q.get("error") ?? "invalid_request").replace(/[^\w.-]/g, "").slice(0, 60))}`;
+    // No referrer: the code must not travel on to anything the app page loads.
+    return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+  }),
+});
+
 // Phase 4: issued documents (/document) and public verification (/verify).
 registerDocumentRoutes(http);
 // plans/11: published pages, on the content origin only.

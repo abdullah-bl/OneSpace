@@ -18,7 +18,7 @@ import { actorFor, assertCan, Denied, readableSpaceIds, requireActive, requireAd
 import { writeAudit } from "./audit";
 import { agentConfig } from "./agentsSchema";
 import { queueTurn } from "./lib/turns";
-import { AGENT_TASK_TOOLS, currentToolName, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { AGENT_TASK_TOOLS, COMPANION_TOOLS, currentToolName, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
 
 type Ctx = QueryCtx | MutationCtx;
 export type AgentConfig = Infer<typeof agentConfig>;
@@ -155,7 +155,7 @@ export async function seedStarters(ctx: MutationCtx, by?: Id<"users">): Promise<
 /** The tools an agent may use: the whole registry for "all", else its own list (registry order). */
 export function agentTools(cfg: AgentConfig): string[] {
   // plans/21 §4: ask_person and wait_until come only with a member agent's own task (chat.ts), never from a tool list.
-  const all = Object.keys(registry).filter((t) => !MEMORY_TOOLS.includes(t) && !PERSONAL_TOOLS.includes(t) && !AGENT_TASK_TOOLS.includes(t));
+  const all = Object.keys(registry).filter((t) => !MEMORY_TOOLS.includes(t) && !PERSONAL_TOOLS.includes(t) && !AGENT_TASK_TOOLS.includes(t) && !Object.hasOwn(COMPANION_TOOLS, t));
   const listed = new Set(cfg.allowedTools.map(currentToolName));
   return cfg.toolMode === "all" ? all : all.filter((t) => listed.has(t));
 }
@@ -368,7 +368,7 @@ export const toolRegistry = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    return Object.values(registry).filter((t) => !AGENT_TASK_TOOLS.includes(t.name)).map((t) => ({ name: t.name, label: t.label, description: t.description, requiresConfirmation: !!t.requiresConfirmation }));
+    return Object.values(registry).filter((t) => !AGENT_TASK_TOOLS.includes(t.name) && !Object.hasOwn(COMPANION_TOOLS, t.name)).map((t) => ({ name: t.name, label: t.label, description: t.description, requiresConfirmation: !!t.requiresConfirmation }));
   },
 });
 

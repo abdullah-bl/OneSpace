@@ -7,6 +7,7 @@ crons.interval("purge expired document tickets", { minutes: 30 }, internal.docum
 crons.interval("purge expired publication tickets", { minutes: 30 }, internal.publications.purgeTickets);
 crons.interval("purge expired app test links", { minutes: 30 }, internal.apps.purgeTests);
 crons.interval("purge expired page approvals", { minutes: 30 }, internal.pageLive.purgeApprovals);
+crons.interval("purge expired connector sign-ins", { minutes: 30 }, internal.connectorAuth.purgeSignins);
 // plans/13: plans/11 quiz publications become apps whose handler marks them (a no-op once none are left).
 crons.interval("migrate quiz forms to apps", { minutes: 30 }, internal.apps.migrateQuizForms);
 // Scheduled tasks (schedules.ts): fire what is due, as its creator, every minute.

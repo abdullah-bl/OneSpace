@@ -30,6 +30,7 @@ import { actorFor, assertCan } from "./access";
 import { chat, primeAi } from "./ai";
 import { writeAudit } from "./audit";
 import { authorize, isErr, record, type Who } from "./apps";
+import { personBearer } from "./connectorAuth";
 import { blockedText, friendly, lookupTool } from "./dataSources";
 import { addFileTo } from "./files";
 import { GROUP_LABEL } from "./lib/connectorTools";
@@ -137,7 +138,9 @@ async function checkCall(ctx: MutationCtx, w: Who, connector: string, tool: stri
   if ("error" in l) return { error: l.error };
   if (!declared.includes(l.d._id)) return { error: `هذه الصفحة لم تعلن أنها تستخدم «${l.d.name}»` };
   if (l.mode === "block") return { error: blockedText(l.d.name, l.tool) };
-  if ((l.d.runAs ?? "shared") !== "shared") return { error: "الدخول بحساب كل موظف لم يتوفر بعد لهذا الموصّل" };
+  // Each person's own account: the viewer's must be connected (checked again, with the token, when it runs).
+  if (l.d.runAs === "person" && !(await ctx.db.query("connectorAccounts").withIndex("by_source_user", (q) => q.eq("sourceId", l.d._id).eq("userId", w.userId!)).unique()))
+    return { error: `يعمل «${l.d.name}» بحساب كل موظف، ولم تربط حسابك به بعد. اربطه من «حساباتي المربوطة» ثم أعد المحاولة` };
   return { l };
 }
 
@@ -365,15 +368,25 @@ export async function runConnect(
     await done({ ok: false, error: f.error, name: run.connector });
     return { ok: false, error: f.error, status: 403 };
   }
-  if (f.mode === "block" || f.runAs !== "shared") {
-    const error = f.mode === "block" ? blockedText(f.name, f.tool) : "الدخول بحساب كل موظف لم يتوفر بعد لهذا الموصّل";
+  if (f.mode === "block") {
+    const error = blockedText(f.name, f.tool);
     await done({ ok: false, error, name: f.name });
     return { ok: false, error, status: 403 };
+  }
+  // Each person's own account: the viewer's token, never the page maker's.
+  let bearer: string | undefined;
+  if (f.runAs === "person") {
+    const b = await personBearer(ctx, f.id, run.userId);
+    if ("error" in b) {
+      await done({ ok: false, error: b.error, name: f.name });
+      return { ok: false, error: b.error, status: 403 };
+    }
+    bearer = b.bearer;
   }
   const log = (a: { ok: boolean; rows?: number; changed?: number; error?: string }) =>
     ctx.runMutation(internal.dataSources.logCall, { userId: run.userId, sourceId: f.id, request: `${run.tool} ${JSON.stringify(run.args).slice(0, 800)}`, tool: f.tool.name, group: f.tool.group, target: f.tool.table ?? f.tool.name, via: approved ? "page-user" : "page", ...a });
   try {
-    const r = await runTool(f.secret, f.tool, run.args);
+    const r = await runTool(bearer ? { ...f.secret, bearer } : f.secret, f.tool, run.args);
     await log({ ok: true, rows: r.rows?.length, ...(r.changed !== undefined ? { changed: r.changed } : {}) });
     await done({ ok: true, name: f.name, rows: r.rows?.length, changed: r.changed });
     return { ok: true, live: f.tool.group === "read", value: { ...(r.rows ? { columns: r.columns ?? [], rows: r.rows } : {}), ...(r.text !== undefined ? { text: r.text } : {}), ...(r.truncated ? { truncated: true } : {}), ...(r.changed !== undefined ? { changed: r.changed } : {}) } };

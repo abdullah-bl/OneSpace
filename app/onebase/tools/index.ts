@@ -13,6 +13,7 @@ import { fill_template } from "./fill_template";
 import { propose_record_set } from "./propose_record_set";
 import { export_document } from "./export_document";
 import { connect } from "./connect";
+import { connector_tools } from "./connector_tools";
 import { remember } from "./remember";
 import { recall } from "./recall";
 import { create_skill } from "./create_skill";
@@ -50,6 +51,8 @@ export const tools: Record<string, AppTool> = {
   [readFileTool.name]: readFileTool,
   // plans/21 §5: connectors (was query_source, plans/08 §C): each call allowed, asked or refused by its tool's permission
   connect,
+  // plans/21 §5: loads one connector's tools when there are too many to list in the prompt. Comes with connect (chat.ts).
+  connector_tools,
   // plans/09: memory. Not part of any agent's list: every agent gets them while memory is on (chat.ts).
   remember,
   recall,
@@ -86,6 +89,8 @@ export const AGENT_TASK_TOOLS = ["ask_person", "wait_until"];
 /** Memory tools follow the employee's level and the chat («بلا ذاكرة»), not the agent's tool list. */
 export const MEMORY_TOOLS = ["remember", "recall"];
 /** Tools every agent gets, whatever its tool list: the user's own skills and the lists they can write (checked per call). */
+/** Tools that come with another one (never in an agent's list): connector_tools with connect. */
+export const COMPANION_TOOLS: Record<string, string> = { connector_tools: "connect" };
 export const PERSONAL_TOOLS = ["create_skill", "use_skill", "create_list", "update_list", "read_list", "read_chat", "read_tasks", "create_task", "update_task", "notify_colleague", "publish_output", "write_app", "read_app", "test_app", "run_tool"];
 
 export { currentToolName } from "./renamed";

@@ -14,6 +14,7 @@
 // is audited with the tool, its target and the rows changed.
 
 import { internal } from "../_generated/api";
+import { personBearer } from "../connectorAuth";
 import { friendly } from "../dataSources";
 import { runTool, ToolChanged } from "../lib/sourceQuery";
 import type { AppTool, ToolContext, ToolResult } from "./types";
@@ -52,7 +53,8 @@ function targetOf(tool: { table?: string; path?: string; name: string }, args: R
   return tool.table ?? (typeof args.path === "string" ? `${tool.path ?? ""} ${args.path}`.trim() : tool.name);
 }
 
-const lookup = (t: ToolContext, connector: string, tool: string) => t.ctx.runQuery(internal.dataSources.forUser, { userId: t.userId, sourceId: connector, tool, ...(t.sharedSpaceId ? { spaceId: t.sharedSpaceId } : {}) });
+const lookup = (t: ToolContext, connector: string, tool: string) =>
+  t.ctx.runQuery(internal.dataSources.forUser, { userId: t.userId, sourceId: connector, tool, ...(t.sharedSpaceId ? { spaceId: t.sharedSpaceId } : {}), ...(t.threadId ? { threadId: t.threadId } : {}) });
 
 export const connect: AppTool<Args> = {
   name: "connect",
@@ -80,6 +82,14 @@ export const connect: AppTool<Args> = {
     const f = await lookup(t, c.connector, c.tool);
     if ("error" in f) return { refused: f.error };
     if (f.mode === "block") return { refused: f.tool.review ? `الأداة «${f.tool.name}» في «${f.name}» جديدة أو تغيّرت، وهي محظورة حتى يراجعها مدير النظام` : `الأداة «${f.tool.name}» في «${f.name}» محظورة بقرار مدير النظام` };
+    // No account of this user's on a per-person connector: refused before any card is made.
+    if (f.runAs === "person") {
+      const b = await personBearer(t.ctx, f.id, t.userId);
+      if ("error" in b) {
+        if (b.signIn && t.threadId) await t.ctx.runMutation(internal.connectorAuth.noteNeeded, { threadId: t.threadId, sourceId: f.id });
+        return { refused: b.error };
+      }
+    }
     return f.tool.group === "read" && f.mode === "allow" ? "read" : "write";
   },
   async run(t: ToolContext, args: Args): Promise<ToolResult> {
@@ -97,15 +107,24 @@ export const connect: AppTool<Args> = {
       await log({ ok: false, error: why, via: "refused" });
       return { content: `لم يُنفَّذ ولم يتغيّر شيء: ${why}`, failed: true };
     };
-    // TODO(plans/21 §5): a connector that runs as each person's own sign-in (OAuth) is not built.
-    if (f.runAs !== "shared") return await refuse("الدخول بحساب كل موظف لم يتوفر بعد لهذا الموصّل");
     if (f.mode === "block") return await refuse(f.tool.review ? `الأداة «${f.tool.name}» جديدة أو تغيّرت على الخادم، وهي محظورة حتى يراجعها مدير النظام` : `الأداة «${f.tool.name}» محظورة بقرار مدير النظام`);
     if (f.mode === "ask" && t.approved !== "user") return await refuse(`الأداة «${f.tool.name}» تحتاج موافقة الموظف بزر «نفّذ»`);
     if (writes && !t.approved) return await refuse(`الأداة «${f.tool.name}» تغيّر بيانات ولا تعمل كقراءة`);
+    // Each person's own account: the call runs with this user's token (a member agent: its own
+    // account, connected by the admin), so the outside system's permissions for them hold.
+    let bearer: string | undefined;
+    if (f.runAs === "person") {
+      const b = await personBearer(t.ctx, f.id, t.userId);
+      if ("error" in b) {
+        if (b.signIn && t.threadId) await t.ctx.runMutation(internal.connectorAuth.noteNeeded, { threadId: t.threadId, sourceId: f.id });
+        return await refuse(b.error);
+      }
+      bearer = b.bearer;
+    }
     const via = t.approved ?? "allow";
     try {
       // A delegation's rows-per-run ceiling narrows the connector's own (never widens it).
-      const secret = t.rowCeiling !== undefined ? { ...f.secret, writeLimit: Math.max(1, Math.min(f.secret.writeLimit, t.rowCeiling)) } : f.secret;
+      const secret = { ...f.secret, ...(t.rowCeiling !== undefined ? { writeLimit: Math.max(1, Math.min(f.secret.writeLimit, t.rowCeiling)) } : {}), ...(bearer ? { bearer } : {}) };
       const r = await runTool(secret, f.tool, c.arguments);
       await log({ ok: true, rows: r.rows?.length, ...(r.changed !== undefined ? { changed: r.changed } : {}), via });
       const body = r.rows ? table(r.columns ?? [], r.rows) : (r.text ?? "");

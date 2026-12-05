@@ -16,7 +16,7 @@
 // card in the thread that the owner confirms ("نفّذ") or cancels; confirmProposal checks
 // everything again and runs the tool once.
 
-import { sourcesContext, sourcesFor } from "./dataSources";
+import { sourcesContext, sourcesInThread } from "./dataSources";
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -39,7 +39,10 @@ export { makingRequest };
 import { writeAudit } from "./audit";
 import { langOf, type Lang } from "./account";
 import { searchDocuments, type Hit } from "./search";
-import { AGENT_TASK_TOOLS, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { AGENT_TASK_TOOLS, COMPANION_TOOLS, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+
+/** A tool that comes with another (connector_tools with connect) is offered whenever that one is. */
+const withCompanions = (list: string[]) => [...list, ...Object.entries(COMPANION_TOOLS).filter(([c, of]) => list.includes(of) && !list.includes(c)).map(([c]) => c)];
 
 /** Tools that answer about the asker alone: not offered in a chat the space's members read (plans/14). */
 const SHARED_CHAT_BLOCKED = new Set(["my_records"]);
@@ -1320,7 +1323,8 @@ export const turnContext = internalQuery({
     }
     // Connectors this employee may use (only if the agent and level allow the tool), plans/21 §5.
     if (levelTools(level, agentTools(agent.config)).includes("connect")) {
-      const sources = sourcesContext(await sourcesFor(ctx, turn.userId, shared ? meta.spaceId : undefined));
+      // Without the ones the person turned off in this chat; with many tools, listed by name only.
+      const sources = sourcesContext(await sourcesInThread(ctx, turn.userId, turn.threadId, shared ? meta.spaceId : undefined));
       if (sources) context.push(sources);
     }
     // What the question explicitly points at (@file / @space / a file chat). The sender could read
@@ -1389,13 +1393,13 @@ export const turnContext = internalQuery({
         draft: agent.draft,
         name: agent.config.name,
         instructions: agent.config.instructions,
-        allowedTools: [
+        allowedTools: withCompanions([
           ...levelTools(level, agentTools(agent.config)).filter((t) => !(shared && SHARED_CHAT_BLOCKED.has(t))),
           ...(memory ? MEMORY_TOOLS : []),
           ...PERSONAL_TOOLS.filter((t) => shared || t !== "notify_colleague"),
           // plans/21 §4: a member agent working on a task may ask a person and wait (lasting.ts).
           ...(asAgent && meta.taskId ? AGENT_TASK_TOOLS : []),
-        ],
+        ]),
         modelRole,
         maxSteps: agent.config.maxSteps,
         grounding: groundingOf(agent.config),
