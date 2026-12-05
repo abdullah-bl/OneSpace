@@ -93,7 +93,7 @@ export function HomeCards({ onOpenArtifact }: { onOpenArtifact: (id: string) => 
                 icon="tasks"
                 title={t.title}
                 tone={due?.late ? "text-negative" : undefined}
-                meta={[STATUS[t.status]?.label ?? t.status, due?.text, t.spaceName].filter(Boolean).join(" · ")}
+                meta={[STATUS[t.status]?.label ?? t.status, due?.text, say(t.spaceName)].filter(Boolean).join(" · ")}
               />
             );
           })}
@@ -115,7 +115,7 @@ export function HomeCards({ onOpenArtifact }: { onOpenArtifact: (id: string) => 
               icon="clock"
               title={r.title}
               tone={r.lastStatus === "failed" ? "text-negative" : undefined}
-              meta={[r.lastStatus === "failed" ? tr("home.runFailed") : r.lastStatus === "running" ? tr("home.running") : tr("home.runOk"), relTime(r.lastRunAt!), r.spaceName].filter(Boolean).join(" · ")}
+              meta={[r.lastStatus === "failed" ? tr("home.runFailed") : r.lastStatus === "running" ? tr("home.running") : tr("home.runOk"), relTime(r.lastRunAt!), say(r.spaceName)].filter(Boolean).join(" · ")}
             />
           ))}
         </Card>
@@ -123,7 +123,7 @@ export function HomeCards({ onOpenArtifact }: { onOpenArtifact: (id: string) => 
       {recentWork.length > 0 && (
         <Card icon="file" title={tr("home.recentWork")} all={{ href: "#/works", label: tr("home.allWork") }}>
           {recentWork.slice(0, SHOWN).map((w) => (
-            <Row key={w._id} onClick={() => onOpenArtifact(w._id)} icon={KIND[w.kind]?.icon ?? "file"} title={w.title} meta={`${tr(KIND[w.kind]?.label ?? "prop.theOutput")} · ${w.spaceName} · ${relTime(w.updatedAt)}`} />
+            <Row key={w._id} onClick={() => onOpenArtifact(w._id)} icon={KIND[w.kind]?.icon ?? "file"} title={w.title} meta={`${tr(KIND[w.kind]?.label ?? "prop.theOutput")} · ${say(w.spaceName)} · ${relTime(w.updatedAt)}`} />
           ))}
         </Card>
       )}

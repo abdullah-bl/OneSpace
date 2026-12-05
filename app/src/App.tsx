@@ -8,7 +8,7 @@ import { ConnectedAccountsView, ConnectFinish } from "./ConnectedAccounts";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { useAction, useAuthActions, useMutation, useOnebaseAuth, useQuery } from "onebase/react";
 import { api, errorText, spaceName, useSignInMethods, type SpaceInfo } from "./lib";
-import { clearPickedLang, getLang, pickedLang, pickLangBeforeSignIn, setLang, t, t as tr, type Key, type Lang } from "./i18n";
+import { clearPickedLang, getLang, pickedLang, pickLangBeforeSignIn, setLang, t, t as tr, type Key, type Lang, say } from "./i18n";
 import { Icon, Mark, type IconName } from "./icons";
 import { ChatScreen, ChatsPage, relTime, startChatWith } from "./ChatView";
 import { ListPage, ListsPage } from "./ListView";
@@ -482,7 +482,7 @@ function ThreadLink({ t, current }: { t: { threadId: string; title: string; spac
       <a
         href={`#/chat/${t.threadId}`}
         className={`flex h-8 items-center gap-2 rounded-md pe-8 ps-3 text-sm ${current === t.threadId ? "bg-active text-ink" : "text-ink hover:bg-active"}`}
-        title={`${t.title}${t.spaceName ? ` · ${t.spaceName}` : ""}${t.shared ? ` · ${t.mine === false ? tr("chat.sharedBy", { name: t.ownerName ?? tr("common.colleague") }) : tr("chat.shared")}` : ""} · ${relTime(t.lastAt)}`}
+        title={`${t.title}${t.spaceName ? ` · ${say(t.spaceName)}` : ""}${t.shared ? ` · ${t.mine === false ? tr("chat.sharedBy", { name: t.ownerName ?? tr("common.colleague") }) : tr("chat.shared")}` : ""} · ${relTime(t.lastAt)}`}
       >
         {t.shared && <Icon name="users" size={13} className="shrink-0 text-faint" aria-label={tr("chat.shared")} />}
         <span className="truncate">{t.title}</span>

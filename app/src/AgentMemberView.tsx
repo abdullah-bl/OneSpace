@@ -72,7 +72,7 @@ function WaitingItem({ p, go }: { p: Waiting; go: (path: string) => void }) {
               say(p.agentName)
             )}{" "}
             <span className="badge">{t("agentMember.badge")}</span>
-            {p.spaceName && ` · ${t("agentMember.inSpace", { space: p.spaceName })}`} · {p.why === "responsible" ? t("agentMember.whyResponsible") : t("agentMember.whyManager")} · {relTime(p.createdAt)} · {left(p.expiresAt)}
+            {p.spaceName && ` · ${t("agentMember.inSpace", { space: say(p.spaceName) })}`} · {p.why === "responsible" ? t("agentMember.whyResponsible") : t("agentMember.whyManager")} · {relTime(p.createdAt)} · {left(p.expiresAt)}
           </p>
           {p.preview && <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-ink">{p.preview}</p>}
           {(p.task || p.threadId) && (
@@ -132,7 +132,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
               <WaitMark wait={task.wait} stuck={task.stuck} />
               {task.pending > 0 &&<span className="badge-warning">{t("agentMember.pendingN", { n: task.pending })}</span>}
               <span className="badge">{STATUS[task.status] ? t(STATUS[task.status]!) : task.status}</span>
-              <span className="text-xs text-muted">{task.spaceName}</span>
+              <span className="text-xs text-muted">{say(task.spaceName)}</span>
             </button>
           </li>
         ))}

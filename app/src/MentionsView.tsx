@@ -6,7 +6,7 @@
 import { useMutation, useQuery } from "onebase/react";
 import { api } from "./lib";
 import { Page, relTime } from "./ChatView";
-import { t, tn } from "./i18n";
+import { t, tn, say } from "./i18n";
 
 export function MentionsPage({ go }: { go: (path: string) => void }) {
   const items = useQuery(api.mentions.inbox, {});
@@ -50,7 +50,7 @@ export function MentionsPage({ go }: { go: (path: string) => void }) {
                 <span className="mt-0.5 block whitespace-pre-line text-sm text-ink">{m.excerpt}</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
                   <span className="badge">{t(m.source === "chat" ? (m.threadId ? "mentions.sharedChat" : "mentions.chat") : "mentions.task")}</span>
-                  {m.spaceName}
+                  {say(m.spaceName)}
                 </span>
               </span>
               <span className="shrink-0 text-xs text-muted num">{relTime(m.createdAt)}</span>
