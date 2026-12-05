@@ -49,6 +49,15 @@ const ACTION_LABELS: Record<string, Key> = {
   "agent.testQuestions": "audit.act.agentTestQuestions",
 };
 
+/** plans/21 §2: delegation rows (labels through the dictionaries; looked up at render, not import). */
+const DELEG_LABELS: Record<string, Key> = {
+  "ai.autorun": "audit.autorun",
+  "delegation.save": "audit.delegationSave",
+  "delegation.remove": "audit.delegationRemove",
+  "delegation.outside": "audit.delegationOutside",
+};
+const labelOf = (action: string) => { const k = ACTION_LABELS[action] ?? DELEG_LABELS[action]; return k ? t(k) : action; };
+
 /** Workspace admin: everything with filters. Space manager: pick one of the spaces they manage. */
 export function AuditView({ isAdmin, spaces }: { isAdmin: boolean; spaces: SpaceInfo[] }) {
   const adminSpaces = useQuery(api.admin.spaces, isAdmin ? {} : "skip");
@@ -137,12 +146,13 @@ export function AuditTable({ args }: { args: Record<string, unknown> }) {
             <tr key={r._id} className="border-t border-rule">
               <td className="td whitespace-nowrap text-xs text-muted">{formatDate(r.at)}</td>
               <td className="td">{r.userName ?? "—"}</td>
-              <td className="td">{ACTION_LABELS[r.action] ? t(ACTION_LABELS[r.action]!) : r.action}</td>
+              <td className="td">{labelOf(r.action)}</td>
               <td className="td">{r.spaceName ?? "—"}</td>
               <td className="td text-xs text-muted">
                 {Object.entries(r.detail)
-                  .filter(([, v]) => v !== null)
-                  .map(([k, v]) => `${k}: ${v}`)
+                  .filter(([k, v]) => v !== null && k !== "rule")
+                  // The delegation rule that allowed an agent's action reads as a sentence of its own.
+                  .map(([k, v]) => (k === "ruleText" ? String(v) : `${k}: ${v}`))
                   .join(" · ")}
               </td>
             </tr>

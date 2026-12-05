@@ -14,6 +14,7 @@ import { internalMutation, internalQuery, mutation, query, type MutationCtx, typ
 import { assertCan, currentSpaceRole, Denied, readableSpaceIds, requireActive, roleAllows, threadAllows } from "./access";
 import { writeAudit } from "./audit";
 import { maskSecrets } from "./lib/secrets";
+import { fireTriggers } from "./triggers";
 
 type Ctx = QueryCtx | MutationCtx;
 export type ColumnType = Doc<"lists">["columns"][number]["type"];
@@ -222,8 +223,43 @@ type Change = {
   remove?: string[];
 };
 
+/** A row as text for a trigger's task (plans/21 §3): «column: value» lines, people by name. */
+function rowText(list: Doc<"lists">, columns: Column[], cells: Record<string, Cell>, people: { userId: string; name: string }[], rowId: string) {
+  const lines = [`القائمة: ${list.title}`, `معرّف القائمة: ${list._id}`, `معرّف الصف: ${rowId}`];
+  for (const c of columns) {
+    const x = cells[c.key];
+    if (x === undefined || x === null || x === "") continue;
+    lines.push(`${c.name}: ${c.type === "person" ? (people.find((p) => p.userId === x)?.name ?? x) : String(x)}`);
+  }
+  return lines.join("\n");
+}
+
+/** Fires the space's triggers for rows added or changed (plans/21 §3). `form`: a form or app reply. */
+async function rowEvents(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  list: Doc<"lists">,
+  columns: Column[],
+  people: { userId: string; name: string }[],
+  ev: { added?: { rowId: string; cells: Record<string, Cell> }[]; changed?: { rowId: string; cells: Record<string, Cell>; diff: Record<string, Cell> }[]; form?: boolean },
+) {
+  for (const r of ev.added ?? []) {
+    const base = { spaceId: list.spaceId, byUserId: userId, listId: list._id, content: rowText(list, columns, r.cells, people, r.rowId) };
+    await fireTriggers(ctx, { ...base, kind: "row.added", key: `row:${r.rowId}`, title: `صف جديد في «${list.title}»` });
+    if (ev.form) await fireTriggers(ctx, { ...base, kind: "form.submitted", key: `form:${r.rowId}`, title: `رد جديد في «${list.title}»` });
+  }
+  for (const r of ev.changed ?? []) {
+    const what = Object.entries(r.diff)
+      .map(([k, x]) => `${columns.find((c) => c.key === k)?.name ?? k} ← ${x === null ? "" : String(x)}`)
+      .join("، ");
+    // The same change (row, columns, values) fires once; a later change to other values is a new event.
+    const key = `chg:${r.rowId}:${Object.keys(r.diff).sort().map((k) => `${k}=${JSON.stringify(r.diff[k])}`).join("&")}`;
+    await fireTriggers(ctx, { spaceId: list.spaceId, byUserId: userId, listId: list._id, kind: "row.changed", key: key.slice(0, 500), changed: r.diff, title: `تغيّر صف في «${list.title}»`, content: `ما تغيّر: ${what}\n${rowText(list, columns, r.cells, people, r.rowId)}` });
+  }
+}
+
 /** Rows added, changed and removed in one go; returns what «تراجع» needs to put it back. */
-async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"lists">, space: Doc<"spaces">, c: Change, grow: boolean) {
+async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"lists">, space: Doc<"spaces">, c: Change, grow: boolean, via?: "form") {
   let columns: Column[] = list.columns.map((x) => ({ ...x, options: x.options ? [...x.options] : undefined }));
   let nextKey = list.nextKey;
   const addedColumns: string[] = [];
@@ -243,13 +279,18 @@ async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"li
   const now = Date.now();
   const added: string[] = [];
   const restore: { rowId?: string; cells: Record<string, Cell>; order: number }[] = [];
+  const changedRows: { rowId: string; cells: Record<string, Cell>; diff: Record<string, Cell> }[] = [];
+  const addedRows: { rowId: string; cells: Record<string, Cell> }[] = [];
   let count = rows.length;
   for (const u of c.update ?? []) {
     const row = byId.get(String(u.rowId));
     if (!row) throw new OneBaseError(`لا يوجد صف ${u.rowId} في «${list.title}»`);
     const cells = cleanCells(columns, u.cells ?? {}, people, grow);
     restore.push({ rowId: row._id, cells: row.cells, order: row.order });
-    await ctx.db.patch(row._id, { cells: { ...row.cells, ...cells }, updatedBy: userId, updatedAt: now });
+    const next = { ...row.cells, ...cells };
+    await ctx.db.patch(row._id, { cells: next, updatedBy: userId, updatedAt: now });
+    const diff = Object.fromEntries(Object.entries(cells).filter(([k, x]) => JSON.stringify(row.cells[k] ?? null) !== JSON.stringify(x ?? null)));
+    if (Object.keys(diff).length) changedRows.push({ rowId: row._id, cells: next, diff });
   }
   for (const id of c.remove ?? []) {
     const row = byId.get(String(id));
@@ -262,11 +303,15 @@ async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"li
   for (const cellsIn of c.add ?? []) {
     if (count >= MAX_ROWS) throw new OneBaseError(`الحد ${MAX_ROWS} صف للقائمة`);
     const cells = cleanCells(columns, cellsIn ?? {}, people, grow);
-    added.push(await ctx.db.insert("listRows", { listId: list._id, cells, order: ++order, createdBy: userId, updatedBy: userId, createdAt: now, updatedAt: now }));
+    const rowId = await ctx.db.insert("listRows", { listId: list._id, cells, order: ++order, createdBy: userId, updatedBy: userId, createdAt: now, updatedAt: now });
+    added.push(rowId);
+    addedRows.push({ rowId, cells });
     count++;
   }
   const grew = JSON.stringify(columns) !== JSON.stringify(list.columns);
   await touch(ctx, list, { rowCount: count, ...(grew ? { columns } : {}), ...(nextKey !== list.nextKey ? { nextKey } : {}) });
+  // A form reply fires once it is complete (appendFromForm).
+  if (via !== "form") await rowEvents(ctx, userId, list, columns, people, { added: addedRows, changed: changedRows });
   return { added, restore, addedColumns };
 }
 
@@ -279,7 +324,7 @@ export async function appendFromForm(ctx: MutationCtx, listId: Id<"lists">, cell
   if (!list) throw new OneBaseError("القائمة المرتبطة بالنموذج حُذفت");
   const space = await ctx.db.get(list.spaceId);
   if (!space) throw new OneBaseError("القائمة المرتبطة بالنموذج حُذفت");
-  const rowId = (await applyChanges(ctx, userId, list, space, { add: [cells] }, false)).added[0]!;
+  const rowId = (await applyChanges(ctx, userId, list, space, { add: [cells] }, false, "form")).added[0]!;
   // A reply is outside text: the assistant reads it as data (read_list), and the guard screens it (plans/12).
   await ctx.db.patch(rowId as Id<"listRows">, { fromForm: true });
   await ctx.scheduler.runAfter(0, internal.decisions.guardRow, { rowId: rowId as Id<"listRows"> });
@@ -289,6 +334,10 @@ export async function appendFromForm(ctx: MutationCtx, listId: Id<"lists">, cell
     const row = await ctx.db.get(rowId as Id<"listRows">);
     if (row) await ctx.db.patch(row._id, { cells: { ...row.cells, [senderKey]: userId } });
   }
+  // plans/21 §3: a form or app reply is a list row too (row.added), and a reply (form.submitted).
+  const done = await ctx.db.get(rowId as Id<"listRows">);
+  const fresh = await ctx.db.get(list._id);
+  if (done && fresh) await rowEvents(ctx, userId, fresh, fresh.columns, await peopleOf(ctx, space), { added: [{ rowId, cells: done.cells }], form: true });
   return rowId;
 }
 
@@ -561,6 +610,13 @@ export const readForTool = internalQuery({
       return {
         spaceId: list.spaceId as string,
         text: `القائمة «${list.title}» (listId=${list._id}، في ${space.kind === "personal" ? "مساحتي" : `«${space.name}»`}، ${rows.length} صف)${list.description ? `\n${list.description}` : ""}${replies}\n${head}\n${lines.join("\n")}${rows.length > 500 ? `\n(و${rows.length - 500} صفاً آخر)` : ""}`,
+        // plans/21 §6: the same rows as data, for a made tool's script (cells by column name).
+        data: {
+          listId: list._id as string,
+          title: list.title,
+          columns: list.columns.map((c) => ({ name: c.name, type: c.type })),
+          rows: rows.slice(0, 5000).map((r) => ({ rowId: r._id as string, ...Object.fromEntries(list.columns.map((c) => [c.name, r.cells[c.key] ?? null])), ...(r.fromForm ? { fromForm: true } : {}) })),
+        },
       };
     }),
 });
@@ -578,12 +634,20 @@ export async function listIndex(ctx: QueryCtx, userId: Id<"users">, spaceIds: Id
   return `القوائم الحية هنا (جداول يحدّثها الموظف ويتابعها؛ اقرأ واحدة بـ read_list وعدّلها بـ update_list بدل كتابة جدول جديد):\n${lines.slice(0, 20).join("\n")}`;
 }
 
-/** «تراجع» for list changes the assistant made in my personal space. */
-export async function undoLists(ctx: MutationCtx, userId: Id<"users">, u: { deleteLists?: string[]; listId?: string; deleteRows?: string[]; restoreRows?: { rowId?: string; cells: Record<string, Cell>; order: number }[]; dropColumns?: string[] }) {
-  const mine = async (spaceId: Id<"spaces">) => {
-    const space = await ctx.db.get(spaceId);
-    return !!space && space.kind === "personal" && space.ownerId === userId;
-  };
+/** «تراجع» for list changes the assistant made in my personal space (or a member agent made where it writes). */
+export async function undoLists(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  u: { deleteLists?: string[]; listId?: string; deleteRows?: string[]; restoreRows?: { rowId?: string; cells: Record<string, Cell>; order: number }[]; dropColumns?: string[] },
+  /** plans/21 §2: where a member agent's undo may reach (a space it may still write); default my personal space. */
+  may?: (spaceId: Id<"spaces">) => Promise<boolean>,
+) {
+  const mine =
+    may ??
+    (async (spaceId: Id<"spaces">) => {
+      const space = await ctx.db.get(spaceId);
+      return !!space && space.kind === "personal" && space.ownerId === userId;
+    });
   for (const raw of u.deleteLists ?? []) {
     const id = ctx.db.normalizeId("lists", raw);
     const list = id ? await ctx.db.get(id) : null;

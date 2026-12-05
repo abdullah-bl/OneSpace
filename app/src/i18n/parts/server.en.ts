@@ -42,6 +42,7 @@ export const serverEn = {
   "tool.write_app": "Writing the app's files…",
   "tool.test_app": "Trying the app in a browser…",
   "tool.connect": "Using a connector…",
+  "tool.run_tool": "Running a made tool…",
 
   "note.taskNew": "New task: {title}",
   "note.taskAssigned": "A task was assigned to you: {title}",
@@ -76,6 +77,10 @@ export const serverEn = {
 
   "agentAct.ai.turn": "Worked on a request",
   "agentAct.ai.confirm": "Ran an approved action",
+  "agentAct.ai.autorun": "Ran an action under a delegation",
+  "agentAct.delegation.ask": "Asked for approval because the work came from outside the chat",
+  "agentAct.trigger.fire": "Started work from a trigger",
+  "agentAct.trigger.skip": "Skipped a trigger",
   "agentAct.ai.cancel": "An action it proposed was cancelled",
   "agentAct.agent.wake": "Started work on a task",
   "agentAct.agent.skip": "Didn't start a task",

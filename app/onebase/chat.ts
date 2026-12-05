@@ -28,6 +28,7 @@ import { notify } from "./notifications";
 import { keyed, msg, plainError, toolLabel, unkey } from "./lib/say";
 import { mentionInChat } from "./mentions";
 import { canDecide, memberAgentOf, resolveMemberAgent, tellDeciders } from "./agentMembers";
+import { ruleText, type RuleSnapshot } from "./delegations";
 import { queueTurn } from "./lib/turns";
 import { threadMessages } from "./lib/threadMessages";
 import { aiConfig, chat, ToolCallCutError, type ChatMsg, type DecisionLog, type ToolSpec, primeAi, type UsageTrack } from "./ai";
@@ -1222,6 +1223,8 @@ function shapeProposal(p: ProposalDoc, now: number) {
     display: p.display ?? null,
     tier: p.tier ?? null,
     auto: !!p.auto,
+    // plans/21 §2: the delegation rule that let a member agent's action run without asking.
+    rule: p.rule ?? null,
     // «تراجع»: what ran without asking, and a connector's database write (plans/21 §5) however it ran.
     undoable: state === "executed" && (!!p.auto || !!(p.undo as ToolResult["undo"] | undefined)?.connector),
     artifactIds: p.artifactIds ?? [],
@@ -1261,7 +1264,7 @@ export const turnContext = internalQuery({
     // plans/21: a member agent's turn runs as the agent, with its own configuration (never the
     // thread's picked or routed one) and its own level; every write it asks for waits for a person.
     const asAgent = !!turn.asAgent;
-    const base = { asAgent, turn: { state: turn.state, threadId: turn.threadId, userId: turn.userId, effort: turn.effort ?? "auto" }, level: { name: level.name, deep: level.deep, subagents: asAgent ? 0 : level.subagents, fastOnly: level.model === "fast" } };
+    const base = { asAgent, fromOutside: !!turn.fromOutside, turn: { state: turn.state, threadId: turn.threadId, userId: turn.userId, effort: turn.effort ?? "auto" }, level: { name: level.name, deep: level.deep, subagents: asAgent ? 0 : level.subagents, fastOnly: level.model === "fast" } };
     // This question's @mentions, or the chat's last ones for a follow-up that names nothing.
     const { mentions } = await chatMentions(ctx, turn);
     // The agent, resolved now (an admin may have disabled or narrowed it since the question was sent).
@@ -1294,7 +1297,7 @@ export const turnContext = internalQuery({
     if (asAgent)
       context.push(
         `أنت «${agent.config.name}»، وكيل عضو في مساحة العمل، وتعمل باسمك أنت لا باسم أحد. ترى فقط المساحات التي أُضفت إليها. ` +
-          "كل إنشاء أو تعديل تطلبه بأداة يُعرض على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولا يُنفَّذ قبل ذلك: اطلبه بالأداة المناسبة، ثم اذكر في إجابتك ما ينتظر الموافقة.",
+          "ما فوّضه لك مدير النظام يُنفَّذ مباشرة حين تستدعي أداته؛ وكل إنشاء أو تعديل غيره يُعرض على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولا يُنفَّذ قبل ذلك. اطلب ما تحتاجه بالأداة المناسبة، ونتيجة كل استدعاء تخبرك هل نُفّذ أم ينتظر الموافقة.",
       );
     // Skills (plans/09 §2): one line each, mine and the chat's space's; use_skill loads one.
     if (!meta.test) {
@@ -1517,10 +1520,25 @@ export const finishTurn = internalMutation({
     abstained: v.boolean(),
     usage: v.optional(v.object({ prompt: v.number(), completion: v.number() })),
     touched: v.array(v.object({ spaceId: v.string(), files: v.array(v.string()) })),
-    proposals: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.optional(v.number()), baseVersion: v.optional(v.number()), approvalSpaceId: v.optional(v.string()) }))),
+    // `asked: "outside"`: a member agent's delegation allowed it, but the turn started from outside content (plans/21 §2).
+    proposals: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.optional(v.number()), baseVersion: v.optional(v.number()), approvalSpaceId: v.optional(v.string()), asked: v.optional(v.literal("outside")) }))),
     /** Tier-1 actions that already ran in this turn (my personal space only): recorded with their undo. */
     autoRuns: v.optional(
-      v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), result: v.string(), display: v.optional(v.string()), artifactIds: v.array(v.string()), undo: v.any(), spaceIds: v.array(v.string()) })),
+      v.array(
+        v.object({
+          tool: v.string(),
+          label: v.string(),
+          args: v.any(),
+          result: v.string(),
+          display: v.optional(v.string()),
+          artifactIds: v.array(v.string()),
+          undo: v.any(),
+          spaceIds: v.array(v.string()),
+          // plans/21 §2: a member agent's action that ran under a delegation: the rule, and where it landed.
+          rule: v.optional(v.object({ id: v.string(), action: v.string(), things: v.array(v.string()), spaces: v.array(v.string()), connector: v.optional(v.string()), allSpaces: v.boolean() })),
+          approvalSpaceId: v.optional(v.string()),
+        }),
+      ),
     ),
     expiresAt: v.optional(v.number()),
     parts: v.optional(v.array(v.object({ agent: v.string(), goal: v.string(), text: v.string(), ok: v.boolean(), ms: v.number() }))),
@@ -1583,10 +1601,19 @@ export const finishTurn = internalMutation({
         expiresAt: a.expiresAt ?? now + proposalTtl(),
         ...(p.tier ? { tier: p.tier } : {}),
         ...(p.baseVersion !== undefined ? { baseVersion: p.baseVersion } : {}),
+        ...(turn.asAgent && p.asked ? { asked: p.asked } : {}),
       });
+      // plans/21 §2: an allowed action that asks only because the work came from outside content.
+      if (turn.asAgent && p.asked === "outside")
+        await writeAudit(ctx, { userId: turn.userId, action: "delegation.ask", resourceType: "thread", resourceId: turn.threadId, spaceId: approvalSpaceId, detail: { tool: p.tool, why: "outside" } });
     }
     for (const r of a.autoRuns ?? []) {
+      // plans/21 §2: a member agent's delegated action: its responsible person or the space's manager can take it back.
+      const landed = turn.asAgent && r.approvalSpaceId ? (ctx.db.normalizeId("spaces", r.approvalSpaceId) ?? undefined) : undefined;
       const proposalId = await ctx.db.insert("proposals", {
+        ...(turn.asAgent ? { asAgent: true } : {}),
+        ...(landed ? { approvalSpaceId: landed } : {}),
+        ...(turn.asAgent && r.rule ? { rule: r.rule } : {}),
         threadId: turn.threadId,
         userId: turn.userId,
         messageId,
@@ -1609,7 +1636,7 @@ export const finishTurn = internalMutation({
       });
       for (const sid of r.spaceIds.length ? r.spaceIds : [undefined]) {
         const spaceId = sid ? ctx.db.normalizeId("spaces", sid) : null;
-        await writeAudit(ctx, { userId: turn.userId, action: "ai.autorun", resourceType: "proposal", resourceId: proposalId, spaceId: spaceId ?? undefined, detail: { tool: r.tool, tier: 1, agentId: turn.agentId ?? null } });
+        await writeAudit(ctx, { userId: turn.userId, action: "ai.autorun", resourceType: "proposal", resourceId: proposalId, spaceId: spaceId ?? undefined, detail: { tool: r.tool, tier: 1, agentId: turn.agentId ?? null, ...(r.rule ? { rule: r.rule.id, ruleText: ruleText(r.rule) } : {}) } });
       }
     }
     await ctx.db.patch(a.turnId, { state: "done", messageId, finishedAt: now, label: undefined, ...(a.decisions?.length ? { decisions: a.decisions } : {}) });
@@ -1828,9 +1855,18 @@ export const runTurn = internalAction({
       threadId: c.turn.threadId,
       agentId: agent.agentId ?? undefined,
       sharedSpaceId: (c.sharedSpaceId as Id<"spaces"> | null) ?? undefined,
+      // plans/21 §6: a made tool's script may call what this turn may call, as this user, with what it read.
+      allowedTools: [...allowed],
+      asAgent: !!c.asAgent,
+      readSoFar: () => ({ spaceIds: [...readSpaceIds], fileIds: [...new Set(sources.map((s) => s.fileId))] }),
     };
     const toolRuns: { name: string; label: string; args: unknown; ok: boolean; summary: string }[] = [];
-    const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number; approvalSpaceId?: string }[] = [];
+    const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number; approvalSpaceId?: string; asked?: "outside" }[] = [];
+    // plans/21 §2: what to tell the model when a member agent's write waits for a person.
+    const agentWaits = (why?: string) =>
+      "عُرض هذا الإجراء على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولم يُنفَّذ بعد" +
+      (why ? ` (${why})` : "") +
+      ". اذكر بجملة ما سيحدث إن وافق، بصيغة المستقبل، ولا تصف ناتجه كأنه موجود.";
     // plans/18: an edit is based on the output as this answer found it, or as this answer last saved it.
     const savedHere = new Map<string, number>();
     const baseVersionOf = async (tool: AppTool, args: unknown): Promise<number | undefined> => {
@@ -1838,7 +1874,7 @@ export const runTurn = internalAction({
       if (!artifactId) return undefined;
       return savedHere.get(artifactId) ?? (await ctx.runQuery(internal.artifacts.versionAt, { userId, artifactId, at: knownAt })) ?? undefined;
     };
-    const autoRuns: { tool: string; label: string; args: unknown; result: string; display?: string; artifactIds: string[]; undo: unknown; spaceIds: string[] }[] = [];
+    const autoRuns: { tool: string; label: string; args: unknown; result: string; display?: string; artifactIds: string[]; undo: unknown; spaceIds: string[]; rule?: RuleSnapshot; approvalSpaceId?: string }[] = [];
     const plain = (x: unknown) => JSON.parse(JSON.stringify(x ?? null));
     const turnStarted = Date.now();
     const sources: Source[] = [];
@@ -1874,7 +1910,7 @@ export const runTurn = internalAction({
         usage,
         touched: [...touched].map(([spaceId, files]) => ({ spaceId, files: [...files] })),
         proposals: proposals.map((p) => ({ ...p, args: plain(p.args) })),
-        autoRuns: autoRuns.map((r) => ({ ...r, args: plain(r.args), undo: plain(r.undo), display: r.display ?? undefined })),
+        autoRuns: autoRuns.map((r) => ({ ...r, args: plain(r.args), undo: plain(r.undo), display: r.display ?? undefined, ...(r.rule ? { rule: plain(r.rule) as RuleSnapshot } : {}) })),
         ...(parts.length ? { parts: parts.map(({ usage: _, ...p }) => p) } : {}),
         ...(decisions.length ? { decisions: plain(decisions) } : {}),
         question: c.question.slice(0, 500),
@@ -2126,7 +2162,7 @@ export const runTurn = internalAction({
         // because it only touches my personal space (tier 1, undoable), or a read (tier 0).
         // A write's tier is decided after this step's reads run ("write" until then), so data a read in
         // the same step brings from a sensitive space counts (tiers.resolve).
-        type Plan = { tc: (typeof res.toolCalls)[number]; tool?: AppTool; kind: "refused" | "proposal" | "auto" | "read" | "write"; content?: string; tier?: Tier; approvalSpaceId?: string };
+        type Plan = { tc: (typeof res.toolCalls)[number]; tool?: AppTool; kind: "refused" | "proposal" | "auto" | "read" | "write"; content?: string; tier?: Tier; approvalSpaceId?: string; delegated?: { ruleId: string; rule: RuleSnapshot }; askWhy?: string };
         const plans: Plan[] = [];
         // The ids the model was shown (prompt, question, tool results), to put back one it mistyped.
         const shownIds = idsIn(messages.filter((m) => m.role !== "assistant").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))));
@@ -2220,9 +2256,25 @@ export const runTurn = internalAction({
           if (tool.name === "create_skill" && tier === 1 && !asksForSkill(c.question)) tier = 2;
           // plans/16: messages a colleague at once only when the request asks to tell someone.
           if (tool.name === "notify_colleague" && tier === 1 && !asksToNotify(c.question)) tier = 2;
-          // plans/21: a member agent's writes never run on their own in this step, whatever the tier.
-          p.kind = tier === 1 && autoRunEnabled() && !c.asAgent ? "auto" : "proposal";
           p.tier = tier;
+          if (!c.asAgent) {
+            p.kind = tier === 1 && autoRunEnabled() ? "auto" : "proposal";
+            continue;
+          }
+          // plans/21 §2: a member agent's write goes by its delegation, inside what tiers.resolve let
+          // through: allow runs now (the auto path), block goes back to the model, anything else asks.
+          const verdict = await ctx.runQuery(internal.delegations.decide, { agentUserId: userId, tool: tool.name, args: plain(tc.args), tier, target: landing?.target ?? null, threadId: c.turn.threadId, fromOutside: !!c.fromOutside });
+          if (verdict.mode === "block") {
+            p.kind = "refused";
+            p.content = refusedCall(verdict.reason);
+            toolRuns.push({ name: tool.name, label: tool.label, args: null, ok: false, summary: verdict.reason.slice(0, 200) });
+          } else if (verdict.mode === "allow" && autoRunEnabled()) {
+            p.kind = "auto";
+            p.delegated = { ruleId: verdict.ruleId, rule: verdict.rule };
+          } else {
+            p.kind = "proposal";
+            if (verdict.mode === "ask" && verdict.why === "outside") p.askWhy = "outside";
+          }
         }
         for (const [k, p] of plans.entries()) {
           const { tc, tool } = p;
@@ -2239,6 +2291,16 @@ export const runTurn = internalAction({
               for (const s of added) touch(out.spaceIds?.length === 1 ? out.spaceIds[0] : undefined, s.fileId);
               if (!added.length) for (const sid of out.spaceIds ?? []) touch(sid);
               content = out.content + (added.length ? `\n\n${renderSources(added)}` : "");
+              // plans/21 §6: a made tool's writes. Those that ran at once get their «تراجع» card; those
+              // that need «نفّذ» become cards now (they never ran in the script).
+              for (const r of out.autoRuns ?? []) {
+                autoRuns.push(r);
+                for (const sid of r.spaceIds) touch(sid);
+              }
+              for (const w of out.proposals ?? []) {
+                if (proposals.length >= MAX_PROPOSALS_PER_TURN) break;
+                proposals.push({ tool: w.tool, label: w.label, args: w.args, tier: w.tier as Tier, ...(c.asAgent && w.approvalSpaceId ? { approvalSpaceId: w.approvalSpaceId } : {}) });
+              }
               toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: true, summary: out.content.slice(0, 200) });
             } else {
               content = `فشلت الأداة: ${r.err}`;
@@ -2246,9 +2308,9 @@ export const runTurn = internalAction({
             }
           } else if (p.kind === "proposal") {
             // Write tools that touch shared or sensitive places never run from the model's say-so.
-            proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) });
+            proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}), ...(p.askWhy === "outside" ? { asked: "outside" } : {}) });
             content = c.asAgent
-              ? "عُرض هذا الإجراء على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولم يُنفَّذ بعد. اذكر بجملة ما سيحدث إن وافق، بصيغة المستقبل، ولا تصف ناتجه كأنه موجود."
+              ? agentWaits(p.askWhy === "outside" ? "بدأ هذا العمل من محتوى خارجي، وما لا يمكن التراجع عنه ينتظر موافقة" : undefined)
               : "عُرض هذا الإجراء على المستخدم ليؤكده بزر «نفّذ»، ولم يُنفَّذ بعد. أخبره بجملة أو جملتين بما سيحدث إن أكّده، بصيغة المستقبل. لا تصف ناتجه ولا محتواه كأنه موجود (لا «الملف يحتوي…» ولا «أنشأت…»)، فقد لا يُنفَّذ أو يفشل.";
             toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: "بانتظار تأكيد المستخدم" });
           } else if (p.kind === "auto") {
@@ -2256,23 +2318,42 @@ export const runTurn = internalAction({
               content = `بلغت هذه الإجابة حدّ التشغيلات (${MAX_SANDBOX_RUNS}). أجب بما لديك.`;
               toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: "حدّ التشغيلات" });
             } else {
+              // plans/21 §2: a run under a delegation is claimed first, in one mutation that checks the
+              // rule, the stop switch and the ceilings again and counts the run. Past a ceiling it asks.
+              const claimed = p.delegated ? await ctx.runMutation(internal.delegations.claim, { ruleId: p.delegated.ruleId, agentUserId: userId, tool: tool!.name, args: plain(tc.args) }) : null;
+              if (claimed && "refused" in claimed) {
+                content = refusedCall(claimed.refused);
+                toolRuns.push({ name: tool!.name, label: tool!.label, args: null, ok: false, summary: claimed.refused.slice(0, 200) });
+                messages.push({ role: "tool", tool_call_id: tc.id, content });
+                continue;
+              }
+              if (claimed && "ask" in claimed) {
+                proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) });
+                content = agentWaits(claimed.ask);
+                toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: "بانتظار تأكيد المستخدم" });
+                messages.push({ role: "tool", tool_call_id: tc.id, content });
+                continue;
+              }
               if (tool!.name === "run_analysis") sandboxRuns++;
               const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: toolLabel(tool!) });
               try {
-                const out = await tool!.run({ ...tctx, expectVersion: await baseVersionOf(tool!, tc.args), approved: "auto" }, tc.args as any);
+                const out = await tool!.run({ ...tctx, expectVersion: await baseVersionOf(tool!, tc.args), approved: "auto", ...(claimed?.rowCeiling !== undefined ? { rowCeiling: claimed.rowCeiling } : {}) }, tc.args as any);
                 if (out.failed) throw new Error(out.content);
                 const target = tool!.edits?.(tc.args as any);
                 if (target && out.version !== undefined) savedHere.set(target, out.version);
-                autoRuns.push({ tool: tool!.name, label: tool!.label, args: tc.args, result: out.content, display: out.display, artifactIds: out.artifactIds ?? [], undo: out.undo ?? null, spaceIds: out.spaceIds ?? [] });
+                autoRuns.push({ tool: tool!.name, label: tool!.label, args: tc.args, result: out.content, display: out.display, artifactIds: out.artifactIds ?? [], undo: out.undo ?? null, spaceIds: out.spaceIds ?? [], ...(p.delegated ? { rule: p.delegated.rule, ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) } : {}) });
                 for (const sid of out.spaceIds ?? []) touch(sid);
                 content =
                   out.content +
-                  (tool!.name === "connect"
+                  (p.delegated
+                    ? `\n\n(نُفّذ مباشرة بتفويض من مدير النظام${out.undo ? "، ويستطيع المسؤول عنك التراجع عنه" : ""}. لا تطلب موافقة عليه.)`
+                    : tool!.name === "connect"
                     ? `\n\n(نُفّذ مباشرة لأن مدير النظام جعل هذه الأداة «مسموحة دائماً»${out.undo ? "، ويستطيع الموظف التراجع عنه" : ""}. لا تطلب منه الضغط على «نفّذ».)`
                     : "\n\n(نُفّذ مباشرة لأنه في مساحة المستخدم الخاصة، ويستطيع التراجع عنه. لا تطلب منه الضغط على «نفّذ».)");
                 toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: true, summary: (out.display ?? out.content).slice(0, 200) });
                 await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: true, detail: out.display });
               } catch (err) {
+                if (claimed && "useId" in claimed) await ctx.runMutation(internal.delegations.release, { useId: claimed.useId });
                 const why = plainError(err);
                 content = `فشلت الأداة ولم يتغيّر شيء: ${why}\nلا تقل للموظف إنك نفّذت هذا الإجراء؛ أخبره بما تعذّر ولماذا، وصحّح الاستدعاء إن أمكن.`;
                 toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: why.slice(0, 200) });
@@ -2411,7 +2492,8 @@ async function runPart(
     const pc = await ctx.runQuery(internal.chat.turnContext, { turnId: o.turnId, agentOverride: o.part.agentId });
     if (!pc?.agent) return await done("تعذّر تشغيل هذا الجزء: الوكيل غير متاح.", false);
     const agent = pc.agent;
-    const reads = agent.allowedTools.filter((n) => Object.hasOwn(registry, n) && !registry[n]!.requiresConfirmation);
+    // A made tool (run_tool) may ask for writes that become cards: left to the whole answer, not a part.
+    const reads = agent.allowedTools.filter((n) => Object.hasOwn(registry, n) && !registry[n]!.requiresConfirmation && n !== "run_tool");
     // The sandboxed analysis also runs here when it only touches the user's own space (tier 1, the
     // same rule as a whole answer). Anything that would need «نفّذ» is left to the merge.
     const offered = agent.allowedTools.includes("run_analysis") && Object.hasOwn(registry, "run_analysis") ? [...reads, "run_analysis"] : reads;
@@ -2788,8 +2870,17 @@ export const undo = mutation({
     const me = await requireActive(ctx);
     const id = ctx.db.normalizeId("proposals", proposalId);
     const p = id ? await ctx.db.get(id) : null;
-    if (!p || p.userId !== me.userId) throw new Denied();
-    await useThread(ctx, me.userId, p.threadId, "write");
+    if (!p) throw new Denied();
+    // plans/21 §2: what a member agent did under a delegation is taken back by whoever may answer for
+    // it (its responsible person, the target space's manager), and undone as the agent: only what the
+    // agent itself may still write.
+    const runAs = p.asAgent ? p.userId : me.userId;
+    if (p.asAgent) {
+      if (!(await canDecide(ctx, me.userId, p))) throw new Denied();
+    } else {
+      if (p.userId !== me.userId) throw new Denied();
+      await useThread(ctx, me.userId, p.threadId, "write");
+    }
     const u = (p.undo ?? {}) as NonNullable<ToolResult["undo"]>;
     if (!(p.auto || u.connector) || p.state !== "executed") throw new OneBaseError(keyed(msg("refuse.cantUndo")));
     if (u.connector) {
@@ -2798,37 +2889,43 @@ export const undo = mutation({
       const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", p.threadId)).unique();
       const spaceId = meta && isSharedThread(meta) ? meta.spaceId : undefined;
       await ctx.db.patch(p._id, { state: "undone", undoneAt: Date.now() });
-      await ctx.scheduler.runAfter(0, internal.dataSources.runUndo, { proposalId: p._id, userId: me.userId, undo: u.connector, ...(spaceId ? { spaceId } : {}) });
-      await writeAudit(ctx, { userId: me.userId, action: "ai.undo", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, connector: u.connector.sourceId, target: u.connector.write.table } });
+      await ctx.scheduler.runAfter(0, internal.dataSources.runUndo, { proposalId: p._id, userId: runAs, undo: u.connector, ...(spaceId ? { spaceId } : {}) });
+      await writeAudit(ctx, { userId: me.userId, action: "ai.undo", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, connector: u.connector.sourceId, target: u.connector.write.table, ...(p.asAgent ? { agentUserId: p.userId } : {}) } });
       return { kept: [] as string[] };
     }
-    if (u.deleteMemories?.length) await undoMemories(ctx, me.userId, u.deleteMemories);
-    if (u.deleteSkills?.length) await undoSkills(ctx, me.userId, u.deleteSkills);
-    if (u.deleteLists?.length || u.lists) await undoLists(ctx, me.userId, { deleteLists: u.deleteLists, ...(u.lists ?? {}) });
+    // Only items still in the owner's personal space, or (an agent) in a space it may still write.
+    const mine = async (spaceId: Id<"spaces">) => {
+      const space = await ctx.db.get(spaceId);
+      if (!space) return false;
+      if (!p.asAgent && (space.kind !== "personal" || space.ownerId !== runAs)) return false;
+      try {
+        await assertCan(ctx, runAs, spaceId, "write");
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (u.deleteMemories?.length) await undoMemories(ctx, runAs, u.deleteMemories);
+    if (u.deleteSkills?.length) await undoSkills(ctx, runAs, u.deleteSkills);
+    if (u.deleteLists?.length || u.lists) await undoLists(ctx, runAs, { deleteLists: u.deleteLists, ...(u.lists ?? {}) }, p.asAgent ? mine : undefined);
     // plans/16: a message the assistant sent for me: withdrawn (hidden), only if it is mine and in this chat.
     for (const mid of u.withdrawMessages ?? []) {
       const row = await ctx.db.query("messageMeta").withIndex("by_message", (q) => q.eq("messageId", mid)).unique();
-      if (row && row.userId === me.userId && row.threadId === p.threadId && row.viaAssistant) await ctx.db.patch(row._id, { withdrawnAt: Date.now() });
+      if (row && row.userId === runAs && row.threadId === p.threadId && row.viaAssistant) await ctx.db.patch(row._id, { withdrawnAt: Date.now() });
     }
-    const mine = async (spaceId: Id<"spaces">) => {
-      const space = await ctx.db.get(spaceId);
-      if (!space || space.kind !== "personal" || space.ownerId !== me.userId) return false;
-      await assertCan(ctx, me.userId, spaceId, "write");
-      return true;
-    };
     const kept: string[] = [];
     for (const fid of u.deleteFiles ?? []) {
       const nid = ctx.db.normalizeId("files", fid);
       const file = nid ? await ctx.db.get(nid) : null;
       if (!file) continue;
-      if (await mine(file.spaceId)) await deleteFileRows(ctx, me.userId, file, "undo");
+      if (await mine(file.spaceId)) await deleteFileRows(ctx, runAs, file, "undo");
       else kept.push(file.name);
     }
     for (const aid of u.deleteArtifacts ?? []) {
       const nid = ctx.db.normalizeId("artifacts", aid);
       const art = nid ? await ctx.db.get(nid) : null;
       if (!art) continue;
-      if (await mine(art.spaceId)) await deleteArtifactRows(ctx, me.userId, art, "undo");
+      if (await mine(art.spaceId)) await deleteArtifactRows(ctx, runAs, art, "undo");
       else kept.push(art.title);
     }
     if (u.restore) {
@@ -2841,11 +2938,11 @@ export const undo = mutation({
             .unique()
         : null;
       if (art && row && (await mine(art.spaceId))) {
-        await updateArtifact(ctx, await requireActor(ctx, me.userId), { artifactId: art._id, content: row.content, note: `تراجع إلى النسخة ${row.version}` }, { scope: null, via: "undo" });
+        await updateArtifact(ctx, await requireActor(ctx, runAs), { artifactId: art._id, content: row.content, note: `تراجع إلى النسخة ${row.version}` }, { scope: null, via: "undo" });
       } else if (art) kept.push(art.title);
     }
     await ctx.db.patch(p._id, { state: "undone", undoneAt: Date.now() });
-    await writeAudit(ctx, { userId: me.userId, action: "ai.undo", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, kept: kept.join("، ") || null } });
+    await writeAudit(ctx, { userId: me.userId, action: "ai.undo", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, kept: kept.join("، ") || null, ...(p.asAgent ? { agentUserId: p.userId } : {}) } });
     return { kept };
   },
 });

@@ -9,6 +9,7 @@ import { internalMutation, mutation, query, type MutationCtx } from "./_generate
 import { assertCan, Denied, requireActive, type Actor } from "./access";
 import { writeAudit } from "./audit";
 import { moveIndex, scheduleIngest, unindexFile } from "./ingest";
+import { fileAdded } from "./triggers";
 
 const TICKET_TTL_MS = 60_000;
 
@@ -75,7 +76,13 @@ export const generateUploadUrl = mutation({
  */
 async function addFile(ctx: MutationCtx, me: Awaited<ReturnType<typeof requireActive>>, { storageId, name, spaceId }: { storageId: Id<"_storage">; name: string; spaceId?: Id<"spaces"> }) {
   const target = spaceId ?? (await personalSpaceId(ctx, me));
-  const { space } = await assertCan(ctx, me.userId, target, "write");
+  return addFileTo(ctx, me.userId, { storageId, name, spaceId: target });
+}
+
+/** The same, for a given person and space (a page's upload as its viewer, plans/21 §7): the space's write rule holds. */
+export async function addFileTo(ctx: MutationCtx, userId: Id<"users">, { storageId, name, spaceId }: { storageId: Id<"_storage">; name: string; spaceId: Id<"spaces"> }) {
+  const me = { userId };
+  const { space } = await assertCan(ctx, me.userId, spaceId, "write");
   const meta = await claimStorage(ctx, storageId);
   const fileName = cleanName(name);
   if (meta.sha256) {
@@ -104,6 +111,7 @@ async function addFile(ctx: MutationCtx, me: Awaited<ReturnType<typeof requireAc
   await ctx.db.insert("fileVersions", { fileId, version: 1, storageId, name: fileName, mime, size: meta.size, sha256: meta.sha256 ?? null, uploadedBy: me.userId, uploadedAt: now });
   await writeAudit(ctx, { userId: me.userId, action: "file.upload", resourceType: "file", resourceId: fileId, spaceId: space._id, detail: { fileName, size: meta.size } });
   await scheduleIngest(ctx, fileId);
+  await fileAdded(ctx, fileId, me.userId);
   return { fileId, reused: false, name: fileName };
 }
 
@@ -277,6 +285,7 @@ export const copy = mutation({
     await writeAudit(ctx, { userId: me.userId, action: "file.copy_out", resourceType: "file", resourceId: file._id, spaceId: src._id, detail });
     await writeAudit(ctx, { userId: me.userId, action: "file.copy_in", resourceType: "file", resourceId: newId, spaceId: dst._id, detail });
     await scheduleIngest(ctx, newId);
+    await fileAdded(ctx, newId, me.userId);
     return newId;
   },
 });

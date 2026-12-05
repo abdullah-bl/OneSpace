@@ -19,6 +19,7 @@ import { action, internalAction, internalMutation, internalQuery, mutation, quer
 import { actorFor, assertCan, requireAdmin, requireUserId } from "./access";
 import { writeAudit } from "./audit";
 import { scheduleIngest } from "./ingest";
+import { fileAdded } from "./triggers";
 
 const DEFAULT_EXT = ["pdf", "docx", "doc", "xlsx", "xls", "csv", "pptx", "txt", "md", "html", "png", "jpg", "jpeg"];
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -218,6 +219,7 @@ export const applyFile = internalMutation({
     if (seen) await ctx.db.patch(seen._id, { fileId, size: a.size, mtime: a.mtime, sha256: a.sha256 });
     else await ctx.db.insert("syncedFiles", { syncId: a.syncId, relPath: a.relPath, fileId, size: a.size, mtime: a.mtime, sha256: a.sha256 });
     await scheduleIngest(ctx, fileId);
+    await fileAdded(ctx, fileId, s.createdBy);
     return "added";
   },
 });

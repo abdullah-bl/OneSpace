@@ -7,13 +7,14 @@
 //   - it is never a workspace admin or a space manager (admin.ts, spaces.ts refuse);
 //   - it reads only the spaces it was added to (no "everyone" spaces by default, access.ts);
 //   - work reaches it as a task assigned to it or an @mention in a shared chat, and runs as it;
-//   - every write it asks for waits for a person: its responsible person, or a manager of the space
-//     the write lands in («بانتظارك»). Never auto-run in this step (delegation is plans/21 §2);
+//   - a write runs at once when the admin delegated it (delegations.ts, plans/21 §2); anything else
+//     waits for a person: its responsible person, or a manager of the space the write lands in
+//     («بانتظارك»). No rule means ask;
 //   - a daily ceiling on turns, a stop switch, and an agent's own writes never wake an agent.
 
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { actorFor, assertTaskCan, assigneesOf, currentSpaceRole, Denied, isAgentUser, requireActive, requireAdmin, roleAllows, threadAllows, type Actor } from "./access";
 import { loadAgent, normalizeConfig, type AgentConfig, type ResolvedAgent } from "./agents";
 import { writeAudit } from "./audit";
@@ -76,7 +77,7 @@ async function requirePerson(ctx: Ctx, userId: Id<"users">): Promise<Actor> {
 }
 
 /** The agent's own thread for a task (created on first use, linked to the task if it has none). */
-async function agentTaskThread(ctx: MutationCtx, agentUserId: Id<"users">, task: Doc<"tasks">): Promise<string> {
+async function agentTaskThread(ctx: MutationCtx, agentUserId: Id<"users">, task: Doc<"tasks">, inSpace = false): Promise<string> {
   const existing = await ctx.db
     .query("threadMeta")
     .withIndex("by_user", (q) => q.eq("userId", agentUserId))
@@ -89,7 +90,9 @@ async function agentTaskThread(ctx: MutationCtx, agentUserId: Id<"users">, task:
   }
   const title = `مهمة: ${task.title}`.slice(0, 80);
   const { threadId } = await ctx.components.chat.createThread({ userId: agentUserId, title });
-  await ctx.db.insert("threadMeta", { threadId, userId: agentUserId, title, scope: { kind: "all" }, taskId: task._id, agentWork: true, createdAt: now, lastAt: now });
+  // inSpace (work a trigger or schedule started): the thread belongs to the task's space, so the
+  // space's instructions, files, lists and skills come with it, and what it makes lands there.
+  await ctx.db.insert("threadMeta", { threadId, userId: agentUserId, title, scope: { kind: "all" }, taskId: task._id, agentWork: true, ...(inSpace ? { spaceId: task.spaceId } : {}), createdAt: now, lastAt: now });
   if (!task.threadId) await ctx.db.patch(task._id, { threadId, updatedAt: now });
   return threadId;
 }
@@ -104,6 +107,25 @@ async function busy(ctx: MutationCtx, threadId: string) {
 }
 
 /**
+ * The agent starts on a task, as itself, in its own thread for the task (a turn queued there).
+ * Throws OneBaseError when it can't (stopped, not published, its daily ceiling); null when a turn
+ * already runs in that thread. Used by an assignment (below), a trigger and a schedule (triggers.ts).
+ */
+export async function startOnTask(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  task: Doc<"tasks">,
+  text: string,
+  opts: { skillId?: Id<"skills">; fromOutside?: boolean; inSpace?: boolean } = {},
+): Promise<Id<"turns"> | null> {
+  const r = await resolveMemberAgent(ctx, userId);
+  if ("error" in r) throw new OneBaseError(r.error);
+  const threadId = await agentTaskThread(ctx, userId, task, opts.inSpace);
+  if (await busy(ctx, threadId)) return null;
+  return await queueTurn(ctx, { threadId, userId, text, agentId: r.agentId, agentVersion: r.version, skipLimit: true, skillId: opts.skillId, fromOutside: opts.fromOutside });
+}
+
+/**
  * A task was assigned to these users (tasks.ts): each member agent among them starts on it, as
  * itself, in its own thread for the task. Only a person's assignment wakes an agent (an agent's own
  * write never wakes itself or another agent in this step). When it can't start (stopped, ceiling,
@@ -115,12 +137,9 @@ export async function wakeForTask(ctx: MutationCtx, by: Actor, task: Doc<"tasks"
     if (!isAgentUser(await ctx.db.get(userId))) continue;
     const agent = await memberAgentOf(ctx, userId);
     try {
-      const r = await resolveMemberAgent(ctx, userId);
-      if ("error" in r) throw new OneBaseError(r.error);
-      const threadId = await agentTaskThread(ctx, userId, task);
-      if (await busy(ctx, threadId)) continue;
       const text = `${nameOf(by.user)} أسند إليك مهمة: ${task.title}${task.body ? `\n\n${task.body}` : ""}`;
-      const turnId = await queueTurn(ctx, { threadId, userId, text, agentId: r.agentId, agentVersion: r.version, skipLimit: true });
+      const turnId = await startOnTask(ctx, userId, task, text);
+      if (!turnId) continue;
       await writeAudit(ctx, { userId, action: "agent.wake", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { by: by.userId, source: "task", turnId } });
     } catch (e) {
       const why = e instanceof OneBaseError ? plainError(e) : "تعذّر البدء";
@@ -131,6 +150,25 @@ export async function wakeForTask(ctx: MutationCtx, by: Actor, task: Doc<"tasks"
     }
   }
 }
+
+/**
+ * plans/21 step 6 (triggers) hook: work on a task started by outside content (an incoming call or
+ * message, an event in a space). The turn is marked `fromOutside`, so its delegation asks for anything
+ * without «تراجع» even under an allow. Internal: only server code starts it.
+ */
+export const wakeFromOutside = internalMutation({
+  args: { taskId: v.id("tasks"), agentUserId: v.id("users"), text: v.string() },
+  handler: async (ctx, { taskId, agentUserId, text }) => {
+    const task = await ctx.db.get(taskId);
+    if (!task || !assigneesOf(task).includes(agentUserId)) throw new OneBaseError("المهمة غير مسندة إلى هذا الوكيل");
+    const r = await resolveMemberAgent(ctx, agentUserId);
+    if ("error" in r) throw new OneBaseError(r.error);
+    const threadId = await agentTaskThread(ctx, agentUserId, task);
+    const turnId = await queueTurn(ctx, { threadId, userId: agentUserId, text: text.slice(0, 20_000), agentId: r.agentId, agentVersion: r.version, skipLimit: true, fromOutside: true });
+    await writeAudit(ctx, { userId: agentUserId, action: "agent.wake", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { source: "outside", turnId } });
+    return turnId;
+  },
+});
 
 /** Tells who may answer that a member agent's turn left proposals waiting (once per person per turn). */
 export async function tellDeciders(ctx: MutationCtx, agentUserId: Id<"users">, proposals: { label: string; approvalSpaceId?: Id<"spaces"> }[]) {
@@ -251,7 +289,8 @@ export const mine = query({
     const out = [];
     for (const a of await ctx.db.query("agents").collect()) {
       if (!a.userId || !(await pageAccess(ctx, me, a))) continue;
-      out.push({ agentId: a._id, name: a.live?.name ?? "وكيل", running: a.enabled, responsible: a.responsibleId === me.userId });
+      // canSchedule: may make a schedule that runs as it (schedules.ts runAs).
+      out.push({ agentId: a._id, userId: a.userId, name: a.live?.name ?? "وكيل", running: a.enabled, responsible: a.responsibleId === me.userId, canSchedule: me.role === "admin" || a.responsibleId === me.userId });
     }
     return out.sort((x, y) => x.name.localeCompare(y.name, "ar"));
   },
@@ -261,9 +300,13 @@ export const mine = query({
 const ACTION_LABELS: Record<string, MsgKey> = {
   "ai.turn": "agentAct.ai.turn",
   "ai.confirm": "agentAct.ai.confirm",
+  "ai.autorun": "agentAct.ai.autorun",
+  "delegation.ask": "agentAct.delegation.ask",
   "ai.cancel": "agentAct.ai.cancel",
   "agent.wake": "agentAct.agent.wake",
   "agent.skip": "agentAct.agent.skip",
+  "trigger.fire": "agentAct.trigger.fire",
+  "trigger.skip": "agentAct.trigger.skip",
   "task.assign": "agentAct.task.assign",
   "task.status": "agentAct.task.status",
   "task.comment": "agentAct.task.comment",
@@ -319,7 +362,9 @@ export const page = query({
       if (r.spaceId ? !(await canRead(r.spaceId)) : !access.full) continue;
       const space = r.spaceId ? await ctx.db.get(r.spaceId) : null;
       const tool = typeof r.detail?.tool === "string" ? r.detail.tool : null;
-      actions.push({ at: r.at, label: msg(ACTION_LABELS[r.action] ?? "agentAct.generic"), tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false });
+      // plans/21 §2: an action that ran under a delegation names the rule that allowed it.
+      const rule = typeof r.detail?.ruleText === "string" ? r.detail.ruleText : null;
+      actions.push({ at: r.at, action: r.action, why: typeof r.detail?.why === "string" ? r.detail.why : null, label: msg(ACTION_LABELS[r.action] ?? "agentAct.generic"), tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false, rule });
       if (actions.length >= 30) break;
     }
     const level = await levelOf(ctx, agentUserId);
@@ -385,6 +430,8 @@ export const waiting = query({
         agentName: agent?.live?.name ?? keyed(msg("agentAct.anAgent")),
         running: !!agent?.enabled,
         why,
+        // plans/21 §2: allowed by a rule, but asked because the work came from outside content.
+        outside: p.asked === "outside",
         spaceName: target?.name ?? null,
         threadId: readable ? p.threadId : null,
         task,

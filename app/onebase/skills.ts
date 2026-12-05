@@ -32,7 +32,9 @@ const INSTRUCTIONS_MAX = 16000;
 const MAX_SKILLS = 100;
 
 type Input = { name: string; title: string; description: string; instructions: string };
-export type SkillFile = { name: string; kind: "script" | "example" | "reference"; content: string; inputs?: string[] };
+/** plans/21 §6: what a made tool declares (shown on approval; it grants nothing). */
+export type ToolDecl = { name: string; description: string; parameters: Record<string, unknown>; uses: { connectors: string[]; data: string[] } };
+export type SkillFile = { name: string; kind: "script" | "example" | "reference"; content: string; inputs?: string[]; tool?: ToolDecl };
 
 const MAX_FILES = 4; // kept from a chat (scripts and an example)
 /** An imported skill (SKILL.md / .zip): its files, checked again here whatever the client sent. */
@@ -210,6 +212,96 @@ function cleanImportFiles(files: { name: string; kind: string; content: string }
   return out;
 }
 
+// ---------------------------------------------------------------- made tools (plans/21 §6)
+
+export const TOOL_NAME_RE = /^[a-z][a-z0-9_]{1,39}$/;
+/** The kinds of OneSpace data a made tool may say it uses (onespace.read / onespace.write). */
+export const TOOL_DATA_KINDS = ["lists", "files", "outputs"] as const;
+const PARAMS_MAX = 8000;
+
+/** A made tool's declaration as the model or a person sent it, checked. Throws what to fix. */
+export function cleanDecl(raw: unknown): ToolDecl {
+  const t = (raw ?? {}) as Record<string, any>;
+  const name = String(t.name ?? "").trim();
+  if (!TOOL_NAME_RE.test(name)) throw new OneBaseError("اسم الأداة من 2 إلى 40 حرفاً إنجليزياً صغيراً أو رقماً أو _ ويبدأ بحرف (مثل leave_report)");
+  const description = String(t.description ?? "").trim().slice(0, DESCRIPTION_MAX);
+  if (!description) throw new OneBaseError("اكتب ما تفعله الأداة في description");
+  let parameters: Record<string, unknown> = t.parameters && typeof t.parameters === "object" && !Array.isArray(t.parameters) ? t.parameters : { type: "object", properties: {} };
+  if (typeof t.parameters === "string") {
+    try {
+      parameters = JSON.parse(t.parameters);
+    } catch {
+      throw new OneBaseError("parameters ليست JSON Schema صالحة");
+    }
+  }
+  if (parameters.type !== "object") throw new OneBaseError('parameters: مخطط JSON Schema من نوع object (type: "object" و properties)');
+  if (JSON.stringify(parameters).length > PARAMS_MAX) throw new OneBaseError("parameters أطول من المسموح");
+  const uses = (t.uses ?? {}) as Record<string, unknown>;
+  const list = (x: unknown) => (Array.isArray(x) ? x.map((s) => String(s).trim().slice(0, 120)).filter(Boolean).slice(0, 30) : []);
+  const data = list(uses.data);
+  const unknown = data.filter((d) => !(TOOL_DATA_KINDS as readonly string[]).includes(d));
+  if (unknown.length) throw new OneBaseError(`uses.data: ${unknown.join("، ")} غير معروف؛ المتاح: ${TOOL_DATA_KINDS.join("، ")}`);
+  return { name, description, parameters, uses: { connectors: list(uses.connectors), data } };
+}
+
+/** Each made tool in these skills: the skill, the script file and its declaration. */
+export function madeToolsIn(skills: Doc<"skills">[]): { skill: Doc<"skills">; file: SkillFile & { tool: ToolDecl } }[] {
+  return skills.flatMap((s) => ((s.files ?? []) as SkillFile[]).filter((f): f is SkillFile & { tool: ToolDecl } => f.kind === "script" && !!f.tool).map((file) => ({ skill: s, file })));
+}
+
+/** Keeps this version of a skill's files (a made tool's versions; a run records which one ran). */
+export async function snapshotSkill(ctx: MutationCtx, skillId: Id<"skills">, by: Id<"users">, onlyIfMissing = false) {
+  const s = await ctx.db.get(skillId);
+  if (!s) return;
+  const version = s.version ?? 1;
+  const had = await ctx.db.query("skillVersions").withIndex("by_skill", (q) => q.eq("skillId", skillId).eq("version", version)).first();
+  if (had && onlyIfMissing) return;
+  if (had) await ctx.db.patch(had._id, { files: s.files ?? [], by, at: Date.now() });
+  else await ctx.db.insert("skillVersions", { skillId, version, files: s.files ?? [], by, at: Date.now() });
+}
+
+const hasTool = (files: SkillFile[] | undefined) => (files ?? []).some((f) => !!f.tool);
+
+/**
+ * create_skill with `tool`: saves a made tool in the person's (or agent's) own skills, or proposes it
+ * to the chat's shared space (a manager approves a member's, as for any space skill). Saving again
+ * under the same skill name keeps the earlier version and adds the next one.
+ */
+async function saveMadeTool(ctx: MutationCtx, userId: Id<"users">, a: InsertArgs & { tool: unknown; spaceId?: string }) {
+  const t = (a.tool ?? {}) as Record<string, unknown>;
+  const decl = cleanDecl(t);
+  const code = maskSecrets(String(t.code ?? ""));
+  if (!code.trim()) throw new OneBaseError("اكتب كود الأداة (بايثون) في tool.code");
+  if (code.length > SCRIPT_MAX) throw new OneBaseError(`كود الأداة أطول من ${SCRIPT_MAX} حرف`);
+  const file: SkillFile = { name: `${decl.name}.py`, kind: "script", content: code, tool: decl };
+  if (a.spaceId) {
+    const r = await insertSpaceSkill(ctx, userId, a.spaceId, { ...a, files: [file] });
+    await snapshotSkill(ctx, r.id, userId);
+    return { ...r, version: 1, update: false };
+  }
+  const own = await personalOf(ctx, userId);
+  const name = clean(a).name;
+  // One tool name per person: a second skill can't shadow it.
+  const clash = madeToolsIn(own).find((m) => m.file.tool.name === decl.name && m.skill.name !== name);
+  if (clash) throw new OneBaseError(`لديك أداة باسم ${decl.name} في /${clash.skill.name}`);
+  const existing = own.find((s) => s.name === name);
+  if (existing) {
+    // The version it replaces is kept too (a skill that had no tool until now, or an older save).
+    await snapshotSkill(ctx, existing._id, existing.ownerId, true);
+    const c = clean(a);
+    const files = [...((existing.files ?? []) as SkillFile[]).filter((f) => f.name !== file.name), file];
+    const version = (existing.version ?? 1) + 1;
+    await ctx.db.patch(existing._id, { title: c.title, description: c.description, instructions: c.instructions, files, version, updatedAt: Date.now() });
+    await snapshotSkill(ctx, existing._id, userId);
+    await writeAudit(ctx, { userId, action: "skill.update", resourceType: "skill", resourceId: existing._id, detail: { name, tool: decl.name, version } });
+    return { id: existing._id, name, state: "active" as const, space: null, files: files.map((f) => f.name), version, update: true };
+  }
+  const r = await insertSkill(ctx, userId, { ...a, files: [file] });
+  await ctx.db.patch(r.id, { version: 1 });
+  await snapshotSkill(ctx, r.id, userId);
+  return { id: r.id, name: r.name, state: "active" as const, space: null, files: r.files, version: 1, update: false };
+}
+
 /** The thread to learn from, if it is the user's own. */
 async function ownThread(ctx: QueryCtx | MutationCtx, userId: Id<"users">, threadId: string | undefined) {
   if (!threadId) return undefined;
@@ -297,9 +389,15 @@ export const createFromTool = internalMutation({
     threadId: v.optional(v.string()),
     spaceId: v.optional(v.string()),
     runIds: v.optional(v.array(v.string())),
+    // plans/21 §6: a made tool to save with the skill ({name, description, parameters, uses, code}).
+    tool: v.optional(v.any()),
   },
-  handler: async (ctx, { userId, threadId, spaceId, ...a }) => {
+  handler: async (ctx, { userId, threadId, spaceId, tool, ...a }) => {
     try {
+      if (tool !== undefined) {
+        const r = await saveMadeTool(ctx, userId, { ...a, fromThreadId: threadId, spaceId, tool });
+        return { ok: true as const, id: r.id as string, name: r.name, state: r.state, space: r.space, files: r.files, version: r.version, update: r.update };
+      }
       if (spaceId) {
         const r = await insertSpaceSkill(ctx, userId, spaceId, { ...a, fromThreadId: threadId });
         return { ok: true as const, id: r.id as string, name: r.name, state: r.state, space: r.space, files: r.files };
@@ -331,7 +429,11 @@ export const update = mutation({
     const s = await mine(ctx, me.userId, skillId);
     const c = clean(a);
     if (await nameTaken(ctx, me.userId, c.name, s._id)) throw new OneBaseError(`لديك مهارة باسم /${c.name}`);
-    await ctx.db.patch(s._id, { ...c, files: keepOnly(s.files, keepFiles), updatedAt: Date.now() });
+    const files = keepOnly(s.files, keepFiles);
+    // A made tool's files changed (one removed): that is a new version, kept like the others.
+    const toolChanged = hasTool(s.files) && (files?.length ?? 0) !== (s.files?.length ?? 0);
+    await ctx.db.patch(s._id, { ...c, files, ...(toolChanged ? { version: (s.version ?? 1) + 1 } : {}), updatedAt: Date.now() });
+    if (toolChanged) await snapshotSkill(ctx, s._id, me.userId);
     await writeAudit(ctx, { userId: me.userId, action: "skill.update", resourceType: "skill", resourceId: s._id, detail: { name: c.name } });
   },
 });
@@ -525,6 +627,7 @@ export const shareToSpace = mutation({
     const me = await requireActive(ctx);
     const s = await mine(ctx, me.userId, skillId);
     const r = await insertSpaceSkill(ctx, me.userId, spaceId, { name: s.name, title: s.title, description: s.description, instructions: s.instructions, files: s.files ?? [] });
+    if (hasTool(s.files)) await snapshotSkill(ctx, r.id, me.userId);
     return { id: r.id, state: r.state };
   },
 });
@@ -556,6 +659,7 @@ export const updateSpace = mutation({
     const c = clean(a);
     if (await spaceNameTaken(ctx, s.spaceId!, c.name, s._id)) throw new OneBaseError(`في المساحة مهارة باسم /${c.name}`);
     await ctx.db.patch(s._id, { ...c, files: keepOnly(s.files, keepFiles), version: (s.version ?? 1) + (s.state === "active" ? 1 : 0), updatedAt: Date.now() });
+    if (hasTool(s.files)) await snapshotSkill(ctx, s._id, me.userId);
     await writeAudit(ctx, { userId: me.userId, action: "skill.update", resourceType: "skill", resourceId: s._id, spaceId: s.spaceId, detail: { name: c.name } });
   },
 });
@@ -620,11 +724,34 @@ export async function skillIndex(ctx: QueryCtx, userId: Id<"users">, spaceId: Id
     "إذا أنجزت مهمة من عدة خطوات يُرجّح أن تتكرر، ولم تكن هناك مهارة لها، فاعرض في آخر إجابتك حفظ هذه الطريقة كمهارة" +
     (spaceName ? ` للمساحة «${spaceName}» (create_skill مع scope=space)` : " (create_skill)") +
     "، ولا تحفظها إلا إذا وافق.";
-  return lines.length ? `${head}\n${lines.join("\n")}${all.length > lines.length ? `\n(و${all.length - lines.length} غيرها: اكتب اسمها لـ use_skill)` : ""}\n\n${tail}` : tail;
+  const tools = madeToolIndex([...madeToolsIn(shared.sort(rank)), ...madeToolsIn(own.sort(rank))]);
+  return (lines.length ? `${head}\n${lines.join("\n")}${all.length > lines.length ? `\n(و${all.length - lines.length} غيرها: اكتب اسمها لـ use_skill)` : ""}\n\n${tail}` : tail) + (tools ? `\n\n${tools}` : "");
+}
+
+const TOOLS_INDEX_MAX = 20;
+
+/** plans/21 §6: the made tools this chat may run, one line each with their arguments; run_tool runs one. */
+function madeToolIndex(list: ReturnType<typeof madeToolsIn>): string | null {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  let chars = 0;
+  for (const { skill, file } of list) {
+    if (seen.has(file.tool.name) || lines.length >= TOOLS_INDEX_MAX) continue;
+    seen.add(file.tool.name);
+    const params = JSON.stringify((file.tool.parameters as any).properties ?? {}).slice(0, 400);
+    const line = `- ${file.tool.name}: ${file.tool.description} — الوسائط: ${params}${(file.tool.parameters as any).required?.length ? ` (مطلوب: ${(file.tool.parameters as any).required.join("، ")})` : ""} (من /${skill.name}، النسخة ${skill.version ?? 1})`;
+    if (chars + line.length > INDEX_MAX_CHARS * 2) break;
+    lines.push(line);
+    chars += line.length;
+  }
+  if (!lines.length) return null;
+  return (
+    "أدوات صُنعت لهذا العمل (شغّل أياً منها بأداة run_tool مع name و arguments؛ كل ما تفعله يُفحص كأنك طلبته بنفسك، وما يحتاج موافقة يُعرض بعد التشغيل):\n" + lines.join("\n")
+  );
 }
 
 /** The chat's shared space, if I may ask in the chat (mine, or shared with me: plans/14) and it is in this turn's scope. */
-async function chatSpace(ctx: QueryCtx | MutationCtx, userId: Id<"users">, threadId: string | undefined, scopeSpaceIds: string[]) {
+export async function chatSpace(ctx: QueryCtx | MutationCtx, userId: Id<"users">, threadId: string | undefined, scopeSpaceIds: string[]) {
   if (!threadId) return null;
   const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", threadId)).unique();
   if (!meta || !(await threadAllows(ctx, userId, meta, "write"))) return null;

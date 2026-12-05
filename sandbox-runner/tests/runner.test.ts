@@ -11,7 +11,7 @@ import { MARKER, RuntimeUnavailable, dockerAvailable, dockerEnv, expectations, i
 import { startServer } from "../src/server";
 
 const SECRET = "test-secret-" + crypto.randomUUID();
-const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:4";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:5";
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
 const canRun = (await dockerAvailable()) && (await imagePresent(IMAGE));
@@ -54,7 +54,7 @@ beforeAll(async () => {
 
 afterAll(() => server?.stop(true));
 
-async function run(code: string, opts: { files?: { name: string; content: string }[]; limits?: any; secret?: string } = {}) {
+async function run(code: string, opts: { files?: { name: string; content: string }[]; limits?: any; secret?: string; bridge?: { url: string; token: string } } = {}) {
   const res = await fetch(`${base}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${opts.secret ?? SECRET}` },
@@ -62,6 +62,7 @@ async function run(code: string, opts: { files?: { name: string; content: string
       code,
       files: (opts.files ?? []).map((f) => ({ name: f.name, b64: Buffer.from(f.content).toString("base64") })),
       limits: opts.limits,
+      ...(opts.bridge ? { bridge: opts.bridge } : {}),
     }),
   });
   return { status: res.status, body: (await res.json()) as any };
@@ -170,6 +171,86 @@ res["read_input"] = open("/input/data.csv").read()
       expect(res.w_tmp).toBe(true);
       expect(res.w_output).toBe(true);
       expect(res.read_input).toBe("a,b\n1,2\n");
+    },
+    T,
+  );
+});
+
+describe.skipIf(!canRun)("the bridge to OneSpace (plans/21 §6)", () => {
+  // A stand-in for OneSpace's bridge address: records each call and its token, answers per op.
+  const seen: { auth: string | null; body: any }[] = [];
+  let app: ReturnType<typeof Bun.serve> | undefined;
+  const TOKEN = "run-token-" + "x".repeat(24);
+  beforeAll(() => {
+    app = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(req) {
+        const body: any = await req.json();
+        seen.push({ auth: req.headers.get("x-run-token"), body });
+        if (body.op === "read") return Response.json({ status: "ok", data: { rows: [{ rowId: "r1", name: "سارة" }] } });
+        if (body.op === "write") return Response.json({ status: "needs_approval", label: "يحدّث القائمة…" });
+        return Response.json({ status: "refused", reason: "محظورة" });
+      },
+    });
+  });
+  afterAll(() => app?.stop(true));
+
+  test(
+    "a script's calls reach OneSpace through the run's socket with its token; the network stays closed",
+    async () => {
+      const appUrl = `http://127.0.0.1:${app!.port}/sandbox/bridge`;
+      const res = await probe(
+        `
+import onespace, socket, os
+res["read"] = onespace.read("list", "L1")
+res["write"] = onespace.write("output", title="t", kind="markdown", content="x")
+try:
+    onespace.connect("hr", "purge", {})
+    res["connect"] = "ran"
+except onespace.Refused as e:
+    res["connect"] = "refused: " + str(e)
+res["args"] = onespace.args()
+def tcp(host, port):
+    try:
+        s = socket.create_connection((host, port), timeout=3); s.close(); return "connected"
+    except Exception as e:
+        return type(e).__name__
+res["app_tcp"] = tcp("127.0.0.1", ${app!.port})
+res["host_tcp"] = tcp("172.17.0.1", ${app!.port})
+res["ifaces"] = sorted(os.listdir("/sys/class/net"))
+res["bridge_writable"] = os.access("/bridge", os.W_OK)
+`,
+        { bridge: { url: appUrl, token: TOKEN }, files: [{ name: "arguments.json", content: JSON.stringify({ n: 3 }) }] },
+      );
+      expect(res.read).toEqual({ rows: [{ rowId: "r1", name: "سارة" }] });
+      expect(res.write).toMatchObject({ status: "needs_approval" });
+      expect(res.connect).toBe("refused: محظورة");
+      expect(res.args).toEqual({ n: 3 });
+      expect(res.app_tcp).not.toBe("connected");
+      expect(res.host_tcp).not.toBe("connected");
+      expect(res.ifaces).toEqual(["lo"]);
+      expect(res.bridge_writable).toBe(false);
+      expect(seen.map((x) => x.body.op)).toEqual(["read", "write", "connect"]);
+      expect(seen.every((x) => x.auth === TOKEN)).toBe(true);
+    },
+    T,
+  );
+
+  test(
+    "a run without a bridge has no socket; a malformed bridge is refused",
+    async () => {
+      const res = await probe(`
+import onespace, os
+res["socket"] = os.path.exists("/bridge")
+try:
+    onespace.read("list", "L1"); res["read"] = "ran"
+except onespace.BridgeError:
+    res["read"] = "no bridge"
+`);
+      expect(res).toEqual({ socket: false, read: "no bridge" });
+      expect((await run("print(1)", { bridge: { url: "file:///etc/passwd", token: TOKEN } })).status).toBe(400);
+      expect((await run("print(1)", { bridge: { url: "http://127.0.0.1:1/x", token: "short" } })).status).toBe(400);
     },
     T,
   );

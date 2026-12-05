@@ -4,8 +4,9 @@
 
 import { useState } from "react";
 import { joinList, t, type Key } from "./i18n";
+import type { ToolDecl } from "./MadeTool";
 
-export type SkillFile = { name: string; kind: "script" | "example" | "reference"; content: string; inputs?: string[] };
+export type SkillFile = { name: string; kind: "script" | "example" | "reference"; content: string; inputs?: string[]; tool?: ToolDecl };
 
 const KIND: Record<SkillFile["kind"], Key> = { script: "skillFiles.kind.script", example: "skillFiles.kind.example", reference: "skillFiles.kind.reference" };
 

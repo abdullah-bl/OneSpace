@@ -57,6 +57,8 @@ export const agentsTables = {
     // plans/21 §1: a member agent («وكيل»): the user row it works as, and the person answerable for it.
     userId: v.optional(v.id("users")),
     responsibleId: v.optional(v.id("users")),
+    // plans/21 §2: a turn started from outside content asks for anything without «تراجع» (missing = on).
+    outsideAsks: v.optional(v.boolean()),
   })
     .index("by_key", ["key"])
     .index("by_default", ["isDefault"])
@@ -100,6 +102,11 @@ export const agentsTables = {
     asAgent: v.optional(v.boolean()),
     approvalSpaceId: v.optional(v.id("spaces")),
     decidedBy: v.optional(v.id("users")),
+    // plans/21 §2: the delegation rule that let a member agent's action run without asking, as it
+    // read when it ran (the rule may change later). Shown on the card and in the audit log.
+    // plans/21 §2: why a member agent's write asks although a rule allows it: the turn came from outside content.
+    asked: v.optional(v.literal("outside")),
+    rule: v.optional(v.object({ id: v.string(), action: v.string(), things: v.array(v.string()), spaces: v.array(v.string()), connector: v.optional(v.string()), allSpaces: v.boolean() })),
   })
     .index("by_thread", ["threadId", "createdAt"])
     .index("by_message", ["messageId"])

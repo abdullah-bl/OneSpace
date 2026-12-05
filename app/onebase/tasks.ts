@@ -22,6 +22,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { actorFor, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, requireActive, taskRoleAllows, type Actor, type SpaceRole } from "./access";
 import { wakeForTask } from "./agentMembers";
+import { workDepth } from "./triggers";
 import { writeAudit } from "./audit";
 import { notify, type NotifyKind } from "./notifications";
 import { arabic, msg, type Msg } from "./lib/say";
@@ -351,6 +352,8 @@ async function createAs(ctx: MutationCtx, me: Actor, { spaceId, title, body, ass
       priority: priority ?? "normal",
       status: "new",
       links: [],
+      // plans/21 §3: a task an agent makes is one step deeper in a chain of agent-made work.
+      ...(isAgentUser(me.user) ? { depth: (await workDepth(ctx, me.userId)) + 1 } : {}),
       createdAt: now,
       updatedAt: now,
     });

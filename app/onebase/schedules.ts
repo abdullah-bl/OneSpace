@@ -12,12 +12,21 @@
 //   - never executes write tools: like every turn they become pending proposals, which wait 24 h
 //     for the creator's "نفّذ" (chat.ts SCHEDULED_PROPOSAL_TTL).
 //   - is audited (schedule.run / schedule.skip / schedule.stopped), plus the turn's own ai.turn rows.
+//
+// plans/21 §3: a schedule can run as a member agent (`runAs`) instead. The admin or the agent's
+// responsible person makes it, in a shared space the agent is a member of (can write). Each run
+// is a task in that space assigned to the agent, made by the schedule's creator, and the agent's
+// turn on it (triggers.createAgentTask), as it works on any task. A stopped agent, or one at its
+// daily ceiling, skips that run (audited); the creator losing that role, or the agent leaving the
+// space, stops the schedule.
 
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { actorFor, assertCan, Denied, requireActive } from "./access";
+import { actorFor, assertCan, currentSpaceRole, Denied, isAgentUser, requireActive, roleAllows, type Actor } from "./access";
 import { resolveAgent } from "./agents";
+import { memberAgentOf } from "./agentMembers";
+import { createAgentTask } from "./triggers";
 import { writeAudit } from "./audit";
 import { nextCronTime, parseCron } from "./lib/cron";
 import { queueTurn } from "./lib/turns";
@@ -92,16 +101,36 @@ async function own(ctx: Ctx, userId: Id<"users">, scheduleId: string): Promise<D
   return s;
 }
 
+/** Why `who` may not (any longer) make the agent run on a schedule in the space, or null. */
+async function agentRunProblem(ctx: Ctx, who: Actor, runAs: Id<"users">, spaceId: Id<"spaces"> | string | undefined | null): Promise<string | null> {
+  const agent = await memberAgentOf(ctx, runAs);
+  if (!agent || !isAgentUser(await ctx.db.get(runAs))) return "هذا ليس وكيلاً عضواً";
+  if (who.role !== "admin" && agent.responsibleId !== who.userId) return "يجدول عمل الوكيل مدير مساحة العمل أو المسؤول عنه";
+  const sid = spaceId ? ctx.db.normalizeId("spaces", spaceId) : null;
+  const space = sid ? await ctx.db.get(sid) : null;
+  if (!space || space.kind !== "shared") return "اختر مساحة مشتركة يعمل فيها الوكيل";
+  if (!roleAllows(await currentSpaceRole(ctx, runAs, space), "write")) return "الوكيل ليس عضواً يكتب في هذه المساحة";
+  return null;
+}
+
 /** Validates what the creator submits, as the creator, now. */
-async function validate(ctx: MutationCtx, userId: Id<"users">, a: { title: string; prompt: string; agentId?: string | null; spaceId?: string | null; recurrence: Recurrence }) {
+async function validate(ctx: MutationCtx, userId: Id<"users">, a: { title: string; prompt: string; agentId?: string | null; spaceId?: string | null; recurrence: Recurrence; runAs?: Id<"users"> | null }) {
+  if (a.runAs) {
+    const me = await actorFor(ctx, userId);
+    if (!me) throw new Denied();
+    const problem = await agentRunProblem(ctx, me, a.runAs, a.spaceId);
+    if (problem) throw new OneBaseError(problem);
+  }
   const title = a.title.replace(/\s+/g, " ").trim().slice(0, 80);
   if (!title) throw new OneBaseError("اكتب اسماً للمهمة");
   const prompt = a.prompt.trim();
   if (!prompt) throw new OneBaseError("اكتب ما تريد تنفيذه");
   if (prompt.length > MAX_PROMPT) throw new OneBaseError("النص أطول من المسموح");
   let spaceId: Id<"spaces"> | undefined;
-  if (a.spaceId) spaceId = (await assertCan(ctx, userId, a.spaceId, "read")).space._id;
-  const agent = await resolveAgent(ctx, userId, { agentId: a.agentId ?? undefined });
+  // Running as the agent: its space (checked above), its own configuration.
+  if (a.runAs) spaceId = ctx.db.normalizeId("spaces", a.spaceId!)!;
+  else if (a.spaceId) spaceId = (await assertCan(ctx, userId, a.spaceId, "read")).space._id;
+  const agent = a.runAs ? { agentId: null } : await resolveAgent(ctx, userId, { agentId: a.agentId ?? undefined });
   if ("error" in agent) throw new OneBaseError(agent.error);
   checkRecurrence(a.recurrence);
   const recurrence: Recurrence = { kind: a.recurrence.kind };
@@ -109,7 +138,7 @@ async function validate(ctx: MutationCtx, userId: Id<"users">, a: { title: strin
   else recurrence.time = (a.recurrence.time ?? "").trim();
   if (a.recurrence.kind === "weekly") recurrence.weekday = a.recurrence.weekday;
   if (a.recurrence.kind === "monthly") recurrence.monthDay = a.recurrence.monthDay;
-  return { title, prompt, spaceId, agentId: a.agentId ? (agent.agentId ?? undefined) : undefined, recurrence };
+  return { title, prompt, spaceId, agentId: a.agentId && !a.runAs ? (agent.agentId ?? undefined) : undefined, recurrence, runAs: a.runAs ?? undefined };
 }
 
 const scopeOf = (spaceId?: Id<"spaces">) => (spaceId ? { kind: "space" as const, id: spaceId as string } : { kind: "all" as const });
@@ -133,8 +162,10 @@ export const mine = query({
           spaceName = null;
         }
       }
-      const agent = await resolveAgent(ctx, me.userId, { agentId: s.agentId });
+      const runner = s.runAs ? await memberAgentOf(ctx, s.runAs) : null;
+      const agent = runner ? { config: { name: runner.live?.name ?? "وكيل" } } : await resolveAgent(ctx, me.userId, { agentId: s.agentId });
       out.push({
+        runAs: s.runAs ?? null,
         _id: s._id,
         title: s.title,
         prompt: s.prompt,
@@ -157,8 +188,10 @@ export const mine = query({
   },
 });
 
+const runAsV = v.optional(v.union(v.id("users"), v.null()));
+
 export const create = mutation({
-  args: { title: v.string(), prompt: v.string(), agentId: v.optional(v.union(v.string(), v.null())), spaceId: v.optional(v.union(v.string(), v.null())), recurrence: recurrenceV },
+  args: { title: v.string(), prompt: v.string(), agentId: v.optional(v.union(v.string(), v.null())), spaceId: v.optional(v.union(v.string(), v.null())), recurrence: recurrenceV, runAs: runAsV },
   handler: async (ctx, args) => {
     const me = await requireActive(ctx);
     const count = (await ctx.db.query("schedules").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect()).length;
@@ -169,19 +202,19 @@ export const create = mutation({
     const { threadId } = await ctx.components.chat.createThread({ userId: me.userId, title: threadTitle });
     const id = await ctx.db.insert("schedules", { userId: me.userId, ...a, enabled: true, nextRunAt: nextRun(a.recurrence, now), runs: 0, threadId, createdAt: now, updatedAt: now });
     await ctx.db.insert("threadMeta", { threadId, userId: me.userId, title: threadTitle, scope: scopeOf(a.spaceId), agentId: a.agentId, spaceId: a.spaceId, scheduleId: id, createdAt: now, lastAt: now });
-    await writeAudit(ctx, { userId: me.userId, action: "schedule.create", resourceType: "schedule", resourceId: id, spaceId: a.spaceId, detail: { title: a.title, recurrence: cronOf(a.recurrence), agentId: a.agentId ?? null } });
+    await writeAudit(ctx, { userId: me.userId, action: "schedule.create", resourceType: "schedule", resourceId: id, spaceId: a.spaceId, detail: { title: a.title, recurrence: cronOf(a.recurrence), agentId: a.agentId ?? null, runAs: a.runAs ?? null } });
     return id;
   },
 });
 
 export const update = mutation({
-  args: { scheduleId: v.string(), title: v.string(), prompt: v.string(), agentId: v.optional(v.union(v.string(), v.null())), spaceId: v.optional(v.union(v.string(), v.null())), recurrence: recurrenceV },
+  args: { scheduleId: v.string(), title: v.string(), prompt: v.string(), agentId: v.optional(v.union(v.string(), v.null())), spaceId: v.optional(v.union(v.string(), v.null())), recurrence: recurrenceV, runAs: runAsV },
   handler: async (ctx, { scheduleId, ...args }) => {
     const me = await requireActive(ctx);
     const s = await own(ctx, me.userId, scheduleId);
     const a = await validate(ctx, me.userId, args);
     const now = Date.now();
-    await ctx.db.patch(s._id, { ...a, agentId: a.agentId, spaceId: a.spaceId, nextRunAt: nextRun(a.recurrence, now), updatedAt: now });
+    await ctx.db.patch(s._id, { ...a, agentId: a.agentId, spaceId: a.spaceId, runAs: a.runAs, nextRunAt: nextRun(a.recurrence, now), updatedAt: now });
     await writeAudit(ctx, { userId: me.userId, action: "schedule.update", resourceType: "schedule", resourceId: s._id, spaceId: a.spaceId, detail: { title: a.title, recurrence: cronOf(a.recurrence), agentId: a.agentId ?? null } });
   },
 });
@@ -193,7 +226,7 @@ export const setEnabled = mutation({
     const s = await own(ctx, me.userId, scheduleId);
     if (enabled) {
       // Turning it back on checks everything again, as the creator, now.
-      await validate(ctx, me.userId, { ...s, spaceId: s.spaceId ?? null, agentId: s.agentId ?? null });
+      await validate(ctx, me.userId, { ...s, spaceId: s.spaceId ?? null, agentId: s.agentId ?? null, runAs: s.runAs ?? null });
     }
     await ctx.db.patch(s._id, { enabled, stoppedReason: undefined, nextRunAt: enabled ? nextRun(s.recurrence, Date.now()) : s.nextRunAt, updatedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: enabled ? "schedule.enable" : "schedule.disable", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title } });
@@ -220,7 +253,7 @@ export const runNow = mutation({
     // Not thrown: a stop (lost access) must be kept, not rolled back with the mutation.
     const r = await fire(ctx, s, Date.now(), true);
     const fresh = await ctx.db.get(s._id);
-    return { threadId: fresh?.threadId ?? s.threadId, error: r.error ?? null };
+    return { threadId: r.threadId ?? fresh?.threadId ?? s.threadId, error: r.error ?? null };
   },
 });
 
@@ -233,11 +266,33 @@ async function stop(ctx: MutationCtx, s: Doc<"schedules">, reason: string, tell:
   return { error: reason };
 }
 
+/** One run as the member agent: a task for it in the space, and its turn there. */
+async function fireAsAgent(ctx: MutationCtx, s: Doc<"schedules">, runAs: Id<"users">, actor: Actor, now: number, manual: boolean): Promise<{ error?: string; threadId?: string }> {
+  const advance = manual ? {} : { nextRunAt: nextRun(s.recurrence, now) };
+  const problem = await agentRunProblem(ctx, actor, runAs, s.spaceId);
+  if (problem) return stop(ctx, s, problem, true);
+  let r;
+  try {
+    r = await createAgentTask(ctx, { spaceId: s.spaceId!, agentUserId: runAs, createdBy: s.userId, title: s.title, body: s.prompt, text: s.prompt, depth: 0, fromOutside: false, scheduleId: s._id });
+  } catch (e) {
+    // Stopped, or at its daily ceiling: this run is skipped; the schedule stays.
+    const reason = e instanceof OneBaseError ? e.message : "تعذّر البدء";
+    await ctx.db.patch(s._id, { ...advance, updatedAt: now });
+    await writeAudit(ctx, { userId: runAs, action: "schedule.skip", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, reason } });
+    return { error: reason };
+  }
+  await ctx.db.patch(s._id, { ...advance, lastRunAt: now, lastTurnId: r.turnId ?? undefined, lastStatus: "done", runs: s.runs + 1, updatedAt: now });
+  await writeAudit(ctx, { userId: runAs, action: "schedule.run", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, manual, run: s.runs + 1, by: s.userId, taskId: r.taskId, turnId: r.turnId } });
+  const task = await ctx.db.get(r.taskId);
+  return { threadId: task?.threadId };
+}
+
 /** Runs one occurrence as the creator (permissions checked now). Returns an error message when it couldn't. */
-async function fire(ctx: MutationCtx, s: Doc<"schedules">, now: number, manual: boolean): Promise<{ error?: string }> {
+async function fire(ctx: MutationCtx, s: Doc<"schedules">, now: number, manual: boolean): Promise<{ error?: string; threadId?: string }> {
   const advance = manual ? {} : { nextRunAt: nextRun(s.recurrence, now) };
   const actor = await actorFor(ctx, s.userId);
   if (!actor) return stop(ctx, s, "صاحب المهمة لم يعد نشطاً في مساحة العمل", false);
+  if (s.runAs) return fireAsAgent(ctx, s, s.runAs, actor, now, manual);
   if (s.spaceId) {
     try {
       await assertCan(ctx, s.userId, s.spaceId, "read");

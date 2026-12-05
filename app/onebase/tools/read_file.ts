@@ -37,7 +37,7 @@ export const readFileTool: AppTool<{ fileId: string; pages?: string | number }> 
       scopeSpaceIds: t.scopeSpaceIds,
       scopeFileIds: t.scopeFileIds,
     });
-    if (!file) return { content: "الملف غير موجود أو لا تملك صلاحية الوصول إليه." };
+    if (!file) return { content: "الملف غير موجود أو لا تملك صلاحية الوصول إليه.", failed: true };
     const range = parsePages(args?.pages);
     let chunks = file.chunks;
     if (range) chunks = chunks.filter((c) => c.page !== undefined && c.page <= range[1] && (c.pageEnd ?? c.page) >= range[0]);
@@ -50,6 +50,6 @@ export const readFileTool: AppTool<{ fileId: string; pages?: string | number }> 
       citations.push({ fileId: file.fileId, fileName: file.name, page: c.page, section: c.section, quote: c.text, ...(file.steering ? { steering: true } : {}) });
     }
     const truncated = citations.length < chunks.length ? ` (عُرض أول ${citations.length} من ${chunks.length} جزءاً؛ اطلب صفحات محددة للباقي)` : "";
-    return { content: `نص "${file.name}" مقسّماً أدناه كمصادر مرقّمة${truncated}.`, citations, spaceIds: [file.spaceId] };
+    return { content: `نص "${file.name}" مقسّماً أدناه كمصادر مرقّمة${truncated}.`, citations, spaceIds: [file.spaceId], data: { name: file.name, text: citations.map((c) => c.quote).join("\n\n") } };
   },
 };

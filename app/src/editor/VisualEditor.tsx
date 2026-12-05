@@ -22,6 +22,11 @@ export type VisualEditorHandle = {
   result: () => { markdown: string; lossy: boolean };
   /** The document as Markdown without the checks, for fixing by hand when `result` refuses. */
   draft: () => string;
+  /**
+   * «عدّل بالمساعد» (plans/21 §7): the selected text, and the exact saved source of the blocks it
+   * touches (null once something was edited: then the blocks no longer match the saved text).
+   */
+  selection: () => { text: string; source: string | null } | null;
 };
 
 type Props = { source: string; disabled?: boolean; onDirty: (dirty: boolean) => void };
@@ -180,6 +185,29 @@ const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor
     () => ({
       result: () => (editor ? saveDocument(doc, editor.getJSON()) : { markdown: source, lossy: false }),
       draft: () => (editor ? draftSource(doc, editor.getJSON()) : source),
+      selection: () => {
+        if (!editor) return null;
+        const { from, to, empty } = editor.state.selection;
+        if (empty) return null;
+        const text = editor.state.doc.textBetween(from, to, "\n").trim();
+        if (!text) return null;
+        if (!unchanged(doc, editor.getJSON())) return { text, source: null };
+        // Unedited, top-level block i is the document's part i: their source is the saved text itself.
+        let first = -1;
+        let last = -1;
+        editor.state.doc.forEach((node, offset, index) => {
+          if (offset + node.nodeSize > from && offset < to) {
+            if (first < 0) first = index;
+            last = index;
+          }
+        });
+        const a = doc.parts[first];
+        const b = doc.parts[last];
+        if (!a || !b) return { text, source: null };
+        const at = (i: number) => (doc.at ? doc.at[i]! : i);
+        const src = doc.source.slice(at(a.start), at(b.end)).trim();
+        return { text, source: src || null };
+      },
     }),
     [editor, doc, source],
   );

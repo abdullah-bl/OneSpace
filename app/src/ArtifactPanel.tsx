@@ -15,7 +15,7 @@ import { frameAttributes } from "./sandbox";
 import { PublishBox } from "./PublishView";
 import { SlidesView } from "./SlidesView";
 import { Icon, type IconName } from "./icons";
-import { EmptyState, Menu, type MenuItem, ask } from "./ui";
+import { EmptyState, Menu, type MenuItem, ask, askText, tell } from "./ui";
 import { leaveUnsaved, setUnsaved } from "./unsaved";
 import type { VisualEditorHandle } from "./editor/VisualEditor";
 
@@ -60,7 +60,8 @@ export function saveBase64(fileName: string, mime: string, base64: string) {
  * An app (plans/13): its files as text (React escapes them; nothing of it runs in the app's origin),
  * its grants, and «جرّبه», which opens a test link on the content origin where nothing is saved.
  */
-function AppView({ artifactId, version, content, canTest }: { artifactId: string; version: number; content: string; canTest: boolean }) {
+function AppView({ artifactId, version, content, canTest, onAskEdit }: { artifactId: string; version: number; content: string; canTest: boolean; onAskEdit?: (part: string, file: string) => void }) {
+  const pre = useRef<HTMLPreElement>(null);
   const files = useMemo(() => {
     try {
       return Object.entries((JSON.parse(content).files ?? {}) as Record<string, string>);
@@ -93,7 +94,23 @@ function AppView({ artifactId, version, content, canTest }: { artifactId: string
               <Icon name="eye" size={14} /> {t("artifact.tryIt")}
             </button>
           )}
-          {info?.handlers.length ? <span className="text-muted">{t("artifact.serverHandlers", { list: joinList(info.handlers) })}</span> : null}
+          {onAskEdit && (
+            <button
+              className="btn-secondary h-8 text-xs"
+              title={t("editAsk.hint")}
+              onClick={() => {
+                // The selected part of the open file, exactly as it is in the file.
+                const sel = window.getSelection();
+                const inside = !!sel && !!pre.current && !!sel.anchorNode && pre.current.contains(sel.anchorNode) && !!sel.focusNode && pre.current.contains(sel.focusNode);
+                const part = inside ? sel!.toString().trim() : "";
+                if (!part) return void tell(t("editAsk.pickFirst"));
+                onAskEdit(part, open);
+              }}
+            >
+              <Icon name="bot" size={14} /> {t("editAsk.button")}
+            </button>
+          )}
+                    {info?.handlers.length ? <span className="text-muted">{t("artifact.serverHandlers", { list: joinList(info.handlers) })}</span> : null}
         </div>
         {info && (info.grants.length ? <ul className="list-inside list-disc text-muted">{info.grants.map((g) => <li key={g}>{g}</li>)}</ul> : <p className="text-muted">{t("artifact.noGrants")}</p>)}
         {err && <p className="text-negative">{err}</p>}
@@ -106,7 +123,7 @@ function AppView({ artifactId, version, content, canTest }: { artifactId: string
           </button>
         ))}
       </div>
-      <pre className="min-h-0 flex-1 overflow-auto bg-sunken p-3 text-[12.5px] leading-6" dir="ltr">
+      <pre ref={pre} className="min-h-0 flex-1 overflow-auto bg-sunken p-3 text-[12.5px] leading-6" dir="ltr">
         {body}
       </pre>
     </div>
@@ -185,7 +202,7 @@ function readWidth() {
  * divider on desktop. "overlay": a sheet over the page from the inline end (tasks, analysis, space
  * outputs). Below lg both are a full-screen sheet.
  */
-export function ArtifactDock({ artifactId, spaces, onClose, mode = "split" }: { artifactId: string; spaces: SpaceInfo[]; onClose: () => void; mode?: "split" | "overlay" }) {
+export function ArtifactDock({ artifactId, spaces, onClose, mode = "split", onAskEdit }: { artifactId: string; spaces: SpaceInfo[]; onClose: () => void; mode?: "split" | "overlay"; onAskEdit?: (text: string) => Promise<boolean> }) {
   const [width, setWidth] = useState(readWidth);
   const dock = useRef<HTMLDivElement>(null);
   const drag = (e: React.PointerEvent) => {
@@ -218,7 +235,7 @@ export function ArtifactDock({ artifactId, spaces, onClose, mode = "split" }: { 
         <button className="hidden flex-1 animate-fade bg-ink/20 lg:block" aria-label={t("common.close")} onClick={() => void leaveUnsaved().then((ok) => ok && onClose())} />
         <div className="h-full w-full animate-slide-in border-s border-line bg-surface shadow-[0_0_40px_rgba(0,0,0,0.12)] lg:w-[min(820px,62vw)]">
           <OutputGone key={artifactId} fallback={<PanelGone onClose={onClose} />}>
-          <ArtifactPanel key={artifactId} artifactId={artifactId} spaces={spaces} onClose={onClose} />
+          <ArtifactPanel key={artifactId} artifactId={artifactId} spaces={spaces} onClose={onClose} onAskEdit={onAskEdit} />
         </OutputGone>
         </div>
       </div>
@@ -241,7 +258,7 @@ export function ArtifactDock({ artifactId, spaces, onClose, mode = "split" }: { 
       </div>
       <div className="min-w-0 flex-1">
         <OutputGone key={artifactId} fallback={<PanelGone onClose={onClose} />}>
-          <ArtifactPanel key={artifactId} artifactId={artifactId} spaces={spaces} onClose={onClose} />
+          <ArtifactPanel key={artifactId} artifactId={artifactId} spaces={spaces} onClose={onClose} onAskEdit={onAskEdit} />
         </OutputGone>
       </div>
     </div>
@@ -268,7 +285,8 @@ function PanelGone({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function ArtifactPanel({ artifactId, spaces, onClose }: { artifactId: string; spaces: SpaceInfo[]; onClose: () => void }) {
+export function ArtifactPanel({ artifactId, spaces, onClose, onAskEdit }: { artifactId: string; spaces: SpaceInfo[]; onClose: () => void; onAskEdit?: (text: string) => Promise<boolean> }) {
+  const textArea = useRef<HTMLTextAreaElement>(null);
   const meta = useQuery(api.artifacts.versions, { artifactId: artifactId as any });
   const open = useMutation(api.artifacts.open);
   const exportTable = useAction(api.artifacts.exportTable);
@@ -446,6 +464,33 @@ export function ArtifactPanel({ artifactId, spaces, onClose }: { artifactId: str
       }
     }, t("artifact.savedNew"));
   };
+  /**
+   * «عدّل بالمساعد» (plans/21 §7): the selected part and what should change go to the assistant in the
+   * chat, which changes that part only (update_artifact / write_app with replace, pinned to this version).
+   */
+  const sendEdit = async (part: string, file: string | null) => {
+    if (!onAskEdit || !meta) return;
+    const instruction = await askText(t("editAsk.question"), "", { confirmLabel: t("editAsk.send"), maxLength: 2000 });
+    if (!instruction) return;
+    const text = t("editAsk.message", { title: meta.artifact.title, part, instruction, id: artifactId, file: file ? t("editAsk.file", { path: file }) : "" });
+    if (await onAskEdit(text)) {
+      if (draft !== null) stopEdit();
+      setNote(t("editAsk.sent"));
+    }
+  };
+  const askEdit = () => {
+    if (dirty) return void tell(t("editAsk.saveFirst"));
+    let part = "";
+    if (visual) {
+      const sel = editor.current?.selection();
+      part = sel ? (sel.source ?? sel.text) : "";
+    } else if (textArea.current) {
+      const ta = textArea.current;
+      part = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+    }
+    if (!part) return void tell(t("editAsk.pickFirst"));
+    void sendEdit(part, null);
+  };
   const moveTo = (to: string) => {
     const target = spaces.find((s) => s._id === to);
     if (meta?.artifact.classification === "sensitive") {
@@ -567,7 +612,9 @@ export function ArtifactPanel({ artifactId, spaces, onClose }: { artifactId: str
       <div ref={body} className="@container relative min-h-0 flex-1 bg-surface">
         {!doc && !error && <div className="grid h-full place-items-center text-sm text-faint">{t("artifact.opening")}</div>}
         {doc && kind === "table" && <TableView content={doc.content} />}
-        {doc && kind === "app" && <AppView artifactId={artifactId} version={doc.version} content={doc.content} canTest={canWrite && wanted === current} />}
+        {doc && kind === "app" && (
+          <AppView artifactId={artifactId} version={doc.version} content={doc.content} canTest={canWrite && wanted === current} onAskEdit={onAskEdit && canWrite && wanted === current ? (part, file) => void sendEdit(part, file) : undefined} />
+        )}
         {/* A new frame per version: Chromium leaves a sandboxed frame blank when its srcdoc changes while it loads (after every save). */}
         {doc && kind === "slides" && draft === null && <SlidesView content={doc.content} title={doc.title} />}
         {doc && kind !== "table" && kind !== "app" && kind !== "slides" && draft === null && <SandboxedFrame key={doc.version} title={doc.title} html={preview} className="h-full" />}
@@ -593,6 +640,7 @@ export function ArtifactPanel({ artifactId, spaces, onClose }: { artifactId: str
                   {kind === "html" ? t("artifact.htmlHint") : kind === "slides" ? t("artifact.slidesSourceHint") : t("artifact.markdownHint")}
                 </p>
                 <textarea
+                  ref={textArea}
                   className="min-h-0 w-full flex-1 resize-none border-0 bg-sunken p-4 text-[14px] leading-7 outline-none"
                   dir="auto"
                   value={draft}
@@ -631,7 +679,13 @@ export function ArtifactPanel({ artifactId, spaces, onClose }: { artifactId: str
           <button className="btn-ghost" onClick={leaveEdit} disabled={saving}>
             {t("common.cancel")}
           </button>
-          <span className="meta ms-auto">{dirty ? t("artifact.unsaved") : t("artifact.noChanges")}</span>
+          {onAskEdit && !comparing && (
+            // Mouse down keeps the editor's selection (the button would take the focus).
+            <button className="btn-secondary" onMouseDown={(e) => e.preventDefault()} onClick={askEdit} disabled={saving} title={t("editAsk.hint")}>
+              <Icon name="bot" size={15} /> {t("editAsk.button")}
+            </button>
+          )}
+                    <span className="meta ms-auto">{dirty ? t("artifact.unsaved") : t("artifact.noChanges")}</span>
         </footer>
       )}
 

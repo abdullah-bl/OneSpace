@@ -31,7 +31,19 @@ export function sandboxConfig() {
   return url && secret ? { url, secret } : null;
 }
 
-export async function callSandbox(req: { code: string; files: { name: string; b64: string }[]; limits: Partial<SandboxLimits> }): Promise<SandboxResult> {
+/**
+ * plans/21 §6: where sandbox-runner sends a made tool's calls (the app's own bridge route). The runner
+ * must reach it; the sandbox itself never does. SANDBOX_BRIDGE_URL when the runner sees the app under
+ * another address, else the app's public URL (ONEBASE_URL / APP_ORIGIN). Null: scripts get no bridge.
+ */
+export function bridgeUrl(): string | null {
+  const explicit = process.env.SANDBOX_BRIDGE_URL?.trim();
+  if (explicit) return explicit;
+  const base = (process.env.ONEBASE_URL ?? process.env.APP_ORIGIN)?.trim().replace(/\/+$/, "");
+  return base ? `${base}/sandbox/bridge` : null;
+}
+
+export async function callSandbox(req: { code: string; files: { name: string; b64: string }[]; limits: Partial<SandboxLimits>; bridge?: { url: string; token: string } }): Promise<SandboxResult> {
   const cfg = sandboxConfig();
   if (!cfg) throw new SandboxUnavailable("بيئة التحليل غير مفعّلة على الخادم بعد؛ أبلغ مدير المنصة.");
   const timeout = (req.limits.timeoutMs ?? 60_000) + 90_000;

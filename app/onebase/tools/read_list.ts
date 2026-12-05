@@ -19,6 +19,6 @@ export const read_list: AppTool<{ listId?: string; title?: string }> = {
       ...(a?.title ? { title: String(a.title).slice(0, 120) } : {}),
     });
     // Its space counts as read this turn (tiers.resolve: data from a sensitive space stays in it).
-    return r.ok ? { content: r.text, spaceIds: [r.spaceId] } : { content: `تعذّرت قراءة القائمة: ${r.error}` };
+    return r.ok ? { content: r.text, spaceIds: [r.spaceId], data: r.data } : { content: `تعذّرت قراءة القائمة: ${r.error}`, failed: true };
   },
 };

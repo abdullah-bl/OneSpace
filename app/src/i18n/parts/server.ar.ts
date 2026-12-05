@@ -44,6 +44,7 @@ export const serverAr = {
   "tool.write_app": "يكتب ملفات التطبيق…",
   "tool.test_app": "يجرّب التطبيق في متصفح…",
   "tool.connect": "يستخدم موصّلاً…",
+  "tool.run_tool": "يشغّل أداة مصنوعة…",
 
   // Notifications (worded when read, in the reader's language)
   "note.taskNew": "مهمة جديدة: {title}",
@@ -86,6 +87,10 @@ export const serverAr = {
   // A member agent's page: what it did, and its stop switch
   "agentAct.ai.turn": "عمل على طلب",
   "agentAct.ai.confirm": "نفّذ إجراءً بموافقة",
+  "agentAct.ai.autorun": "نفّذ إجراءً بتفويض",
+  "agentAct.delegation.ask": "طلب موافقة لأن العمل جاء من خارج المحادثة",
+  "agentAct.trigger.fire": "بدأ عملاً من مشغّل",
+  "agentAct.trigger.skip": "تخطّى مشغّلاً",
   "agentAct.ai.cancel": "أُلغي إجراء اقترحه",
   "agentAct.agent.wake": "بدأ العمل على مهمة",
   "agentAct.agent.skip": "لم يبدأ مهمة",

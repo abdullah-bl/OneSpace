@@ -10,6 +10,7 @@ import { Icon } from "./icons";
 import { ask, Menu, tell } from "./ui";
 import { SkillFiles, useFileEdits, type SkillFile } from "./SkillFiles";
 import { SkillImport } from "./SkillImport";
+import { MadeToolPanel } from "./MadeTool";
 
 type Draft = { name: string; title: string; description: string; instructions: string };
 type Row = Draft & { _id: string; uses: number; version: number; by: string; mine: boolean; files: SkillFile[] };
@@ -81,6 +82,7 @@ export function SpaceSkills({ spaceId }: { spaceId: string }) {
           <p className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-sunken p-2 text-xs leading-6" dir="auto">
             {s.instructions}
           </p>
+          {s.files.some((f) => f.tool) && <MadeToolPanel skillId={s._id} />}
           <SkillFiles files={s.files} />
         </div>
       )}

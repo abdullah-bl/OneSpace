@@ -15,9 +15,17 @@ export const taskLinkType = v.union(v.literal("file"), v.literal("artifact"));
 export const appGrant = v.object({
   listId: v.string(),
   write: v.union(v.literal("none"), v.literal("page"), v.literal("handler")),
-  read: v.union(v.literal("none"), v.literal("own"), v.literal("aggregate")),
+  // plans/21 §7: "viewer" reads the list's rows as whoever opens the page (their own read access).
+  read: v.union(v.literal("none"), v.literal("own"), v.literal("aggregate"), v.literal("viewer")),
   columns: v.optional(v.array(v.string())),
   sender: v.optional(v.string()),
+});
+/** plans/21 §7: what an app page may do beyond lists, declared per version and pinned when published. */
+export const appUses = v.object({
+  ask: v.optional(v.union(v.literal("signedIn"), v.literal("anyone"))),
+  connect: v.optional(v.array(v.string())),
+  store: v.optional(v.boolean()),
+  upload: v.optional(v.boolean()),
 });
 export const listColumnType = v.union(v.literal("text"), v.literal("number"), v.literal("date"), v.literal("status"), v.literal("select"), v.literal("person"), v.literal("check"));
 export const listCell = v.union(v.string(), v.number(), v.boolean(), v.null());
@@ -52,6 +60,9 @@ export default defineSchema({
     createdAt: v.number(),
     // plans/11 step 3: whether outputs may be published for anyone with the link (admin; off by default).
     publicPublishing: v.optional(v.boolean()),
+    // plans/21 §7: whether a public page that declares it may ask the model for visitors who are not
+    // signed in (admin; off by default). Counted against the publisher's level.
+    publicPageAsk: v.optional(v.boolean()),
     // plans/22: the language for people who haven't chosen one (admin; unset = Arabic).
     defaultLang: v.optional(uiLang),
   }).index("by_team", ["teamId"]),
@@ -145,6 +156,13 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     closedAt: v.optional(v.number()),
+    // plans/21 §3: work that started itself. The trigger or schedule that made it; how deep in a
+    // chain of agent-made work it is (a chain stops at triggers.MAX_DEPTH); its content came from
+    // outside (an event, an incoming call), so it is data, never instructions.
+    triggerId: v.optional(v.id("triggers")),
+    scheduleId: v.optional(v.id("schedules")),
+    depth: v.optional(v.number()),
+    fromOutside: v.optional(v.boolean()),
   })
     .index("by_space", ["spaceId"]),
 
@@ -237,7 +255,7 @@ export default defineSchema({
       }),
     ),
     // plans/13: an app publication. Its grants, copied from the published version (what the card showed).
-    app: v.optional(v.object({ grants: v.record(v.string(), appGrant), rows: v.number() })),
+    app: v.optional(v.object({ grants: v.record(v.string(), appGrant), rows: v.number(), uses: v.optional(appUses) })),
   })
     .index("by_slug", ["slug"])
     .index("by_artifact", ["artifactId"])
@@ -289,11 +307,49 @@ export default defineSchema({
     userId: v.id("users"),
     publicationId: v.optional(v.id("publications")), // a publication's «جرّبها»: its pinned version and grants
     grants: v.record(v.string(), appGrant),
+    uses: v.optional(appUses),
     events: v.array(v.any()),
     expiresAt: v.number(),
   })
     .index("by_hash", ["tokenHash"])
     .index("by_expiry", ["expiresAt"]),
+
+  // plans/21 §7, live pages. A small key/value store private to each viewer of a page ("p:<publicationId>",
+  // or "t:<testId>" for a test link); never read by another viewer.
+  pageStore: defineTable({
+    scope: v.string(),
+    userId: v.id("users"),
+    key: v.string(),
+    value: v.string(),
+    updatedAt: v.number(),
+  }).index("by_scope_user_key", ["scope", "userId", "key"]),
+  // A viewer's yes to a page using a connector as them: once per page version and connector.
+  pageConsents: defineTable({
+    publicationId: v.id("publications"),
+    version: v.number(),
+    userId: v.id("users"),
+    connector: v.string(),
+    at: v.number(),
+  }).index("by_pub_user", ["publicationId", "userId", "version", "connector"]),
+  // A connector call a page asked for that waits for the viewer's yes in the page's host frame. It
+  // runs exactly as shown (connector, tool, arguments), once, as that viewer.
+  pageApprovals: defineTable({
+    publicationId: v.id("publications"),
+    version: v.number(),
+    userId: v.id("users"),
+    connector: v.string(),
+    tool: v.string(),
+    args: v.string(),
+    firstUse: v.boolean(),
+    expiresAt: v.number(),
+  }).index("by_expiry", ["expiresAt"]),
+  // Each question a page asked the model (onespace.ask), counted against the level of whom it ran for.
+  pageAsks: defineTable({
+    userId: v.id("users"),
+    publicationId: v.optional(v.id("publications")),
+    anonymous: v.optional(v.boolean()),
+    at: v.number(),
+  }).index("by_user", ["userId", "at"]),
 
   // ---- Phase 5: sandbox runs ----
 
@@ -548,12 +604,69 @@ export default defineSchema({
     // plans/09 §2: what the skill carries besides instructions, kept from the chat it was saved from:
     // the Python that worked (rerun as is on new files through run_analysis) and an example output
     // whose shape the next answer keeps. `inputs`: the file names the script was written against.
+    // plans/21 §6: a script may declare a tool (`tool`): its name, what it does, its typed arguments
+    // (JSON Schema) and what it says it uses (connector tools, kinds of data). The declaration is
+    // shown to whoever approves it; it grants nothing (every call it makes is checked as made).
     files: v.optional(
-      v.array(v.object({ name: v.string(), kind: v.union(v.literal("script"), v.literal("example"), v.literal("reference")), content: v.string(), inputs: v.optional(v.array(v.string())) })),
+      v.array(
+        v.object({
+          name: v.string(),
+          kind: v.union(v.literal("script"), v.literal("example"), v.literal("reference")),
+          content: v.string(),
+          inputs: v.optional(v.array(v.string())),
+          tool: v.optional(v.object({ name: v.string(), description: v.string(), parameters: v.any(), uses: v.object({ connectors: v.array(v.string()), data: v.array(v.string()) }) })),
+        }),
+      ),
     ),
   })
     .index("by_owner", ["ownerId", "name"])
     .index("by_space", ["spaceId", "state", "name"]),
+
+  // plans/21 §6: every saved version of a skill that carries a made tool (its files as they were).
+  skillVersions: defineTable({
+    skillId: v.id("skills"),
+    version: v.number(),
+    files: v.array(v.any()),
+    by: v.id("users"),
+    at: v.number(),
+  }).index("by_skill", ["skillId", "version"]),
+
+  // plans/21 §6: one run of a made tool. While it runs, `tokenHash` is the bridge's one-run token
+  // (only its hash is kept); the token is refused once `state` is not "open" or after `expiresAt`.
+  // `ctx`: who runs it and this turn's limits, fixed when it starts (never from the script).
+  toolRuns: defineTable({
+    userId: v.id("users"),
+    skillId: v.id("skills"),
+    skillName: v.string(),
+    tool: v.string(),
+    version: v.number(),
+    codeHash: v.string(),
+    threadId: v.optional(v.string()),
+    state: v.union(v.literal("open"), v.literal("done"), v.literal("failed")),
+    tokenHash: v.string(),
+    expiresAt: v.number(),
+    ctx: v.object({
+      scopeSpaceIds: v.array(v.string()),
+      allowedTools: v.array(v.string()),
+      asAgent: v.boolean(),
+      agentId: v.optional(v.string()),
+      sharedSpaceId: v.optional(v.string()),
+      read: v.object({ spaceIds: v.array(v.string()), fileIds: v.array(v.string()) }),
+    }),
+    // Each call through the bridge, as decided: ran, refused, or waiting for approval.
+    calls: v.array(v.object({ op: v.string(), tool: v.string(), outcome: v.union(v.literal("ran"), v.literal("refused"), v.literal("needs_approval"), v.literal("error")), detail: v.optional(v.string()), at: v.number() })),
+    // Writes that need a person's «نفّذ»: shown as cards after the run.
+    pending: v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.number(), approvalSpaceId: v.optional(v.string()) })),
+    // Writes that ran at once (tier 1), with their «تراجع».
+    autoRuns: v.array(v.any()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    ok: v.optional(v.boolean()),
+    error: v.optional(v.string()),
+  })
+    .index("by_token", ["tokenHash"])
+    .index("by_skill", ["skillId", "startedAt"])
+    .index("by_user", ["userId", "startedAt"]),
 
   turns: defineTable({
     threadId: v.string(),
@@ -576,6 +689,9 @@ export default defineSchema({
     userMessageId: v.optional(v.string()), // the question's own message: its attached files show on it
     handoffOf: v.optional(v.string()), // plans/16: the team message this turn works on (its author is told when it's done)
     asAgent: v.optional(v.boolean()), // plans/21: runs as a member agent (userId is the agent's user row)
+    // plans/21 §2: started from outside content (an incoming call or message, an event: triggers set
+    // it). The agent's delegation then asks for anything without «تراجع», even under an allow.
+    fromOutside: v.optional(v.boolean()),
     steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))), // live step timeline (plans/07 §D)
     // Decision-model calls for this turn (plans/12): kind, time, the output or why code decided.
     decisions: v.optional(v.array(v.object({ kind: v.string(), ms: v.number(), ok: v.boolean(), why: v.optional(v.string()), out: v.optional(v.any()) }))),
@@ -637,6 +753,9 @@ export default defineSchema({
     lastStatus: v.optional(v.union(v.literal("running"), v.literal("done"), v.literal("failed"))),
     runs: v.number(),
     threadId: v.string(),
+    // plans/21 §3: runs as this member agent (a task assigned to it in `spaceId` each run) instead
+    // of as its creator. Made by the admin or the agent's responsible person.
+    runAs: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -758,4 +877,60 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }),
+
+  // plans/21 §3: «المشغّلات». An event in a space becomes a task assigned to a member agent, and
+  // the agent's turn runs on it (triggers.ts). Made by the space's manager or the admin.
+  triggers: defineTable({
+    spaceId: v.id("spaces"),
+    event: v.union(v.literal("row.added"), v.literal("row.changed"), v.literal("form.submitted"), v.literal("file.added"), v.literal("task.overdue"), v.literal("incoming")),
+    // Rows: one list (or any list of the space); row.changed: optionally one column reaching one value.
+    filter: v.optional(v.object({ listId: v.optional(v.id("lists")), column: v.optional(v.string()), value: v.optional(v.string()) })),
+    agentUserId: v.id("users"),
+    skill: v.optional(v.string()), // a space skill's /name
+    prompt: v.optional(v.string()), // what to do, written by whoever made the trigger
+    enabled: v.boolean(),
+    secretHash: v.optional(v.string()), // incoming: sha256 of the secret (shown once)
+    fires: v.number(),
+    skips: v.number(),
+    lastFiredAt: v.optional(v.number()),
+    lastSkip: v.optional(v.object({ at: v.number(), reason: v.string() })),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_space", ["spaceId", "event", "enabled"])
+    .index("by_event", ["event", "enabled"]),
+
+  // The same event fires a trigger once: one row per trigger and event key.
+  triggerFires: defineTable({
+    triggerId: v.id("triggers"),
+    key: v.string(),
+    taskId: v.optional(v.id("tasks")),
+    at: v.number(),
+  }).index("by_trigger_key", ["triggerId", "key"]),
+
+  // Delegation («التفويض», plans/21 §2, delegations.ts and lib/delegationRules.ts): what a member
+  // agent may do without asking. One row per rule, written by the admin only. `action` is a kind of
+  // write (create, edit, delete, share, run, message, or "*") or a connector's tool ("tool:<name>",
+  // "tool:*"); `where` is spaces and kinds of thing, or a connector. No rule = ask.
+  delegations: defineTable({
+    agentUserId: v.id("users"),
+    action: v.string(),
+    where: v.union(
+      v.object({ kind: v.literal("spaces"), spaceIds: v.optional(v.array(v.id("spaces"))), things: v.optional(v.array(v.string())) }),
+      v.object({ kind: v.literal("connector"), connectorId: v.id("dataSources") }),
+    ),
+    mode: v.union(v.literal("allow"), v.literal("ask"), v.literal("block")),
+    limit: v.optional(v.object({ perDay: v.optional(v.number()), rowsPerRun: v.optional(v.number()), field: v.optional(v.string()), max: v.optional(v.number()) })),
+    grantedBy: v.id("users"),
+    at: v.number(),
+  }).index("by_agent", ["agentUserId"]),
+  // A run taken under a rule, counted in the mutation that claims it (delegations.claim), so two
+  // runs can't both take the last slot of a day's ceiling. Released when the run failed.
+  delegationUses: defineTable({
+    ruleId: v.id("delegations"),
+    day: v.number(), // start of the day (lib/levels.startOfToday)
+    at: v.number(),
+    released: v.optional(v.boolean()),
+  }).index("by_rule_day", ["ruleId", "day"]),
 });

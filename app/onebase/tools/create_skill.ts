@@ -6,7 +6,15 @@
 import { internal } from "../_generated/api";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
-type Args = { name: string; title?: string; description?: string; instructions: string; scope?: "user" | "space"; runIds?: string[] };
+type Args = {
+  name: string;
+  title?: string;
+  description?: string;
+  instructions: string;
+  scope?: "user" | "space";
+  runIds?: string[];
+  tool?: { name: string; description: string; parameters?: Record<string, unknown>; uses?: { connectors?: string[]; data?: string[] }; code: string };
+};
 
 export const create_skill: AppTool<Args> = {
   name: "create_skill",
@@ -20,7 +28,14 @@ export const create_skill: AppTool<Args> = {
     "scope: \"user\" (default) saves to the user's «مهاراتي»; \"space\" saves it for everyone in this chat's shared space (a manager approves a member's). " +
     "Saved from a chat, the skill also keeps the Python that ran successfully here (the last run, or the runIds you name, oldest first) to rerun on new files, " +
     "and the last output you wrote as the example whose shape is kept. Write the instructions as the steps around them (what to ask for, how to check the result), not the code again. " +
-    "Never include keys, passwords or personal data.",
+    "Never include keys, passwords or personal data. " +
+    "To make a TOOL (a script that does a recurring job and is called later with run_tool), add `tool`: {name (snake_case), description, " +
+    "parameters (JSON Schema of its arguments, type object), uses {connectors: [\"connector:tool\" it calls], data: [\"lists\"|\"files\"|\"outputs\"]}, code}. " +
+    "The code is Python 3 run in a sandbox with no network: `import onespace`; `a = onespace.args()` gives its arguments; " +
+    "`onespace.read(\"list\", listId)` → {rows: [{rowId, column: value}]}, `onespace.read(\"file\", fileId)` → {text}; " +
+    "`onespace.connect(connector, tool, {...})` → {columns, rows, text}; `onespace.write(\"list\", listId, add=[...], update=[{rowId, cells}])`, " +
+    "`onespace.write(\"output\", title=..., content=..., kind=\"markdown\")`. A call the runner may not make raises onespace.Refused; a change that needs approval " +
+    "returns {\"status\": \"needs_approval\"} and is shown after the run. Print a short result. Saving again under the same skill name adds a new version.",
   parameters: {
     type: "object",
     additionalProperties: false,
@@ -32,6 +47,18 @@ export const create_skill: AppTool<Args> = {
       instructions: { type: "string" },
       scope: { type: "string", enum: ["user", "space"] },
       runIds: { type: "array", items: { type: "string" }, maxItems: 3, description: "Sandbox runs of this chat to keep as the skill's scripts (default: the last successful one)." },
+      tool: {
+        type: "object",
+        description: "A tool to save in this skill (see above).",
+        required: ["name", "description", "code"],
+        properties: {
+          name: { type: "string", maxLength: 40 },
+          description: { type: "string", maxLength: 300 },
+          parameters: { type: "object" },
+          uses: { type: "object", properties: { connectors: { type: "array", items: { type: "string" } }, data: { type: "array", items: { type: "string" } } } },
+          code: { type: "string" },
+        },
+      },
     },
   },
   async run(t: ToolContext, a: Args): Promise<ToolResult> {
@@ -40,8 +67,13 @@ export const create_skill: AppTool<Args> = {
       spaceId = (await t.ctx.runQuery(internal.skills.spaceForTool, { userId: t.userId, threadId: t.threadId, scopeSpaceIds: t.scopeSpaceIds as string[] })) ?? undefined;
       if (!spaceId) return { content: "لم تُحفظ المهارة: هذه المحادثة ليست في مساحة مشتركة. احفظها في «مهاراتي» (scope=user).", display: "لم تُحفظ المهارة: المحادثة ليست في مساحة مشتركة." };
     }
-    const r = await t.ctx.runMutation(internal.skills.createFromTool, { userId: t.userId, name: String(a?.name ?? ""), title: String(a?.title ?? ""), description: String(a?.description ?? ""), instructions: String(a?.instructions ?? ""), threadId: t.threadId, spaceId, runIds: Array.isArray(a?.runIds) ? a.runIds.map(String).slice(0, 3) : undefined });
-    if (!r.ok) return { content: `لم تُحفظ المهارة: ${r.error}`, display: `لم تُحفظ المهارة: ${r.error}` };
+    const r = await t.ctx.runMutation(internal.skills.createFromTool, { userId: t.userId, name: String(a?.name ?? ""), title: String(a?.title ?? ""), description: String(a?.description ?? ""), instructions: String(a?.instructions ?? ""), threadId: t.threadId, spaceId, runIds: Array.isArray(a?.runIds) ? a.runIds.map(String).slice(0, 3) : undefined, ...(a?.tool !== undefined ? { tool: a.tool } : {}) });
+    if (!r.ok) return { content: `لم تُحفظ المهارة: ${r.error}`, display: `لم تُحفظ المهارة: ${r.error}`, ...(a?.tool !== undefined ? { failed: true } : {}) };
+    // plans/21 §6: a new version of a made tool in an existing skill (the earlier one is kept).
+    if ("update" in r && r.update) {
+      const msg = `حُفظت النسخة ${r.version} من أداة ${a.tool!.name} في /${r.name} (النسخ السابقة محفوظة).`;
+      return { content: `${msg} تُشغَّل بأداة run_tool.`, display: msg };
+    }
     const kept = r.files.length ? ` ومعها: ${r.files.join("، ")}` : "";
     if (r.space) {
       const msg = r.state === "active" ? `حُفظت المهارة /${r.name}${kept} في «مهارات المساحة» (${r.space}). يستخدمها أعضاء المساحة بكتابة /${r.name}.` : `اقتُرحت المهارة /${r.name}${kept} على مديري مساحة «${r.space}»، وتظهر للأعضاء بعد اعتمادها.`;

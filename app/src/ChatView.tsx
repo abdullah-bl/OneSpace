@@ -23,12 +23,14 @@ import { SummaryDivider, type ChatSummaryInfo } from "./ChatSummary";
 import { HomeCards } from "./HomeCards";
 import { TaskStart, taskDrafts, type TaskInfo } from "./TaskStart";
 import { HandoffLine, TeamMessage, type TeamTo } from "./TeamMessage";
+import { ruleLabel, type RuleSnapshot } from "./DelegationSection";
+import { ToolDeclaration } from "./MadeTool";
 
 export type Scope = { kind: "all" | "space" | "file"; id?: string; label?: string };
 // "person": a named member of this shared space's chat, told this one message (mentions.mentionInChat).
 type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: string; name: string; spaceId?: string };
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
-type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean };
+type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
 type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
 type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
@@ -325,7 +327,7 @@ export function ChatScreen({ threadId, spaceId, mentionSpace, spaces, go }: { th
         )}
         {empty && error && <p className="px-4 pb-4 text-center text-sm text-negative">{error}</p>}
       </div>
-      {artifact && <ArtifactDock key={artifact} artifactId={artifact} spaces={spaces} onClose={() => setArtifact(null)} />}
+      {artifact && <ArtifactDock key={artifact} artifactId={artifact} spaces={spaces} onClose={() => setArtifact(null)} onAskEdit={(text) => submit(text, [], null, true)} />}
     </div>
   );
 }
@@ -1196,6 +1198,7 @@ const PROPOSAL_TONE: Record<string, string> = {
 const proposalState = (state: string, tone = "bg-raised") => ({ label: PROPOSAL_TONE[state] ? t(`prop.state.${state}` as Key) : state, tone: PROPOSAL_TONE[state] ?? tone });
 /** «العنوان: …»: a field of a proposal's summary line. */
 const field = (k: Key, value: string | number) => `${t(k)}: ${value}`;
+const clip = (s: string, n = 240) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 function proposalSummary(p: Proposal): string[] {
   const a = p.args ?? {};
@@ -1249,6 +1252,7 @@ function proposalSummary(p: Proposal): string[] {
     const ren = a.renameColumns && typeof a.renameColumns === "object" ? Object.entries(a.renameColumns) : [];
     if (ren.length) out.push(...ren.map(([f, t]) => `«${f}» ← «${t}»`));
     if (Array.isArray(a.removeColumns) && a.removeColumns.length) out.push(field("prop.f.removedColumn", joinList(a.removeColumns)));
+    if (a.replace && typeof a.replace.find === "string") out.push(field("prop.f.replacePart", clip(a.replace.find)), field("prop.f.replaceWith", clip(String(a.replace.with ?? ""))));
   }
   if (p.tool === "create_task" || p.tool === "update_task") {
     const sm = a.summary;
@@ -1262,6 +1266,7 @@ function proposalSummary(p: Proposal): string[] {
     const files = a.files && typeof a.files === "object" ? Object.keys(a.files) : [];
     if (files.length) out.push(field("prop.f.files", joinList(files)));
     if (a.data && typeof a.data === "object") out.push(field("prop.f.lists", joinList(Object.keys(a.data))));
+    if (a.replace && typeof a.replace.find === "string") out.push(field("prop.f.replacePart", `${a.replace.path}: ${clip(a.replace.find)}`), field("prop.f.replaceWith", clip(String(a.replace.with ?? ""))));
     return out;
   }
   if (a.skill) out.push(field("prop.f.skillScript", `/${a.skill}${a.script ? ` (${a.script})` : ""}`));
@@ -1314,7 +1319,17 @@ const ACTION_VIEW: Record<string, { icon: IconName; title: (a: any) => ReactNode
   create_skill: {
     icon: "bulb",
     title: (a) => titled("action.create_skill", a.title || a.name),
-    effect: (a) => (a.scope === "space" ? t("action.create_skill.spaceEffect") : tx("action.create_skill.effect", { command: <Ltr>/{a.name ?? t("action.create_skill.itsName")}</Ltr> })),
+    effect: (a) => (
+      <>
+        {a.scope === "space" ? t("action.create_skill.spaceEffect") : a.tool?.name ? tx("action.create_skill.toolEffect", { name: <Ltr>{a.tool.name}</Ltr> }) : tx("action.create_skill.effect", { command: <Ltr>/{a.name ?? t("action.create_skill.itsName")}</Ltr> })}
+        {/* plans/21 §6: what a made tool declares, shown to whoever approves it (it grants nothing). */}
+        {a.tool && typeof a.tool === "object" && (
+          <div className="mt-2">
+            <ToolDeclaration decl={a.tool} />
+          </div>
+        )}
+      </>
+    ),
     confirm: "action.create_skill.confirm",
     shown: ["title"],
   },
@@ -1467,7 +1482,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
               {title}
             </span>
             <span className={`rounded px-2 py-0.5 text-xs ${st.tone}`}>{p.auto && p.state === "executed" ? t("prop.autoDone") : pending ? (p.mine === false ? t("prop.waitsRequester") : t("prop.waitsYou")) : st.label}</span>
-            {p.auto && p.state === "executed" && <span className="meta">{p.tool === "notify_colleague" ? t("prop.inThisChat") : p.tool === "connect" ? t("prop.byAdminPermission") : t("prop.inYourSpace")}</span>}
+            {p.auto && p.state === "executed" && <span className="meta">{p.rule ? t("prop.byRule", { rule: ruleLabel(p.rule) }) : p.tool === "notify_colleague" ? t("prop.inThisChat") : p.tool === "connect" ? t("prop.byAdminPermission") : t("prop.inYourSpace")}</span>}
             {p.tier === 3 && pending && <span className="badge-warning">{t("prop.sensitive")}</span>}
           </div>
           {pending && p.stale && (

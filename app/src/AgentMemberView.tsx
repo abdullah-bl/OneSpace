@@ -9,6 +9,7 @@ import { Icon } from "./icons";
 import { Page, relTime } from "./ChatView";
 import { ask } from "./ui";
 import { say, t, tn, toolLabel, tx, type Key } from "./i18n";
+import { DelegationSection } from "./DelegationSection";
 
 const ROLE: Record<string, Key> = { manager: "agentMember.role.manager", member: "agentMember.role.member", reader: "agentMember.role.reader" };
 const STATUS: Record<string, Key> = { todo: "agentMember.status.todo", doing: "agentMember.status.doing", review: "agentMember.status.review", done: "agentMember.status.done" };
@@ -163,7 +164,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
               {tx("agentMember.today", { done: <span className="num">{data.turnsToday}</span>, max: <span className="num">{data.dailyTurns}</span> })}
             </p>
           )}
-          <p className="text-xs text-muted">{t("agentMember.noLogin")}</p>
+          <p className="text-xs text-muted">{t("agentPage.how")}</p>
         </section>
         <section className="card space-y-2 p-4 text-sm">
           <h2 className="font-medium">{t("agentMember.spaces")}</h2>
@@ -182,6 +183,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
             </ul>
           )}
         </section>
+        <DelegationSection agentId={agentId} />
         <section className="card space-y-2 p-4 md:col-span-2">
           <h2 className="font-medium">{t("agentMember.waitingApproval")}</h2>
           {taskList(data.tasks.waiting, t("agentMember.nothing"))}
@@ -200,6 +202,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
                 <li key={i} className="flex items-center gap-2 py-1.5">
                   <span className={a.ok ? "" : "text-negative"}>{say(a.label)}</span>
                   {a.spaceName && <span className="text-xs text-muted">{t("agentMember.inSpace", { space: a.spaceName })}</span>}
+                  {a.rule && <span className="text-xs text-muted">· {a.rule}</span>}
                   <span className="ms-auto text-xs text-muted">{relTime(a.at)}</span>
                 </li>
               ))}
