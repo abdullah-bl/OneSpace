@@ -8,11 +8,12 @@ import { api, errorText, spaceName, type SpaceInfo } from "./lib";
 import { Icon } from "./icons";
 import { relTime } from "./ChatView";
 import { EmptyState, Menu, ask } from "./ui";
+import { t } from "./i18n";
 
 const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 type Rec = { kind: "daily" | "weekly" | "monthly" | "cron"; time?: string; weekday?: number; monthDay?: number; cron?: string };
-type Draft = { id?: string; title: string; prompt: string; agentId: string; spaceId: string; recurrence: Rec };
-const EMPTY: Draft = { title: "", prompt: "", agentId: "", spaceId: "", recurrence: { kind: "weekly", time: "08:00", weekday: 0 } };
+type Draft = { id?: string; title: string; prompt: string; agentId: string; spaceId: string; recurrence: Rec; runAs: string };
+const EMPTY: Draft = { title: "", prompt: "", agentId: "", spaceId: "", recurrence: { kind: "weekly", time: "08:00", weekday: 0 }, runAs: "" };
 
 /** Ready-made starting points: they only fill the form. */
 const TEMPLATES: { title: string; prompt: string; recurrence: Rec; hint: string }[] = [
@@ -132,7 +133,7 @@ export function SchedulesPanel({ spaces }: { spaces: SpaceInfo[] }) {
                       items={[
                         { label: "شغّل الآن", icon: "play", onSelect: () => void act(() => runNow({ scheduleId: s._id }), "بدأ التشغيل. تظهر النتيجة في محادثتها.") },
                         { label: s.enabled ? "إيقاف مؤقت" : "تفعيل", icon: s.enabled ? "pause" : "play", onSelect: () => void act(() => setEnabled({ scheduleId: s._id, enabled: !s.enabled })) },
-                        { label: "تعديل", icon: "pencil", onSelect: () => setEditing({ id: s._id, title: s.title, prompt: s.prompt, agentId: s.agentId ?? "", spaceId: s.spaceId ?? "", recurrence: s.recurrence as Rec }) },
+                        { label: "تعديل", icon: "pencil", onSelect: () => setEditing({ id: s._id, title: s.title, prompt: s.prompt, agentId: s.agentId ?? "", spaceId: s.spaceId ?? "", recurrence: s.recurrence as Rec, runAs: s.runAs ?? "" }) },
                         "divider",
                         { label: "حذف", icon: "x", danger: true, onSelect: () => void ask(`حذف «${s.title}»؟ تبقى محادثة نتائجها.`, { danger: true, confirmLabel: "حذف" }).then((ok) => { if (ok) void act(() => remove({ scheduleId: s._id })); })},
                       ]}
@@ -155,6 +156,8 @@ export function SchedulesPanel({ spaces }: { spaces: SpaceInfo[] }) {
 
 function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceInfo[]; onDone: () => void }) {
   const agents = useQuery(api.agents.available);
+  // plans/21 §3: member agents I may make work on a schedule (the admin, or the person responsible for it).
+  const members = (useQuery(api.agentMembers.mine) ?? []).filter((a: any) => a.canSchedule);
   const create = useMutation(api.schedules.create);
   const update = useMutation(api.schedules.update);
   const [d, setD] = useState<Draft>(draft);
@@ -170,7 +173,7 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
         setBusy(true);
         setError("");
         const recurrence: Rec = r.kind === "cron" ? { kind: "cron", cron: r.cron ?? "" } : { kind: r.kind, time: r.time ?? "08:00", ...(r.kind === "weekly" ? { weekday: r.weekday ?? 0 } : {}), ...(r.kind === "monthly" ? { monthDay: r.monthDay ?? 1 } : {}) };
-        const args = { title: d.title, prompt: d.prompt, agentId: d.agentId || null, spaceId: d.spaceId || null, recurrence };
+        const args = { title: d.title, prompt: d.prompt, agentId: d.runAs ? null : d.agentId || null, spaceId: d.spaceId || null, recurrence, runAs: (d.runAs || null) as any };
         try {
           if (d.id) await update({ scheduleId: d.id, ...args });
           else await create(args);
@@ -194,6 +197,19 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
       <Field label="الطلب">
         <textarea className="textarea w-full" rows={4} dir="auto" value={d.prompt} onChange={(e) => setD({ ...d, prompt: e.target.value })} maxLength={4000} required placeholder="لخّص ما أُضيف إلى ملفات المساحة هذا الأسبوع في نقاط." />
       </Field>
+      {members.length > 0 && (
+        <Field label={t("schedules.runAs")}>
+          <select className="input w-full" value={d.runAs} onChange={(e) => setD({ ...d, runAs: e.target.value })}>
+            <option value="">{t("schedules.runAsMe")}</option>
+            {members.map((a: any) => (
+              <option key={a.userId} value={a.userId}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          {d.runAs && <span className="mt-1 block text-xs leading-5 text-muted">{t("schedules.runAsHint")}</span>}
+        </Field>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="المساحة">
           <select className="input w-full" value={d.spaceId} onChange={(e) => setD({ ...d, spaceId: e.target.value })}>
@@ -205,7 +221,7 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
             ))}
           </select>
         </Field>
-        <Field label="الوكيل">
+        {!d.runAs && (<Field label="الوكيل">
           <select className="input w-full" value={d.agentId} onChange={(e) => setD({ ...d, agentId: e.target.value })}>
             {(agents ?? []).map((a) => (
               <option key={a._id} value={a.isDefault ? "" : a._id}>
@@ -214,7 +230,7 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
               </option>
             ))}
           </select>
-        </Field>
+        </Field>)}
       </div>
       <Field label="التكرار">
         <div className="flex rounded-lg bg-sunken p-1" role="radiogroup" aria-label="التكرار">

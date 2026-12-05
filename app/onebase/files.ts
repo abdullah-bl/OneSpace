@@ -9,6 +9,7 @@ import { internalMutation, mutation, query, type MutationCtx } from "./_generate
 import { assertCan, Denied, requireActive, type Actor } from "./access";
 import { writeAudit } from "./audit";
 import { moveIndex, scheduleIngest, unindexFile } from "./ingest";
+import { fileAdded } from "./triggers";
 
 const TICKET_TTL_MS = 60_000;
 
@@ -104,6 +105,7 @@ async function addFile(ctx: MutationCtx, me: Awaited<ReturnType<typeof requireAc
   await ctx.db.insert("fileVersions", { fileId, version: 1, storageId, name: fileName, mime, size: meta.size, sha256: meta.sha256 ?? null, uploadedBy: me.userId, uploadedAt: now });
   await writeAudit(ctx, { userId: me.userId, action: "file.upload", resourceType: "file", resourceId: fileId, spaceId: space._id, detail: { fileName, size: meta.size } });
   await scheduleIngest(ctx, fileId);
+  await fileAdded(ctx, fileId, me.userId);
   return { fileId, reused: false, name: fileName };
 }
 
@@ -277,6 +279,7 @@ export const copy = mutation({
     await writeAudit(ctx, { userId: me.userId, action: "file.copy_out", resourceType: "file", resourceId: file._id, spaceId: src._id, detail });
     await writeAudit(ctx, { userId: me.userId, action: "file.copy_in", resourceType: "file", resourceId: newId, spaceId: dst._id, detail });
     await scheduleIngest(ctx, newId);
+    await fileAdded(ctx, newId, me.userId);
     return newId;
   },
 });

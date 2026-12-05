@@ -19,6 +19,8 @@ import { RecordsTab } from "./RecordsView";
 import { DocumentsTab } from "./DocumentsView";
 import { SpaceLists } from "./ListView";
 import { askAboutFile, Page, relTime, startChatWith } from "./ChatView";
+import { TriggersPanel } from "./TriggersView";
+import { t } from "./i18n";
 
 /** "المساحات": my personal space and the shared spaces I can read. */
 export function SpacesPage({ spaces }: { spaces: SpaceInfo[] }) {
@@ -72,6 +74,7 @@ export function SpaceView({ space, spaces, tab, go }: { space: SpaceInfo; spaces
     { id: "records", label: "السجلات", show: shared },
     { id: "documents", label: "القوالب والمستندات", show: shared },
     { id: "members", label: "الأعضاء", show: shared },
+    { id: "triggers", label: t("triggers.tab"), show: shared && space.canManage },
     { id: "audit", label: "سجل المساحة", show: shared && space.canManage },
   ];
   const current = tabs.find((t) => t.id === tab && t.show)?.id ?? "overview";
@@ -128,6 +131,7 @@ export function SpaceView({ space, spaces, tab, go }: { space: SpaceInfo; spaces
         {current === "documents" && shared && <DocumentsTab space={space} />}
         {current === "members" && shared && <MembersPanel space={space} />}
         {current === "audit" && space.canManage && <AuditTable args={{ spaceId: space._id }} />}
+        {current === "triggers" && shared && space.canManage && <TriggersPanel spaceId={space._id} />}
         {current === "tasks" && hasTasks && <TaskBoard space={space} />}
       </div>
     </div>
