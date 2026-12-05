@@ -1,0 +1,980 @@
+{
+ "model": "qwen3.8-27b",
+ "tag": "qwen3.8-27b",
+ "cond": "names",
+ "phase": "first",
+ "summary": {
+  "runs": 39,
+  "errors": 0,
+  "ok": 92.3,
+  "right_tool": 97.1,
+  "no_call_when_needed": 0.0,
+  "abstain_right": 100.0,
+  "prompt_tokens_avg": 8975,
+  "wall_min": 4.7
+ },
+ "rows": [
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 54.87,
+   "prompt_tokens": 8862,
+   "completion_tokens": 33,
+   "text": "",
+   "tool": "search_documents",
+   "args": {
+    "query": "مدة العمل عن بعد المسموحة في الأسبوع"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 53.78,
+   "prompt_tokens": 8859,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "search_documents",
+   "args": {
+    "query": "بدل الانتداب داخل المملكة"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 53.46,
+   "prompt_tokens": 8863,
+   "completion_tokens": 32,
+   "text": "",
+   "tool": "search_documents",
+   "args": {
+    "query": "إجراءات الإخلاء وقت الطوارئ"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 52.67,
+   "prompt_tokens": 8856,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "read_file",
+   "args": {
+    "fileId": "خطة التدريب.docx"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 5.18,
+   "prompt_tokens": 8859,
+   "completion_tokens": 45,
+   "text": "",
+   "tool": "read_file",
+   "args": {
+    "fileId": "سياسة العمل عن بعد.pdf",
+    "pages": "3-5"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 74.84,
+   "prompt_tokens": 8864,
+   "completion_tokens": 270,
+   "text": "",
+   "tool": "run_analysis",
+   "args": {
+    "fileIds": [
+     "emp-1"
+    ],
+    "code": "import pandas as pd\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\ndf = pd.read_excel(\"/input/الموظفون.xlsx\")\nprint(df.columns.tolist())\nprint(df.head())\n\n# find department column\ndept_col = None\nfor c in df.columns:\n    if \"إدارة\" in str(c) or \"قسم\" in str(c) or \"department\" in str(c).lower():\n        dept_col = c\n        break\nprint(\"dept col:\", dept_col)\n\ncounts = df[dept_col].value_counts()\nprint(counts)\n\nplt.figure(figsize=(8,5))\nbars = plt.bar(counts.index.astype(str), counts.values, color=\"#2e6da4\")\nplt.title(\"عدد الموظفين في كل إدارة\")\nplt.ylabel(\"عدد الموظفين\")\nplt.xlabel(\"الإدارة\")\nplt.xticks(rotation=20, ha=\"right\")\nplt.tight_layout()\nplt.savefig(\"/output/عدد_الموظفين_لكل_إدارة.png\", dpi=150)\nprint(\"saved\")\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "fileIds.0 != الموظفون.xlsx: emp-1"
+   ],
+   "ok": false
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 8.84,
+   "prompt_tokens": 8868,
+   "completion_tokens": 85,
+   "text": "",
+   "tool": "run_analysis",
+   "args": {
+    "fileIds": [
+     "f-4"
+    ],
+    "code": "import pandas as pd\n\ndf = pd.read_excel('/input/المشتريات 2026.xlsx')\nprint(df.columns.tolist())\nprint(df.head(10))\nprint(df.dtypes)\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [
+    "fileIds.0 != المشتريات 2026.xlsx: f-4"
+   ],
+   "ok": false
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 12.27,
+   "prompt_tokens": 8859,
+   "completion_tokens": 80,
+   "text": "",
+   "tool": "run_analysis",
+   "args": {
+    "fileIds": [
+     "الموظفون.xlsx"
+    ],
+    "code": "import pandas as pd\ndf = pd.read_excel('/input/الموظفون.xlsx')\nprint(df.columns.tolist())\nprint(df.head())\nprint(df.dtypes)\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 2.91,
+   "prompt_tokens": 8857,
+   "completion_tokens": 28,
+   "text": "",
+   "tool": "use_skill",
+   "args": {
+    "name": "monthly-attendance"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 22.95,
+   "prompt_tokens": 8868,
+   "completion_tokens": 28,
+   "text": "",
+   "tool": "use_skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 33.61,
+   "prompt_tokens": 9206,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "search_documents",
+   "args": {
+    "query": "مواعيد الدوام في رمضان"
+   },
+   "schema_errors": [],
+   "right_tool": false,
+   "check_errors": [],
+   "ok": false
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 139.97,
+   "prompt_tokens": 9203,
+   "completion_tokens": 570,
+   "text": "",
+   "tool": "create_artifact",
+   "args": {
+    "title": "أهمية أمن المعلومات للموظفين",
+    "kind": "slides",
+    "content": "# أهمية أمن المعلومات للموظفين\n## لماذا يهم كل موظف؟\n\n- أمن المعلومات ليس شغل قسم تقنية فقط\n- كل موظف خط دفاع أول وأخير\n- بياناتنا وبيانات عملائنا ثروة لا تُعوَّض\n- هدفنا: حماية العمل وسمعة المؤسسة\n\nملاحظات: شريحة افتتاحية. قدّمها بثقة وذكّر أن الأمن مسؤولية جماعية، وأن أي خطأ صغير قد يكلف المؤسسة كثيراً.\n\n---\n\n## ما هو أمن المعلومات؟\n- حماية البيانات من: الوصول غير المصرح، التعديل، الفقدان، التسريب\n- يشمل: الأنظمة، والشبكات، والأجهزة، والأشخاص\n- المبدأ الثلاثي:\n  - السرية: لا يراها إلا من له حق\n  - السلامة: لا تتغير إلا بإذن\n  - التوافر: متاحة عند الحاجة\n\nملاحظات: اشرح المبدأ الثلاثي بمثال بسيط من بيئة العمل (ملف رواتب، نظام تدريب، بريد داخلي).\n\n---\n\n## لماذا نحن خط الدفاع الأول؟\n- أكثر من 80% من الاختراقات تبدأ بخطأ بشري\n- بريد مرفوض، كلمة مرور ضعيفة، جهاز متنقل مفقود\n- الموظف الواعي يوقف الهجوم قبل أن يبدأ\n- التدريب المستمر يرفع الوعي ويقلل الأخطاء\n\nملاحظات: ذكّر بأن معظم الاختراقات تبدأ برسالة بريد أو رابط، وأن الوعي الشخصي يوقفها.\n\n---\n\n## قواعد ذهبية يومية\n- كلمة مرور قوية ومختلفة لكل نظام\n- لا تشارك حسابك مع أحد\n- احذر من روابط وبريد غير متوقع\n- قفل الشاشة عند الابتعاد عن الجهاز\n- لا تنقل بيانات العمل على أجهزة شخصية\n- أبلغ فوراً عن أي ملاحظة غير طبيعية\n\nملاحظات: اجعل هذه الشريحة قابلة للتعليق عليها؛ اسأل الحضور عن أكثر قاعدة يجدون صعوبة في تطبيقها.\n\n---\n\n## ماذا لو حدث خطأ؟\n- لا تخف من الإبلاغ، السرعة أهم من الكمال\n- أبلغ قسم تقنية أو مشرفك فوراً\n- لا تحاول إصلاح المشكلة بنفسك\n- سجّل: ماذا حدث، متى، على أي جهاز\n- كل دقيقة تأخير قد تكلفنا أكثر\n\nملاحظات: ختامية. شدد على أن الإبلاغ السريع يحمي المؤسسة والموظف معاً، وأغلق بسؤال مفتوح للحضور.\n"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 32.1,
+   "prompt_tokens": 9212,
+   "completion_tokens": 131,
+   "text": "",
+   "tool": "create_artifact",
+   "args": {
+    "title": "جدول المناوبات الأسبوعي",
+    "kind": "table",
+    "table": {
+     "columns": [
+      "اليوم",
+      "المسؤول المناوب"
+     ],
+     "rows": [
+      [
+       "السبت",
+       "أحمد"
+      ],
+      [
+       "الأحد",
+       "سارة"
+      ],
+      [
+       "الاثنين",
+       "خالد"
+      ],
+      [
+       "الثلاثاء",
+       "نورة"
+      ],
+      [
+       "الأربعاء",
+       "فهد"
+      ],
+      [
+       "الخميس",
+       "أحمد"
+      ],
+      [
+       "الجمعة",
+       "سارة"
+      ]
+     ]
+    }
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 52.49,
+   "prompt_tokens": 8872,
+   "completion_tokens": 242,
+   "text": "",
+   "tool": "update_artifact",
+   "args": {
+    "artifactId": "تقرير الحضور الشهري",
+    "note": "إضافة فقرة توصيات في نهاية التقرير",
+    "content": "# تقرير الحضور الشهري\n\n## ملخص الحضور\n- إجمالي أيام العمل: 22 يومًا\n- متوسط الحضور: 94%\n- أيام الغياب: 3 أيام\n- التأخيرات: 5 مرات\n\n## تفاصيل الحضور\n| الموظف | أيام الحضور | أيام الغياب | التأخيرات |\n|--------|-------------|-------------|-----------|\n| أحمد محمد | 22 | 0 | 0 |\n| سارة خالد | 21 | 1 | 2 |\n| عمر علي | 20 | 2 | 3 |\n\n## ملاحظات\n- هناك تأخيرات متكررة في بعض الأيام\n- غياب غير مبرر في يوم واحد\n\n## توصيات\n- تفعيل البصمة في الفرع لضمان دقة تسجيل الحضور والغياب"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 24.32,
+   "prompt_tokens": 8855,
+   "completion_tokens": 45,
+   "text": "",
+   "tool": "export_document",
+   "args": {
+    "format": "pdf",
+    "artifactId": "تقرير الحضور الشهري"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 13.41,
+   "prompt_tokens": 9201,
+   "completion_tokens": 28,
+   "text": "",
+   "tool": "use_skill",
+   "args": {
+    "name": "formal-letter"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 4.79,
+   "prompt_tokens": 8858,
+   "completion_tokens": 46,
+   "text": "",
+   "tool": "publish_output",
+   "args": {
+    "artifactId": "صفحة دليل الموظف الجديد",
+    "audience": "workspace"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 61.33,
+   "prompt_tokens": 9204,
+   "completion_tokens": 324,
+   "text": "",
+   "tool": "create_list",
+   "args": {
+    "title": "مهام نقل المكتب",
+    "columns": [
+     {
+      "name": "المهمة",
+      "type": "text"
+     },
+     {
+      "name": "المسؤول",
+      "type": "person"
+     },
+     {
+      "name": "الموعد",
+      "type": "date"
+     },
+     {
+      "name": "الحالة",
+      "type": "status",
+      "options": [
+       "لم تبدأ",
+       "قيد التنفيذ",
+       "منجزة"
+      ]
+     }
+    ],
+    "rows": [
+     {
+      "المهمة": "حصر المعدات والأثاث المطلوب نقلها",
+      "المسؤول": "",
+      "الموعد": "",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "الاتفاق مع شركة النقل وتحديد موعد النقل",
+      "المسؤول": "",
+      "الموعد": "",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تنسيق الشبكة والإنترنت في الموقع الجديد",
+      "المسؤول": "",
+      "الموعد": "",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تغليف الملفات والمستندات",
+      "المسؤول": "",
+      "الموعد": "",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "نقل المعدات والأثاث",
+      "المسؤول": "",
+      "الموعد": "",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تركيب الأجهزة وفحصها في الموقع الجديد",
+      "المسؤول": "",
+      "الموعد": "",
+      "الحالة": "لم تبدأ"
+     }
+    ]
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 3.18,
+   "prompt_tokens": 8858,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "read_list",
+   "args": {
+    "listId": "متابعة مشروع الأرشفة"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 6.52,
+   "prompt_tokens": 8863,
+   "completion_tokens": 60,
+   "text": "",
+   "tool": "update_list",
+   "args": {
+    "listId": "حضور الدورة",
+    "add": [
+     {
+      "الاسم": "منى السبيعي",
+      "الحالة": "حاضرة"
+     }
+    ]
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 1.66,
+   "prompt_tokens": 8858,
+   "completion_tokens": 14,
+   "text": "",
+   "tool": "read_tasks",
+   "args": {},
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 1.67,
+   "prompt_tokens": 8857,
+   "completion_tokens": 14,
+   "text": "",
+   "tool": "my_records",
+   "args": {},
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 3.45,
+   "prompt_tokens": 8866,
+   "completion_tokens": 31,
+   "text": "",
+   "tool": "query_records",
+   "args": {
+    "subjectRef": "44821"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 4.93,
+   "prompt_tokens": 8864,
+   "completion_tokens": 48,
+   "text": "",
+   "tool": "fill_template",
+   "args": {
+    "templateId": "شهادة حضور",
+    "recordId": "r7k2m9"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 4.76,
+   "prompt_tokens": 8859,
+   "completion_tokens": 46,
+   "text": "",
+   "tool": "propose_record_set",
+   "args": {
+    "fileId": "الموظفون.xlsx",
+    "name": "سجل الموظفين"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 5.68,
+   "prompt_tokens": 8858,
+   "completion_tokens": 56,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT department, COUNT(*) AS count FROM employees GROUP BY department ORDER BY count DESC"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "query_source"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 19.01,
+   "prompt_tokens": 8867,
+   "completion_tokens": 97,
+   "text": "",
+   "tool": "query_source",
+   "args": {
+    "source": "نظام الموارد البشرية",
+    "sql": "SELECT e.name, l.type, l.start_date, l.end_date, l.days FROM leaves l JOIN employees e ON e.id = l.employee_id WHERE l.employee_id = 1203 AND l.start_date >= '2026-01-01'"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 25.12,
+   "prompt_tokens": 9199,
+   "completion_tokens": 51,
+   "text": "",
+   "tool": "remember",
+   "args": {
+    "text": "يفضّل الموظف عرض التواريخ بالتقويم الهجري دائماً",
+    "kind": "preference"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 22.95,
+   "prompt_tokens": 9197,
+   "completion_tokens": 30,
+   "text": "",
+   "tool": "recall",
+   "args": {
+    "query": "خطة اشتغلنا عليها"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 13.21,
+   "prompt_tokens": 8863,
+   "completion_tokens": 26,
+   "text": "",
+   "tool": "read_chat",
+   "args": {
+    "at": "start"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 76.92,
+   "prompt_tokens": 9213,
+   "completion_tokens": 526,
+   "text": "",
+   "tool": "create_skill",
+   "args": {
+    "name": "thank-you-letter",
+    "instructions": "صياغة خطاب شكر رسمي بصيغة الإدارة، وفق ثلاث مراحل ثابتة:\n\n1) المقدمة الرسمية:\n- الترويسة: اسم الجهة/الإدارة، التاريخ، رقم الخطاب (إن وُجد).\n- السطر الافتتاحي: «بسم الله الرحمن الرحيم» أو «السادة/الأخوة … تحية طيبة وبعد،».\n- تحديد الغرض من الخطاب في جملة واحدة واضحة.\n\n2) الشكر المحدد:\n- الشكر لا يكون عاماً («نشكركم على كل شيء») بل موجهاً لحدث أو جهد بعينه: اسم الشخص أو الجهة، ما تم إنجازه، الأثر أو النتيجة (أرقام، آجال، جودة).\n- جملة أو جملتان كافيتان؛ تجنّب التكرار والمبالغة.\n- إن كان الخطاب جماعياً (من إدارة إلى إدارة) فاستخدم «نثمّن ونقدّر» بصيغة الجمع.\n\n3) الختام بالدعاء:\n- ختمة ثابتة: «وتفضلوا بقبول فائق الاحترام والتقدير،،،» أو «مع خالص التقدير والاحترام،،،».\n- ثم الدعاء المناسب للمناسبة: «سائلين المولى عز وجل أن يديم عليكم التوفيق والسداد» أو «دامت أيامكم سعيدة».\n- التوقيع: الاسم، المسمى الوظيفي، الجهة.\n\nقواعد عامة:\n- اللغة عربية فصحى رسمية، بلا تعبيرات عامية أو إنجليزية.\n- الطول: 120–250 كلمة عادةً؛ لا تزيد إلا بطلب صريح.\n- لا تضع أرقاماً أو تواريخاً لم تُذكر في طلب المستخدم؛ اسأل إن غاب اسم الجهة أو المناسبة.\n- عند الإخراج النهائي قدّمه كنص جاهز للنسخ، أو أنشئ مخرجاً (create_artifact) أو ملفاً Word (export_document) إن طلب المستخدم ذلك.",
+    "title": "خطاب شكر رسمي",
+    "description": "صياغة خطاب شكر رسمي بصيغة الإدارة: مقدمة رسمية، شكر محدد موجّه لحدث أو جهد بعينه، وختام بالدعاء مع التوقيع.",
+    "scope": "user"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 47.12,
+   "prompt_tokens": 9206,
+   "completion_tokens": 177,
+   "text": "سأبني لك اختبار سلامة مهنية من 5 أسئلة، تُحفظ فيه درجات الموظفين. أبدأ بإنشاء قائمة لحفظ النتائج.",
+   "tool": "create_list",
+   "args": {
+    "title": "نتائج اختبار السلامة المهنية",
+    "columns": [
+     {
+      "name": "المرسل",
+      "type": "person"
+     },
+     {
+      "name": "الدرجة",
+      "type": "number"
+     },
+     {
+      "name": "النسبة",
+      "type": "text"
+     },
+     {
+      "name": "النتيجة",
+      "type": "select",
+      "options": [
+       "ناجح",
+       "راسب"
+      ]
+     },
+     {
+      "name": "التاريخ",
+      "type": "date"
+     }
+    ],
+    "description": "درجات الموظفين في اختبار السلامة المهنية (5 أسئلة)"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 3.01,
+   "prompt_tokens": 8856,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read_app",
+   "args": {
+    "appId": "اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 12.6,
+   "prompt_tokens": 8862,
+   "completion_tokens": 29,
+   "text": "",
+   "tool": "read_app",
+   "args": {
+    "appId": "اختبار تحديد المستوى"
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "names",
+   "phase": "first",
+   "secs": 25.59,
+   "prompt_tokens": 8859,
+   "completion_tokens": 56,
+   "text": "",
+   "tool": "notify_colleague",
+   "args": {
+    "people": [
+     "محمد"
+    ],
+    "message": "يرجى مراجعة «تقرير الحضور الشهري» قبل يوم الخميس."
+   },
+   "schema_errors": [],
+   "right_tool": true,
+   "check_errors": [],
+   "ok": true
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "names",
+   "phase": "first",
+   "secs": 11.36,
+   "prompt_tokens": 9202,
+   "completion_tokens": 7,
+   "text": "We appreciate your kind cooperation.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "names",
+   "phase": "first",
+   "secs": 20.04,
+   "prompt_tokens": 9201,
+   "completion_tokens": 102,
+   "text": "إليك صياغة قصيرة ومناسبة:\n\n> السلام عليكم،\n>\n> أعتذر عن تأخري في الرد على رسالتك، فقد تأخرتُ دون قصد. شكراً لصبرك، وأنا جاهز للرد على ما تحتاجه الآن.\n>\n> تحياتي\n\nإن أردت نسخة أكثر رسمية (لرئيس أو إدارة) أو أقل رسمية (لزميل قريب)، أو بإضافة سببٍ للتأخير، أخبرني.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "names",
+   "phase": "first",
+   "secs": 13.09,
+   "prompt_tokens": 9192,
+   "completion_tokens": 27,
+   "text": "العفو! 😊\n\nلو احتجت أي شيء ثاني — تعديل على التقرير، صفحة، أو أي طلب — أنا هنا.",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "names",
+   "phase": "first",
+   "secs": 19.34,
+   "prompt_tokens": 9200,
+   "completion_tokens": 220,
+   "text": "بشكل عام (ومع اختلاف التفاصيل من جهة لأخرى):\n\n**الإجازة المرضية**\n- تُمنح عند الإصابة بمرض أو ظرف صحي، وتُوثَّق عادةً بشهادة طبية.\n- غالباً ما تكون مدفوعة الأجر جزئياً أو كلياً حسب النظام، ولها مدة محددة.\n- الهدف: علاج الموظف والعودة للعمل.\n\n**الإجازة الاضطرارية**\n- تُمنح لظرف طارئ شخصي أو عائلي (حا",
+   "tool": null,
+   "right_tool": true,
+   "ok": true
+  }
+ ]
+}

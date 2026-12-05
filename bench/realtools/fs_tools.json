@@ -1,0 +1,91 @@
+{
+ "note": "plans/20: the general tools over one workspace tree. Names and descriptions are what the app will send; query_source comes unchanged from tools.json.",
+ "specs": [
+  {
+   "name": "ls",
+   "description": "يعرض ما في مسار: الأسماء ونوع كل عنصر وحجمه أو نسخته. استخدمه حين لا تعرف الاسم بالضبط؛ «/» يعرض الجذور، وبلا مسار يعرض مساحة هذه المحادثة.",
+   "parameters": {"type": "object", "additionalProperties": false, "properties": {
+    "path": {"type": "string", "description": "مثل lists/ أو apps/اختبار تحديد المستوى أو /me"}
+   }}
+  },
+  {
+   "name": "read",
+   "description": "يقرأ عنصراً بمساره: ملفاً مرفوعاً (pages لصفحات منه)، أو قائمة (جدول أول عمود فيه معرّف الصف r1…)، أو مخرجاً، أو ملف تطبيق، أو مهارة، أو الذاكرة /me/memory.md، أو المهام /me/tasks.md، أو هذه المحادثة /chat/this.md. اقرأ العنصر قبل أن تعدّله بـ edit أو تستبدله بـ write.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["path"], "properties": {
+    "path": {"type": "string", "description": "مثل lists/حضور الدورة.table أو outputs/تقرير الحضور الشهري.md أو files/سياسة العمل عن بعد.pdf"},
+    "pages": {"type": "string", "description": "للملفات المرفوعة: صفحة أو مدى، مثل 3 أو 3-5"},
+    "lines": {"type": "string", "description": "للقوائم الطويلة: مدى الصفوف، مثل 501-1000"}
+   }}
+  },
+  {
+   "name": "search",
+   "description": "يبحث بالمعنى في الملفات والمخرجات والمحادثات السابقة والذاكرة تحت مسار (الافتراضي: كل ما تصل إليه)، ويعيد نتائج مرقّمة مع مسار كل منها للاستشهاد. استخدمه حين لا تعرف أين المعلومة؛ وإن عرفت الملف فاقرأه بـ read.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["query"], "properties": {
+    "query": {"type": "string", "description": "كلمات قصيرة بلغة الملفات، مثل «بدل الانتداب»"},
+    "path": {"type": "string", "description": "اختياري: ابحث تحت هذا المسار فقط، مثل files/ أو /me/chats"}
+   }}
+  },
+  {
+   "name": "write",
+   "description": "ينشئ عنصراً أو يستبدل محتواه كله، ونوعه من مساره: outputs/<اسم>.md أو .html أو .slides.md أو .csv مخرج؛ lists/<اسم>.table قائمة، أول سطر رأسها بأنواع الأعمدة مثل | المهمة:text | المسؤول:person | الموعد:date | الحالة:status(لم تبدأ,منجزة) | ثم صف في كل سطر؛ apps/<اسم>/<ملف> ملف تطبيق؛ /me/skills/<اسم>/SKILL.md مهارة. append: true يضيف أسطراً في آخره دون قراءته: صفوفاً لقائمة (| | قيمة | قيمة |) أو حقيقة لذاكرة /me/memory.md؛ أما استبدال عنصر موجود فيحتاج قراءته أولاً.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["path", "content"], "properties": {
+    "path": {"type": "string"},
+    "content": {"type": "string", "description": "المحتوى كاملاً، أو الأسطر المضافة مع append"},
+    "append": {"type": "boolean", "description": "أضف في آخر العنصر بدل استبداله"}
+   }}
+  },
+  {
+   "name": "edit",
+   "description": "يغيّر قطعة نصية في عنصر قرأته: find نص موجود فيه حرفياً ويظهر مرة واحدة (أو all: true لكل مواضعه)، وreplace ما يحل محله، وفارغ للحذف. لتعديل صف في قائمة أعد سطره كما ظهر في read بمعرّفه (r12) مع القيم الجديدة؛ ولحذفه اجعل replace فارغاً.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["path", "find", "replace"], "properties": {
+    "path": {"type": "string"},
+    "find": {"type": "string", "description": "النص الحالي كما ظهر في read، دون رقم السطر"},
+    "replace": {"type": "string"},
+    "all": {"type": "boolean", "description": "غيّر كل المواضع"}
+   }}
+  },
+  {
+   "name": "run",
+   "description": "يشغّل سكربت .py بمساره (مثل سكربت مهارة) أو كود Python تكتبه في code، في بيئة معزولة: الملفات في inputs توضع في /input، وما يُكتب في /output يُحفظ بجانبها. ومع path تطبيق (apps/<اسم>) يشغّل اختباره المحفوظ في test.json في متصفح اختبار ويعيد الأخطاء.",
+   "parameters": {"type": "object", "additionalProperties": false, "properties": {
+    "path": {"type": "string", "description": "سكربت .py أو apps/<اسم>"},
+    "code": {"type": "string", "description": "كود Python لتحليل ملفات بيانات (بدل path)"},
+    "inputs": {"type": "array", "items": {"type": "string"}, "maxItems": 20, "description": "مسارات الملفات أو المخرجات التي يحتاجها"},
+    "args": {"type": "array", "items": {"type": "string"}, "description": "وسائط السكربت، مثل [\"pdf\"]"}
+   }}
+  },
+  {
+   "name": "skill",
+   "description": "يحمّل تعليمات مهارة من «المهارات» في السياق باسمها. حمّلها قبل أن تبدأ حين يطابق الطلب وصفها واتبعها؛ ملفاتها الأخرى تُقرأ بـ read وسكربتاتها تُشغّل بـ run. لا تمنح أي صلاحية.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {
+    "name": {"type": "string", "description": "اسم المهارة، مثل export أو apps أو formal-letter"}
+   }}
+  },
+  {
+   "name": "share",
+   "description": "ينشر مخرجاً أو تطبيقاً (path) برابط ثابت: to \"space\" لأعضاء المساحة، أو \"workspace\" لكل موظفي الجهة، أو \"public\" لمن معه الرابط بلا دخول حين يطلب الموظف ذلك فقط. أو يرسل إلى زملاء: to أسماؤهم (حتى 3) مع message، وpath إن كانت الرسالة عن عنصر.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["to"], "properties": {
+    "path": {"type": "string"},
+    "to": {"anyOf": [{"type": "string", "enum": ["space", "workspace", "public"]}, {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}]},
+    "message": {"type": "string", "maxLength": 2000}
+   }}
+  },
+  {
+   "name": "fill_template",
+   "description": "يجهّز مسودات مستندات رسمية (مثل الشهادات) من قالب معتمد في templates/، لسجل أو أكثر (حتى 50) من records/. تختار القالب ومعرّفات السجلات فقط؛ المحتوى من السجل، ومدير المساحة يعتمد المسودات ويصدرها.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["template", "records"], "properties": {
+    "template": {"type": "string", "description": "مثل templates/شهادة حضور"},
+    "records": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 50, "description": "معرّفات السجلات كما في read لملف records/"}
+   }}
+  },
+  {
+   "name": "propose_record_set",
+   "description": "يقترح اعتماد ملف Excel مرفوع (files/<اسم>.xlsx) مجموعة سجلات (دورات، متدربون، درجات) في مساحة مشتركة يديرها الموظف، حين يطلب اعتماده أو استيراده سجلاً. الخادم يقرأ الملف ويقترح الأعمدة وأنواعها، والموظف يؤكد.",
+   "parameters": {"type": "object", "additionalProperties": false, "required": ["path"], "properties": {
+    "path": {"type": "string"},
+    "name": {"type": "string", "description": "اسم المجموعة (الافتراضي اسم الملف)"},
+    "space": {"type": "string", "description": "المساحة المشتركة إن لم تكن مساحة الملف"}
+   }}
+  }
+ ]
+}

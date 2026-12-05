@@ -11,7 +11,7 @@ Status: proposal, 2026-12-01, revised 2026-12-05. Open decisions are marked **[d
 - §7 live pages (`pageLive.ts`): `ask`, `connect`, a per-viewer store, uploads, live data, «عدّل بالمساعد».
 - Step 8, §4 lasting work (`lasting.ts`, `tools/ask_person.ts`, `tools/wait_until.ts`): a task waits on a person's reply, a date or an event (`tasks.waiting`); the reply, the date (cron) or the event queues the next turn in the task's thread. Agents assign each other tasks in a space both are members of, through delegation (create · task) and the depth limit. Open agent tasks with no turn for `AGENT_STUCK_HOURS` (24) are flagged once and the responsible person told. «التشغيل» in the admin console (`OperationsView.tsx`).
 
-**Not built:** step 1 (plans/20 general tools).
+**Not built:** step 1 is built only as the opt-in workspace option `simple` (plans/20 steps 1–5). The default stays `full`, because the bench did not clear plans/20's go rule on Qwen3.8-27B; plans/20 step 6 is not done.
 
 Revised after the owner's direction: connections follow Claude's connector model, the agent makes the tools it needs instead of being handed special-purpose ones, and outputs follow Claude's artifacts. English is its own plan (plans/22).
 
