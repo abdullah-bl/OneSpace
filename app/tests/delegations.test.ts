@@ -394,3 +394,38 @@ describe("ceilings and the stop switch", () => {
     expect(c.refused).toContain("متوقف");
   }, 30_000);
 });
+
+// ---------------------------------------------------------------- triggers end to end
+
+describe("work from a trigger is outside content", () => {
+  test("an allowed action without undo runs on an assigned task, asks when a trigger (a list row) starts it, and runs again with the setting off; the card and audit say why", async () => {
+    // A task the agent comments on (a comment has no «تراجع»).
+    const fixed = must(await m("tasks:create", { spaceId: f.spaces.S_plain, title: "مهمة ثابتة DG-OT", assigneeIds: [f.ids.mem] }, "mgr"));
+    const comments = async () => must(await q("tasks:get", { taskId: fixed }, "mgr")).comments.filter((c: any) => c.body.includes("DG-OTC")).length;
+    const A = await memberAgent("وكيل المشغّل DG", [`CALL_TOOL update_task {"task":"مهمة ثابتة DG-OT","comment":"تعليق DG-OTC"}`], [[f.spaces.S_plain, "mgr", "member"]]);
+    must(await rule(A.agentId, { action: "edit", where: { kind: "spaces", things: ["task"] }, mode: "allow" }));
+
+    // Assigned by a person: runs at once.
+    await work(A, "مهمة DG-OT-A");
+    expect(await comments()).toBe(1);
+    expect(await waitingFor("mem", A.agentId)).toEqual([]);
+
+    // The same work started by a trigger: a card, marked as from outside.
+    const listId = must(await m("lists:create", { spaceId: f.spaces.S_plain, title: "قائمة DG-OT", columns: [{ name: "البند", type: "text" }] }, "mgr")) as string;
+    must(await m("triggers:create", { spaceId: f.spaces.S_plain, event: "row.added", agentUserId: A.userId, listId, prompt: "علّق على المهمة الثابتة" }, "mgr"));
+    must(await m("lists:addRow", { listId, cells: { البند: "طلب DG-OT-ROW1" } }, "mem"));
+    const card = await until(async () => (await waitingFor("mem", A.agentId))[0], "the trigger's card");
+    expect(card).toMatchObject({ tool: "update_task", outside: true });
+    expect(await comments()).toBe(1);
+    const asked = (await audit()).find((r) => r.action === "delegation.ask" && r.userId === A.userId);
+    expect(asked?.detail).toMatchObject({ why: "outside", tool: "update_task" });
+    const page = must(await q("agentMembers:page", { agentId: A.agentId }, "mem"));
+    expect(page.actions.some((x: any) => x.action === "delegation.ask" && x.why === "outside")).toBe(true);
+
+    // With the setting off, the trigger-started turn runs it.
+    must(await m("delegations:setOutsideAsks", { agentId: A.agentId, on: false }, "admin"));
+    must(await m("lists:addRow", { listId, cells: { البند: "طلب DG-OT-ROW2" } }, "mem"));
+    await until(async () => (await comments()) === 2, "the comment from the second trigger");
+    expect((await waitingFor("mem", A.agentId)).length).toBe(1);
+  }, 120_000);
+});

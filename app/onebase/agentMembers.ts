@@ -299,6 +299,7 @@ const ACTION_LABELS: Record<string, string> = {
   "ai.turn": "عمل على طلب",
   "ai.confirm": "نفّذ إجراءً بموافقة",
   "ai.autorun": "نفّذ إجراءً بتفويض",
+  "delegation.ask": "طلب موافقة لأن العمل جاء من خارج المحادثة",
   "ai.cancel": "أُلغي إجراء اقترحه",
   "agent.wake": "بدأ العمل على مهمة",
   "agent.skip": "لم يبدأ مهمة",
@@ -361,7 +362,7 @@ export const page = query({
       const tool = typeof r.detail?.tool === "string" ? r.detail.tool : null;
       // plans/21 §2: an action that ran under a delegation names the rule that allowed it.
       const rule = typeof r.detail?.ruleText === "string" ? r.detail.ruleText : null;
-      actions.push({ at: r.at, action: r.action, label: ACTION_LABELS[r.action] ?? "إجراء", tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false, rule });
+      actions.push({ at: r.at, action: r.action, why: typeof r.detail?.why === "string" ? r.detail.why : null, label: ACTION_LABELS[r.action] ?? "إجراء", tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false, rule });
       if (actions.length >= 30) break;
     }
     const level = await levelOf(ctx, agentUserId);
@@ -427,6 +428,8 @@ export const waiting = query({
         agentName: agent?.live?.name ?? "وكيل",
         running: !!agent?.enabled,
         why,
+        // plans/21 §2: allowed by a rule, but asked because the work came from outside content.
+        outside: p.asked === "outside",
         spaceName: target?.name ?? null,
         threadId: readable ? p.threadId : null,
         task,

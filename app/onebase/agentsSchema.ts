@@ -104,6 +104,8 @@ export const agentsTables = {
     decidedBy: v.optional(v.id("users")),
     // plans/21 §2: the delegation rule that let a member agent's action run without asking, as it
     // read when it ran (the rule may change later). Shown on the card and in the audit log.
+    // plans/21 §2: why a member agent's write asks although a rule allows it: the turn came from outside content.
+    asked: v.optional(v.literal("outside")),
     rule: v.optional(v.object({ id: v.string(), action: v.string(), things: v.array(v.string()), spaces: v.array(v.string()), connector: v.optional(v.string()), allSpaces: v.boolean() })),
   })
     .index("by_thread", ["threadId", "createdAt"])
