@@ -36,7 +36,7 @@ export const export_document: AppTool<Args> = {
   description:
     "Make a Word (docx), PDF or PowerPoint (pptx) file. Either pass `artifactId` of an existing output (Markdown, HTML for PDF only, or a table), " +
     "or pass `title` + `content` in Markdown (headings, paragraphs, lists, pipe tables) to create the output and its file in one step. " +
-    "For pptx each `#`/`##` heading starts a slide; keep slides short. Use this instead of run_analysis for documents and presentations. " +
+    "For pptx each `#`/`##` heading starts a slide; keep slides short. Use this instead of python for documents and presentations. " +
     "List what the content was built from in `sources`. The file is saved in the output's space; the user can also download it from the output panel.",
   requiresConfirmation: true,
   parameters: {

@@ -49,7 +49,7 @@ type Row = {
  * «تراجع» and the audit run exactly as for that tool.
  */
 export const PATH_TABLE: Record<Kind, Row> = {
-  file: { thing: null, ops: { read: "read_file", run: "run_analysis" }, readOnly: "الملفات المرفوعة للقراءة فقط؛ اكتب في outputs/" },
+  file: { thing: null, ops: { read: "read_file", run: "python" }, readOnly: "الملفات المرفوعة للقراءة فقط؛ اكتب في outputs/" },
   list: { thing: "list", ops: { read: "read_list", create: "create_list", append: "update_list", edit: "update_list", remove: "update_list" } },
   output: { thing: "output", ops: { read: "self", create: "create_artifact", replace: "update_artifact", append: "update_artifact", edit: "update_artifact", share: "publish_output" } },
   appFile: { thing: "output", ops: { read: "read_app", create: "write_app", replace: "write_app", append: "write_app", edit: "write_app", run: "test_app", share: "publish_output" } },
@@ -301,7 +301,7 @@ export function generalSteps(tool: string, args: unknown, stepsOf: StepsOf) {
  */
 export const KEEP_NAMED = ["fill_template", "propose_record_set", "connect", "connector_tools", "run_tool", "ask_person", "wait_until", "create_task", "update_task"];
 const WRITES = ["create_artifact", "update_artifact", "create_list", "update_list", "write_app", "create_skill", "remember", "export_document"];
-const RUNS = ["run_analysis", "test_app", "run_tool", "export_document"];
+const RUNS = ["python", "run_analysis", "test_app", "run_tool", "export_document"];
 const SHARES = ["publish_output", "notify_colleague"];
 
 export function simpleTools(old: Iterable<string>): string[] {

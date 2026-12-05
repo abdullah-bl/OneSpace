@@ -28,4 +28,6 @@ export const sandboxEn = {
   "sandbox.gvisorRequiredRun": "File analysis is off: this server requires gVisor and it isn't installed. Tell the platform admin.",
   "sandbox.copy": "Copy",
   "sandbox.copied": "Copied",
+  "sandbox.sessionRestarted": "The analysis session started again: variables and files loaded before are gone, so load them again.",
+  "sandbox.sessionEndedByRun": "This run ended the analysis session; the next run starts a new one.",
 } satisfies Record<keyof typeof sandboxAr, string>;

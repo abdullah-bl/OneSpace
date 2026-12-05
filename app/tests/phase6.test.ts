@@ -70,7 +70,7 @@ describe("starter agents", () => {
     expect(byKey.policies.live.dataScope).toBe("everyone");
     expect(byKey.grades.live.allowedTools.sort()).toEqual(["create_artifact", "fill_template", "query_records"]);
     expect(byKey.grades.live.dataScope).toBe("member");
-    expect(byKey.analysis.live.allowedTools.sort()).toEqual(["create_artifact", "export_document", "read_file", "run_analysis"]);
+    expect(byKey.analysis.live.allowedTools.sort()).toEqual(["create_artifact", "export_document", "python", "read_file"]);
     expect(byKey.analysis.live.dataScope).toBe("all");
     // Every tool any agent lists exists in the code registry, and the registry stays small: the model sees
     // all of an agent's tools at once (no tool retrieval yet, plans/07). 15 → 18 with the list tools (plans/10),
@@ -183,7 +183,8 @@ describe("acceptance: an agent without the sandbox tool can't run code, whatever
     const before = must(await s.call("query", "analysis:myRuns", {}, tok("mem"))).length;
     const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("mem")));
     const a = await ask(s, tok("mem"), t, "ما تعميم التحليل SBXDOC-4410؟");
-    const runs = a.toolRuns.filter((r: any) => r.name === "run_analysis");
+    // The old name is matched to python (plans/23 step 5), and it is refused all the same.
+    const runs = a.toolRuns.filter((r: any) => r.name === "python");
     expect(runs.length).toBe(2); // the model really emitted both calls
     for (const r of runs) {
       expect(r.ok).toBe(false);
@@ -191,77 +192,50 @@ describe("acceptance: an agent without the sandbox tool can't run code, whatever
     }
     expect(await proposalsOf(s, tok("mem"), t)).toEqual([]);
     expect(must(await s.call("query", "analysis:myRuns", {}, tok("mem"))).length).toBe(before);
-    for (const req of chatRequestsWith(ai, "SBXDOC-4410")) expect(offered(req)).not.toContain("run_analysis");
+    for (const req of chatRequestsWith(ai, "SBXDOC-4410")) expect(offered(req)).not.toContain("python");
   }, 30_000);
 
-  test("an agent that loses run_analysis can't execute a proposal made while it had it", async () => {
+  test("an agent that loses python can't run code any more", async () => {
     const admin = tok("admin");
-    const withSandbox = cfg({ name: "مع ساندبوكس", instructions: code("SBXLOSE-1").replace("FILE", f.files.S_every), allowedTools: ["run_analysis", "read_file"], maxSteps: 2 });
+    const withSandbox = cfg({ name: "مع ساندبوكس", instructions: code("SBXLOSE-1").replace("FILE", f.files.S_every), allowedTools: ["python", "read_file"], maxSteps: 2 });
     const id = must(await s.call("mutation", "agents:create", { config: withSandbox }, admin));
     must(await s.call("mutation", "agents:publish", { agentId: id }, admin));
-    const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("mem")));
-    await ask(s, tok("mem"), t, "حلّل الملف SBXLOSE");
-    const [p] = await proposalsOf(s, tok("mem"), t);
-    expect(p.tool).toBe("run_analysis");
-    expect(p.state).toBe("pending"); // proposed, not run
-    // The admin removes the sandbox tool; the old proposal can no longer run.
+    // The admin removes the sandbox tool before anyone asks.
     must(await s.call("mutation", "agents:saveDraft", { agentId: id, config: { ...withSandbox, allowedTools: ["read_file"] } }, admin));
     must(await s.call("mutation", "agents:publish", { agentId: id }, admin));
     const before = must(await s.call("query", "analysis:myRuns", {}, tok("mem"))).length;
-    const r = await s.call("action", "chat:confirmProposal", { proposalId: p.id }, tok("mem"));
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toContain("لم تعد متاحة");
-    expect((await proposalsOf(s, tok("mem"), t))[0].state).toBe("failed");
+    const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("mem")));
+    const a = await ask(s, tok("mem"), t, "حلّل الملف SBXLOSE");
+    expect(a.toolRuns.filter((r: any) => r.name === "python").every((r: any) => r.ok === false)).toBe(true);
+    expect(await proposalsOf(s, tok("mem"), t)).toEqual([]);
     expect(must(await s.call("query", "analysis:myRuns", {}, tok("mem"))).length).toBe(before);
   }, 30_000);
 
-  test.skipIf(!HAS_SANDBOX)("after نفّذ on run_analysis the agent answers from the output (no raw dump, no tools, runs once)", async () => {
+  test.skipIf(!HAS_SANDBOX)("python runs at once, with no card, and the agent answers from its output (plans/23 step 5)", async () => {
     const admin = tok("admin");
-    const analyst = cfg({ name: "محلل ما بعد التشغيل", instructions: code("AFTERRUN-7").replace("FILE", f.files.S_every), allowedTools: ["run_analysis", "read_file"], maxSteps: 2 });
+    const analyst = cfg({ name: "محلل ما بعد التشغيل", instructions: code("AFTERRUN-7").replace("FILE", f.files.S_every), allowedTools: ["python", "read_file"], maxSteps: 2 });
     const id = must(await s.call("mutation", "agents:create", { config: analyst }, admin));
     must(await s.call("mutation", "agents:publish", { agentId: id }, admin));
-    const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("mem")));
-    await ask(s, tok("mem"), t, "لخّص الملف");
-    const [p] = await proposalsOf(s, tok("mem"), t);
-    expect(p.state).toBe("pending");
     const runsBefore = must(await s.call("query", "analysis:myRuns", {}, tok("mem"))).length;
-    const before = must(await s.call("query", "chat:messages", { threadId: t }, tok("mem"))).messages.length;
-
-    const r = must(await s.call("action", "chat:confirmProposal", { proposalId: p.id }, tok("mem")));
-    expect(r.ok).toBe(true);
-    let m: any;
-    for (const end = Date.now() + 20_000; Date.now() < end; await Bun.sleep(50)) {
-      m = must(await s.call("query", "chat:messages", { threadId: t }, tok("mem")));
-      if (m.turn?.state === "failed") throw new Error("follow-up failed: " + m.turn.error);
-      if (!m.turn && m.messages.length > before) break;
-    }
-    // One new assistant message: the agent's reply, not "✅ نُفّذ" + the raw output.
-    expect(m.messages.length).toBe(before + 1);
-    const last = m.messages.at(-1);
-    expect(last.role).toBe("assistant");
-    expect(last.text).not.toContain("✅ نُفّذ");
-    expect(last.text).not.toContain("المخرج النصي");
-    expect(last.toolRuns.map((x: any) => x.name)).toContain("run_analysis");
-    // The raw output stays on the card.
-    const card = (await proposalsOf(s, tok("mem"), t))[0];
-    expect(card.state).toBe("executed");
-    expect(card.result).toContain("AFTERRUN-7");
-    // The model got the output, with no tools on offer, and nothing ran twice.
-    const follow = chatRequestsWith(ai, "ناتج التشغيل").filter((req) => JSON.stringify(req.body.messages).includes("AFTERRUN-7"));
-    expect(follow.length).toBe(1);
-    expect(offered(follow[0])).toEqual([]);
+    const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("mem")));
+    const a = await ask(s, tok("mem"), t, "لخّص الملف AFTERRUN");
+    expect(await proposalsOf(s, tok("mem"), t)).toEqual([]);
+    expect(a.toolRuns.map((x: any) => x.name)).toContain("python");
+    expect(a.text).not.toContain("المخرج النصي");
+    // The model got the output in the same turn, and it ran once.
+    const follow = chatRequestsWith(ai, "AFTERRUN").filter((req) => JSON.stringify(req.body.messages).includes("المخرج النصي:\\nAFTERRUN-7"));
+    expect(follow.length).toBeGreaterThan(0);
     expect(must(await s.call("query", "analysis:myRuns", {}, tok("mem"))).length).toBe(runsBefore + 1);
   }, 60_000);
 
   test("a tool call cut off by the token limit (server 500) is retried once with a nudge instead of failing the turn", async () => {
     const admin = tok("admin");
-    const id = await publishedAgent(s, admin, cfg({ name: "منقطع", instructions: "CUT-TOOL-CALL " + code("CUTCALL-3").replace("FILE", f.files.S_every), allowedTools: ["run_analysis", "read_file"], maxSteps: 3 }));
+    const id = await publishedAgent(s, admin, cfg({ name: "منقطع", instructions: "CUT-TOOL-CALL " + code("CUTCALL-3").replace("FILE", f.files.S_every), allowedTools: ["python", "read_file"], maxSteps: 3 }));
     const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("mem")));
     const a = await ask(s, tok("mem"), t, "حوّل الملخص إلى PDF");
-    // The retry proposed the run (it is never executed without نفّذ).
-    const [p] = await proposalsOf(s, tok("mem"), t);
-    expect(p.tool).toBe("run_analysis");
-    expect(p.state).toBe("pending");
+    // The retry made the call (python is a read: it runs, with no card).
+    expect(a.toolRuns.some((r: any) => r.name === "python")).toBe(true);
+    expect(await proposalsOf(s, tok("mem"), t)).toEqual([]);
     expect(a.toolRuns.some((r: any) => r.summary === "انقطع الاستدعاء قبل اكتماله")).toBe(true);
     const nudged = chatRequestsWith(ai, "CUTCALL-3").filter((req) => JSON.stringify(req.body.messages).includes("انقطع استدعاء الأداة"));
     expect(nudged.length).toBeGreaterThan(0);

@@ -218,7 +218,7 @@ const MODEL_FILES: Record<string, string> = {
 
 // prettier-ignore
 const MODEL_TEXT_LEFT: Record<string, number> = {
-  "admin.ts": 4, "agentDrafts.ts": 6, "agentMembers.ts": 6, "agents.ts": 14, "analysis.ts": 2, "apps.ts": 59,
+  "admin.ts": 4, "agentDrafts.ts": 6, "agentMembers.ts": 6, "agents.ts": 14, "analysis.ts": 6, "apps.ts": 59,
   "artifacts.ts": 26, "auth.config.ts": 1, "chat.ts": 121, "connectorAuth.ts": 6, "dataSources.ts": 32,
   "decisions.ts": 16, "delegations.ts": 29, "documents.ts": 2, "documentsHttp.ts": 5, "http.ts": 4,
   "lasting.ts": 25, "lib/appFiles.ts": 18, "lib/appHandler.ts": 8, "lib/browserTest.ts": 6,
@@ -229,8 +229,8 @@ const MODEL_TEXT_LEFT: Record<string, number> = {
   "providers.ts": 7, "publications.ts": 16, "recordSources.ts": 1, "schedules.ts": 2, "skills.ts": 28,
   "tasks.ts": 20, "templates.ts": 7, "tiers.ts": 2, "tools/ask_person.ts": 1, "tools/connect.ts": 7,
   "tools/create_artifact.ts": 1, "tools/export_document.ts": 3, "tools/fill_template.ts": 5,
-  "tools/general.ts": 33, "tools/notify_colleague.ts": 1, "tools/propose_record_set.ts": 5,
-  "tools/publish_output.ts": 3, "tools/read_file.ts": 1, "tools/recall.ts": 2, "tools/run_analysis.ts": 26,
+  "tools/general.ts": 37, "tools/notify_colleague.ts": 1, "tools/propose_record_set.ts": 5,
+  "tools/publish_output.ts": 3, "tools/read_file.ts": 1, "tools/recall.ts": 2, "tools/python.ts": 3, "tools/run_analysis.ts": 30, "tools/save.ts": 2,
   "tools/run_tool.ts": 17, "tools/test_app.ts": 22, "tools/update_artifact.ts": 1, "tools/use_skill.ts": 3,
   "tools/wait_until.ts": 1, "tools/write_app.ts": 12, "triggers.ts": 7,
 };

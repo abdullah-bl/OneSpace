@@ -113,8 +113,33 @@ export async function callSession(
 ): Promise<SandboxSessionResult> {
   return (await post(`/sessions/${encodeURIComponent(key)}/run`, req, (status, body) => {
     if (status === 409 && body?.reason === "missingFiles") throw new SessionFilesMissing(Array.isArray(body.missing) ? body.missing.map(String) : [], body.session === "continued" ? "continued" : "new");
-    if (status === 503 && body?.reason === "sessionsFull") throw new SandboxUnavailable(keyed(msg("sandbox.sessionsFull")));
+    // plans/23 step 4: the caller falls back to a one-shot run on these (SessionsUnavailable.reason).
+    if (status === 503 && body?.reason === "sessionsFull") throw new SessionsUnavailable("sessionsFull", keyed(msg("sandbox.sessionsFull")));
+    if (status === 413 && body?.reason === "sessionDiskFull") throw new SessionsUnavailable("sessionDiskFull", keyed(msg("sandbox.sessionsFull")));
     // A runner or image from before sessions: the same sentence the admin console shows.
-    if ((status === 503 && body?.reason === "sessionsUnsupported") || status === 404) throw new SandboxUnavailable(keyed(msg("sandbox.outOfDate", { command: UPDATE_COMMAND })));
+    if ((status === 503 && body?.reason === "sessionsUnsupported") || status === 404) throw new SessionsUnavailable("sessionsUnsupported", keyed(msg("sandbox.outOfDate", { command: UPDATE_COMMAND })));
   })) as SandboxSessionResult;
+}
+
+/** The runner can't run this in a session now (all busy, its disk quota, or no sessions at all): a one-shot run still can. */
+export class SessionsUnavailable extends SandboxUnavailable {
+  constructor(
+    readonly reason: "sessionsFull" | "sessionDiskFull" | "sessionsUnsupported",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Ends a session on the runner (DELETE /sessions/:key). False when the runner can't be reached or had no such session. */
+export async function endSession(key: string): Promise<boolean> {
+  const cfg = sandboxConfig();
+  if (!cfg) return false;
+  try {
+    const res = await fetch(`${cfg.url}/sessions/${encodeURIComponent(key)}`, { method: "DELETE", headers: { Authorization: `Bearer ${cfg.secret}` }, signal: AbortSignal.timeout(15_000) });
+    const body: any = await res.json().catch(() => null);
+    return res.ok && !!body?.ended;
+  } catch {
+    return false;
+  }
 }

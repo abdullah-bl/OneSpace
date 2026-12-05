@@ -44,10 +44,10 @@ describe("checkToolArgs", () => {
     expect(checkToolArgs(t("read_file"), { __invalid: '{"fileId": "k1' }).problems[0]).toContain("JSON");
   });
 
-  test("run_analysis needs code or a skill", () => {
-    expect(checkToolArgs(t("run_analysis"), { fileIds: ["k1"] }).problems[0]).toContain("code");
-    expect(checkToolArgs(t("run_analysis"), { fileIds: ["k1"], code: "print(1)" }).problems).toEqual([]);
-    expect(checkToolArgs(t("run_analysis"), { fileIds: ["k1"], skill: "monthly" }).problems).toEqual([]);
+  test("python needs code or a skill", () => {
+    expect(checkToolArgs(t("python"), { files: ["k1"] }).problems[0]).toContain("code");
+    expect(checkToolArgs(t("python"), { files: ["k1"], code: "print(1)" }).problems).toEqual([]);
+    expect(checkToolArgs(t("python"), { files: ["k1"], skill: "monthly" }).problems).toEqual([]);
   });
 
   test("every registered tool accepts a call with its required fields filled", () => {
@@ -58,7 +58,7 @@ describe("checkToolArgs", () => {
         const s = p.properties[k];
         args[k] = s.enum ? s.enum[0] : s.type === "array" ? [s.items?.type === "object" ? { name: "a", type: "text" } : "x"] : s.type === "object" ? {} : "x";
       }
-      if (tool.name === "run_analysis") args.code = "print(1)";
+      if (tool.name === "python") args.code = "print(1)";
       if (tool.name === "update_artifact") args.content = "نص";
       expect({ tool: tool.name, problems: checkToolArgs(tool, args).problems }).toEqual({ tool: tool.name, problems: [] });
     }

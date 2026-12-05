@@ -23,6 +23,7 @@ import { arabic, errorMsg, keyed, msg, plainError, type Msg, type MsgKey } from 
 import { levelOf } from "./lib/levels";
 import { agentDailyTurns, agentTurnsToday, queueTurn } from "./lib/turns";
 import { waitShape } from "./lib/waiting";
+import { endSessions } from "./sandboxSessions";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -270,6 +271,7 @@ export const setRunning = mutation({
     if (!agent.userId || (me.role !== "admin" && agent.responsibleId !== me.userId)) throw new Denied();
     if (agent.enabled !== running) await ctx.db.patch(agent._id, { enabled: running, updatedAt: Date.now() });
     if (!running) await stopAgentTurns(ctx, agent.userId);
+    if (!running) await endSessions(ctx, { userId: agent.userId }, "deactivated");
     await writeAudit(ctx, { userId: me.userId, action: running ? "agent.start" : "agent.stop", resourceType: "agent", resourceId: agent._id, detail: { name: agent.live?.name ?? null, agentUserId: agent.userId } });
   },
 });

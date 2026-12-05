@@ -176,7 +176,7 @@ export function skillFilesText(name: string, files: SkillFile[] | undefined): st
   for (const f of scripts) {
     const ins = f.inputs?.length ? `كُتب على: ${f.inputs.join("، ")}؛ ` : "";
     parts.push(
-      `سكربت محفوظ ${f.name} (${ins}INPUTS = مسارات الملفات بالترتيب). شغّله كما هو: run_analysis مع skill="${name}" و script="${f.name}" و fileIds للملفات الجديدة بنفس الترتيب، بدل كتابة كود جديد. لا تعِد كتابته ولا تنسخه في code.` +
+      `سكربت محفوظ ${f.name} (${ins}INPUTS = مسارات الملفات بالترتيب). شغّله كما هو: python مع skill="${name}" و script="${f.name}" و files للملفات الجديدة بنفس الترتيب (أو run على /me/skills/${name}/${f.name} بالأدوات العامة)، بدل كتابة كود جديد. لا تعِد كتابته ولا تنسخه في code.` +
         (inline ? ` للاطلاع فقط:\n\`\`\`python\n${f.content}\n\`\`\`` : ` لقراءته: use_skill مع name="${name}" و file="${f.name}".`),
     );
   }

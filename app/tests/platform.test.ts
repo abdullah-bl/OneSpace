@@ -356,8 +356,8 @@ describe("tools page, team levels, MCP, folder sync", () => {
     const t = must(await s.call("query", "toolsAdmin:overview", {}, tok("admin")));
     const names = t.map((x: any) => x.name);
     expect(names).toContain("connect");
-    expect(names).toContain("run_analysis");
-    expect(t.find((x: any) => x.name === "run_analysis").writes).toBe(true);
+    expect(names).toContain("python");
+    expect(t.find((x: any) => x.name === "save").writes).toBe(true);
   });
 
   test("team level: members of the space get it; an own level wins; the most generous team wins", async () => {

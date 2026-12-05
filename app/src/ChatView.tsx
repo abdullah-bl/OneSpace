@@ -11,7 +11,7 @@
 import { ConnectorSwitches, NeedsAccountBar } from "./ConnectedAccounts";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "onebase/react";
-import { ArtifactDock, GoneChip, OutputChip, OutputGone } from "./ArtifactPanel";
+import { ArtifactDock, GoneChip, OutputChip, OutputGone, OutputPreview } from "./ArtifactPanel";
 import { leaveUnsaved } from "./unsaved";
 import { Menu, Popover, PopoverItem, ask, askText, tell } from "./ui";
 import { openSkillDraft } from "./SkillsView";
@@ -33,7 +33,7 @@ type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: 
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
 type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
 type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
-type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; textMsg?: Said | null; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
+type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; textMsg?: Said | null; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; previews?: { runId: string; name: string; kind: "markdown" | "html" | "table" | null; size: number }[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
 
 // "اسأل عن هذا الملف" and other entry points hand a draft to the next new chat.
@@ -1080,6 +1080,14 @@ function MessageView({ m, isLast, canWrite, busy, onRetry, onReask, onOpenArtifa
           <DoneActions ps={m.proposals.filter((p) => p.state !== "pending" && p.state !== "running")} onOpenArtifact={onOpenArtifact} />
         </div>
       )}
+      {/* plans/23 step 5: what a python run made and nobody saved: a preview, the asker's only. */}
+      {(m.previews?.length ?? 0) > 0 && (
+        <div className="space-y-2">
+          {m.previews!.map((p) => (
+            <OutputPreview key={`${p.runId}:${p.name}`} {...p} />
+          ))}
+        </div>
+      )}
       {showSources && (
         <ul className="space-y-1 rounded-lg border border-line bg-surface p-2">
           {m.citations.map((c) => (
@@ -1349,6 +1357,7 @@ const ACTION_VIEW: Record<string, { icon: IconName; title: (a: any) => ReactNode
   fill_template: { icon: "file", title: (a) => (a.summary?.count > 1 ? titled("action.fill_template.drafts", String(a.summary.count)) : t("action.fill_template")), confirm: "action.fill_template.confirm" },
   propose_record_set: { icon: "table", title: (a) => titled("action.propose_record_set", a.name), effect: () => t("action.propose_record_set.effect"), confirm: "action.propose_record_set.confirm" },
   run_analysis: { icon: "code", title: () => t("action.run_analysis"), effect: () => t("action.run_analysis.effect"), confirm: "action.run_analysis.confirm" },
+  save: { icon: "download", title: (a) => titled("action.save", a.name ?? a.output), effect: () => t("action.save.effect"), confirm: "action.save.confirm", shown: ["output", "name"] },
   publish_output: { icon: "globe", title: (a) => titled("action.publish_output", a.title), confirm: "action.publish_output.confirm", shown: ["title"] },
   create_task: { icon: "tasks", title: (a) => titled("action.create_task", a.title), effect: () => t("action.create_task.effect"), confirm: "action.create_task.confirm", shown: ["title"], labels: { description: "arg.taskDescription" } },
   update_task: { icon: "tasks", title: (a) => titled("action.update_task", a.summary?.title), effect: () => t("action.update_task.effect"), confirm: "action.update_task.confirm", shown: ["comment"] },

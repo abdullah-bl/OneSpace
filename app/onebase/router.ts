@@ -40,7 +40,7 @@ function fileKind(name: string) {
   return TABULAR.test(name) ? "جدول بيانات" : /\.(png|jpe?g|gif|webp)$/i.test(name) ? "صورة" : "مستند";
 }
 
-const FILE_TOOLS = ["read_file", "search_documents", "run_analysis", "export_document", "query_records"];
+const FILE_TOOLS = ["read_file", "search_documents", "python", "export_document", "query_records"];
 /**
  * What reading named files or a space takes: the same test chat.ts applies before answering (an
  * agent without these refuses with «لا يقرأ الملفات»). Records and export tools don't read files:

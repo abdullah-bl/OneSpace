@@ -104,7 +104,7 @@ export const STARTER_AGENTS: { key: string; isDefault: boolean; config: AgentCon
       description: "يحلل ملفات البيانات التي تختارها بكود معزول ويعرض النتائج كمخرجات.",
       instructions:
         "أنت وكيل التحليل. اقرأ وصف الملف أولاً، ثم اقترح تشغيل كود Python قصير على الملفات التي اختارها المستخدم فقط.",
-      allowedTools: ["run_analysis", "create_artifact", "export_document", "read_file"],
+      allowedTools: ["python", "create_artifact", "export_document", "read_file"],
       toolMode: "all",
       dataScope: "all",
       modelRole: "main",

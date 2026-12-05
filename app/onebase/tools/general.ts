@@ -167,7 +167,28 @@ async function lowerRead(t: ToolContext, a: { path: string; pages?: string }): P
   return null;
 }
 
-async function lowerWrite(t: ToolContext, a: { path: string; content: string; append?: boolean }): Promise<Lowered> {
+/**
+ * plans/23 step 5: `write("outputs/<name>", from: "/output/<file>")` keeps a file a python run wrote
+ * (unsaved, in the chat's session) in that space's outputs: the `save` tool, with its delegation and «تراجع».
+ */
+async function lowerSaveFrom(t: ToolContext, a: { path: string; from?: string }): Promise<Lowered> {
+  const output = String(a.from ?? "").trim().replace(/^\/?output\//, "");
+  if (!output || output.includes("/")) return refused('from: ملف كتبه python في /output، مثل "/output/تقرير.xlsx"');
+  const segs = String(a.path ?? "").trim().replace(/\/+$/, "").split("/");
+  const last = segs.at(-1) ?? "";
+  // "outputs" alone (or ".../outputs/"): the same name; "outputs/<name>": under that name.
+  const folderOnly = last === "outputs";
+  const folder = folderOnly ? segs : segs.slice(0, -1);
+  if (folder.at(-1) !== "outputs") return refused('يُحفظ ملف من /output في outputs/ لمساحة: path "outputs/<الاسم>" (أو /spaces/<المساحة>/outputs/<الاسم>)');
+  const f = await resolve(t, folder.join("/"), true);
+  if ("refused" in f) return refused(f.refused);
+  if (!f.spaceId) return refused("هذا المسار ليس في مساحة");
+  const name = folderOnly ? "" : last;
+  return call("save", { output, spaceId: f.spaceId, ...(name && name !== output ? { name } : {}) });
+}
+
+async function lowerWrite(t: ToolContext, a: { path: string; content: string; append?: boolean; from?: string }): Promise<Lowered> {
+  if (a.from !== undefined && a.from !== null && String(a.from).trim()) return await lowerSaveFrom(t, a);
   const r = await resolve(t, a.path, true);
   if ("refused" in r) return refused(r.refused);
   const k = r.kind;
@@ -308,7 +329,8 @@ async function lowerRun(t: ToolContext, a: { path?: string; code?: string; input
   if (a.code && !a.path) {
     const ids = await fileIds();
     if (!Array.isArray(ids)) return ids;
-    return call("run_analysis", { code: a.code, fileIds: ids });
+    // plans/23 step 5: code runs in the chat's python session (a read); its outputs are saved with write … from.
+    return call("python", { code: a.code, files: ids });
   }
   if (!a.path) return refused("أرسل path (سكربت .py في مهارة، أو تطبيق apps/<الاسم>) أو code");
   const r = await resolve(t, a.path);
@@ -340,6 +362,12 @@ async function lowerRun(t: ToolContext, a: { path?: string; code?: string; input
     if (!r.sub?.endsWith(".py")) return refused("يُشغَّل من المهارة سكربت .py");
     const f = await t.ctx.runQuery(internal.workspaceTree.skillFile, { userId: t.userId, skillId: r.id!, sub: r.sub });
     if (!f?.content) return refused(`لا يوجد ${r.sub} في /${r.name}`);
+    // plans/23 step 5: a saved script (not a declared tool) on uploaded files runs as it was kept, in
+    // the chat's python session: its files in /input, INPUTS = their paths in order.
+    if (!f.declared && Array.isArray(a.inputs) && inputs.length) {
+      const ids = await fileIds();
+      if (Array.isArray(ids)) return call("python", { skill: r.name, script: r.sub, files: ids });
+    }
     // A script runs with the bridge (run_tool): what it reads or writes goes call by call through the
     // same checks. A declared tool takes its declared arguments; a plain script gets {inputs}.
     const args = a.inputs && typeof a.inputs === "object" && !Array.isArray(a.inputs) ? (a.inputs as Record<string, unknown>) : { inputs };
@@ -468,15 +496,17 @@ async function lowerSearch(t: ToolContext, a: { query: string; path?: string }):
   }
 }
 
-export const write: AppTool<{ path: string; content: string; append?: boolean }> = {
+export const write: AppTool<{ path: string; content: string; append?: boolean; from?: string }> = {
   name: "write",
   label: "يكتب…",
   requiresConfirmation: true,
   description:
     "Creates an item at a path, or replaces it; append: true adds lines to its end. The kind comes from the path: outputs/<title>.md (document), .html (page), .slides.md (slides), .csv (table); " +
     "lists/<name>.table (a new list: first line its header `| id | الاسم:text | الحالة:status(لم تبدأ,منجزة) |`; append rows `| | منى | منجزة |`); " +
-    "apps/<name>/<file> (load the apps skill first); /me/skills/<name>/SKILL.md; memory.md (append one fact). Replacing needs a read of it first. Uploaded files are read only.",
-  parameters: { type: "object", additionalProperties: false, required: ["path", "content"], properties: { path: PATH, content: { type: "string" }, append: { type: "boolean" } } },
+    "apps/<name>/<file> (load the apps skill first); /me/skills/<name>/SKILL.md; memory.md (append one fact). Replacing needs a read of it first. Uploaded files are read only. " +
+    'To keep a file a run wrote to /output: path outputs/<name> and from "/output/<file>" instead of content.',
+  parameters: { type: "object", additionalProperties: false, required: ["path"], properties: { path: PATH, content: { type: "string" }, append: { type: "boolean" }, from: { type: "string", description: "A file a run wrote, /output/<file> (instead of content)." } } },
+  checkArgs: (a) => (typeof a?.content === "string" || (typeof a?.from === "string" && a.from.trim()) ? null : "أرسل content (أو from لملف في /output)"),
   lower: (t, a) => lowerWrite(t, a),
   async classify() {
     return "write";
@@ -562,7 +592,8 @@ export const run: AppTool<{ path?: string; code?: string; inputs?: unknown }> = 
   requiresConfirmation: true,
   description:
     "Runs: a skill's .py script (path, inputs: the paths it reads, or a made tool's arguments), with every read and write it makes checked as yours; " +
-    "an app's test (path apps/<name>: the steps in its test.json, in a browser); Python `code` in a sandbox with inputs (uploaded files' paths) in /input; " +
+    "an app's test (path apps/<name>: the steps in its test.json, in a browser); Python `code` in this chat's sandbox session with inputs (uploaded files' paths) in /input " +
+    "(variables and loaded files stay for the chat; what it writes to /output is shown as a preview, and write … from keeps a file); " +
     "or the export skill's script (/skills/export/render.py, inputs [output path, docx|pdf|pptx]).",
   parameters: { type: "object", additionalProperties: false, properties: { path: PATH, code: { type: "string" }, inputs: { description: "Paths (a list), or a made tool's arguments (an object)." } } },
   checkArgs: (a) => (a?.path || (typeof a?.code === "string" && a.code.trim()) ? null : "أرسل path أو code"),

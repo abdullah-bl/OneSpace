@@ -40,7 +40,7 @@ import { writeAudit } from "./audit";
 import { langOf, type Lang } from "./account";
 import { lookupIn } from "../src/i18n/msg";
 import { searchDocuments, type Hit } from "./search";
-import { AGENT_TASK_TOOLS, COMPANION_TOOLS, getTool, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { AGENT_TASK_TOOLS, COMPANION_TOOLS, currentToolName, getTool, MEMORY_TOOLS, PERSONAL_TOOLS, renamedCall, tools as registry } from "./tools";
 import { GENERAL_TOOLS, isGeneral, simpleTools } from "./lib/paths";
 import { contextTree } from "./workspaceTree";
 import { toolModeIn } from "./account";
@@ -66,6 +66,7 @@ import { exportTarget } from "./tools/export_document";
 import { autoRunEnabled, type Resolution, type Tier } from "./tiers";
 import { deleteArtifactRows, outputIndex, readableArtifact, requireActor, staleMsg, updateArtifact } from "./artifacts";
 import { deleteFileRows } from "./files";
+import { endSessions } from "./sandboxSessions";
 import { listIndex, undoLists } from "./lists";
 import { ownSkill, skillFilesText, skillIndex, undoSkills, type SkillFile } from "./skills";
 
@@ -663,6 +664,8 @@ export const deleteThread = mutation({
     for (const t of await ctx.db.query("turns").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect()) await ctx.db.delete(t._id);
     for (const p of await ctx.db.query("proposals").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect()) await ctx.db.delete(p._id);
     await ctx.db.delete(meta._id);
+    // plans/23: its sandbox sessions (every person who ran code in it) end with it.
+    await endSessions(ctx, { threadId }, "chatDeleted");
   },
 });
 
@@ -756,6 +759,8 @@ export const messages = query({
           attached: m.role === "user" ? (attached.get(m.id) ?? []) : [],
           steps: (mm?.steps ?? []).map((st) => ({ ...shown(st.label), state: st.state, ms: st.ms ?? null, detail: st.detail ?? null })),
           parts: mm?.parts ?? [],
+          // plans/23 step 5: the run's unsaved outputs are the asker's (runs are private): nobody else sees them.
+          previews: mm?.previews && mm.userId === me.userId ? mm.previews : [],
           ms: mm?.ms ?? null,
           id: m.id,
           role: m.role as "user" | "assistant",
@@ -1605,6 +1610,8 @@ export const finishTurn = internalMutation({
     question: v.optional(v.string()),
     /** plans/22: the answer is server text (not the model's): its key, worded for the reader. */
     textMsg: v.optional(v.any()),
+    /** plans/23 step 5: python outputs not saved, shown to the asker as a preview. */
+    previews: v.optional(v.array(v.object({ runId: v.string(), name: v.string(), kind: v.union(v.literal("markdown"), v.literal("html"), v.literal("table"), v.null()), size: v.number() }))),
   },
   handler: async (ctx, a) => {
     const turn = await ctx.db.get(a.turnId);
@@ -1629,6 +1636,7 @@ export const finishTurn = internalMutation({
       // Actions that ran in this turn: their ids stay in the model's history (not shown to the user).
       ...(a.autoRuns?.length ? { modelNote: a.autoRuns.map((r) => `${r.label.replace(/…$/, "")}: ${r.result}`).join("\n").slice(0, 6000) } : {}),
       ...(a.parts?.length ? { parts: a.parts } : {}),
+      ...(a.previews?.length ? { previews: a.previews } : {}),
       ...(turn.steps?.length ? { steps: turn.steps.map((s) => (s.state === "running" ? { ...s, state: "done" as const, ms: now - s.startedAt } : s)) } : {}),
     });
     const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", turn.threadId)).unique();
@@ -1929,6 +1937,8 @@ export const runTurn = internalAction({
       readSoFar: () => ({ spaceIds: [...readSpaceIds], fileIds: [...new Set(sources.map((s) => s.fileId))] }),
     };
     const toolRuns: { name: string; label: string; args: unknown; ok: boolean; summary: string }[] = [];
+    // plans/23 step 5: what python runs in this answer wrote and didn't save (the asker sees a preview).
+    const previews: NonNullable<ToolResult["previews"]> = [];
     const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number; approvalSpaceId?: string; asked?: "outside" }[] = [];
     // plans/21 §2: what to tell the model when a member agent's write waits for a person.
     const agentWaits = (why?: string) =>
@@ -1983,6 +1993,7 @@ export const runTurn = internalAction({
         ...(decisions.length ? { decisions: plain(decisions) } : {}),
         question: c.question.slice(0, 500),
         ...(said ? { textMsg: plain(said) } : {}),
+        ...(previews.length ? { previews: previews.slice(-20) } : {}),
         // Nobody watches a scheduled run or a member agent's work: their proposals wait a day.
         expiresAt: Date.now() + (c.scheduled || c.asAgent ? Math.max(proposalTtl(), SCHEDULED_PROPOSAL_TTL) : proposalTtl()),
       });
@@ -2044,7 +2055,7 @@ export const runTurn = internalAction({
           // doesn't redo their work. Thinking only if the user asked for «عميق». If a part failed,
           // the merge keeps its tools to fill the gap.
           if (c.turn.effort !== "deep") think = false;
-          if (parts.every((p) => p.ok)) for (const n of [...allowed]) if ((!registry[n]!.requiresConfirmation && !registry[n]!.classify) || n === "run_analysis") allowed.delete(n);
+          if (parts.every((p) => p.ok)) for (const n of [...allowed]) if ((!registry[n]!.requiresConfirmation && !registry[n]!.classify) || n === "python") allowed.delete(n);
           for (const p of parts) {
             usage = { prompt: usage.prompt + p.usage.prompt, completion: usage.completion + p.usage.completion };
             toolRuns.push({ name: "subagent", label: `جزء: ${p.goal}`, args: { agent: p.agent }, ok: p.ok, summary: p.text.slice(0, 200) });
@@ -2240,6 +2251,11 @@ export const runTurn = internalAction({
         const shownIds = idsIn(messages.filter((m) => m.role !== "assistant").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))));
         const offeredNow = offered();
         for (const tc of res.toolCalls) {
+          // A call by a tool's old name (run_analysis → python, plans/23) is a call to the tool that has it now.
+          if (!offeredNow.has(tc.name) && !Object.hasOwn(registry, tc.name)) {
+            const rn = renamedCall(tc.name, tc.args);
+            if (rn.name !== tc.name) Object.assign(tc as { name: string; args: unknown }, { name: rn.name, args: rn.args });
+          }
           let tool = offeredNow.has(tc.name) ? getTool(tc.name) : Object.hasOwn(registry, tc.name) ? registry[tc.name] : undefined;
           if (tool) (tc as { args: unknown }).args = repairIds(tc.args, shownIds).args;
           // Arguments are checked against the tool's schema (and lightly repaired) before anything else reads them.
@@ -2314,7 +2330,7 @@ export const runTurn = internalAction({
             const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: toolLabel(p.tool!) });
             try {
               const out = await p.tool!.run(tctx, p.tc.args as any);
-              await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: true });
+              await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: !out.failed, ...(out.display ? { detail: out.display } : {}) });
               return { out };
             } catch (err) {
               await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: false });
@@ -2390,6 +2406,7 @@ export const runTurn = internalAction({
                 autoRuns.push(r);
                 for (const sid of r.spaceIds) touch(sid);
               }
+              previews.push(...(out.previews ?? []));
               for (const w of out.proposals ?? []) {
                 if (proposals.length >= MAX_PROPOSALS_PER_TURN) break;
                 proposals.push({ tool: w.tool, label: w.label, args: w.args, tier: w.tier as Tier, ...(c.asAgent && w.approvalSpaceId ? { approvalSpaceId: w.approvalSpaceId } : {}) });
@@ -2549,7 +2566,7 @@ export function pageScriptProblem(tool: string, args: unknown): string | null {
   // An export with neither the output to export nor content: same, it would only fail at «نفّذ».
   if (tool === "export_document" && !exportTarget(a) && !(typeof a.content === "string" && a.content.trim()))
     return "لم يُقترح هذا: التصدير بلا مخرج ولا محتوى. لتصدير مخرج موجود مرّر معرّفه في الحقل artifactId نفسه (من «المخرجات هنا»، لا في sources ولا بالعنوان)، أو اكتب النص كاملاً في content بصيغة Markdown مع title، وأعد الاستدعاء في هذه الإجابة.";
-  if (tool === "run_analysis" && typeof a.code === "string" && /<script/i.test(a.code) && /\.html?\b/i.test(a.code)) return fix;
+  if ((tool === "run_analysis" || tool === "python") && typeof a.code === "string" && /<script/i.test(a.code) && /\.html?\b/i.test(a.code)) return fix;
   if ((tool === "create_artifact" || tool === "update_artifact") && typeof a.content === "string" && /<script/i.test(a.content)) return fix;
   return null;
 }
@@ -2595,9 +2612,8 @@ async function runPart(
     const agent = pc.agent;
     // A made tool (run_tool) may ask for writes that become cards: left to the whole answer, not a part.
     const reads = agent.allowedTools.filter((n) => Object.hasOwn(registry, n) && !registry[n]!.requiresConfirmation && n !== "run_tool");
-    // The sandboxed analysis also runs here when it only touches the user's own space (tier 1, the
-    // same rule as a whole answer). Anything that would need «نفّذ» is left to the merge.
-    const offered = agent.allowedTools.includes("run_analysis") && Object.hasOwn(registry, "run_analysis") ? [...reads, "run_analysis"] : reads;
+    // python (plans/23) is a read, so it is among them; saving what it made is left to the merge.
+    const offered = reads;
     let sandboxRuns = 0;
     const userId = pc.turn.userId as Id<"users">;
     const tctx: ToolContext = { ctx, userId, scopeSpaceIds: pc.spaceIds as Id<"spaces">[], scopeFileIds: pc.fileIds, threadId: pc.turn.threadId, agentId: agent.agentId ?? undefined, sharedSpaceId: (pc.sharedSpaceId as Id<"spaces"> | null) ?? undefined };
@@ -2633,6 +2649,10 @@ async function runPart(
       messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.rawArgs || "{}" } })) });
       const outs = await Promise.all(
         res.toolCalls.map(async (tc) => {
+          if (!offered.includes(tc.name) && !Object.hasOwn(registry, tc.name)) {
+            const rn = renamedCall(tc.name, tc.args);
+            if (rn.name !== tc.name) Object.assign(tc as { name: string; args: unknown }, { name: rn.name, args: rn.args });
+          }
           if (!offered.includes(tc.name)) return `الأداة ${tc.name} غير متاحة في هذا الجزء.`;
           const tool = registry[tc.name]!;
           const kind = await callKind(tool, tctx, tc.args);
@@ -2821,7 +2841,7 @@ export const claimProposal = internalMutation({
     const memoryTool = PERSONAL_TOOLS.includes(p.tool) || (!p.asAgent && MEMORY_TOOLS.includes(p.tool) && (await memoryOn(ctx, userId, meta)));
     // plans/20: a general tool's own write (a memory correction, a skill's file), while the workspace uses them.
     const generalTool = isGeneral(p.tool) && toolModeIn(await getWorkspace(ctx)) === "simple";
-    if (!tool || !(tool.requiresConfirmation || tool.classify) || !(memoryTool || generalTool || agentTools(agent.config).includes(p.tool))) return await fail(keyed(msg("srv.chat.toolGone")));
+    if (!tool || !(tool.requiresConfirmation || tool.classify) || !(memoryTool || generalTool || withCompanions(agentTools(agent.config)).includes(currentToolName(p.tool)))) return await fail(keyed(msg("srv.chat.toolGone")));
     if (isSharedThread(meta) && SHARED_CHAT_BLOCKED.has(p.tool)) return await fail(keyed(msg("srv.chat.toolNotShared")));
     // plans/18: an edit runs only on the version it was based on (the write checks again, atomically).
     const target = editTarget(p.tool, p.args);
