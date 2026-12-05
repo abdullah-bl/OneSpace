@@ -28,6 +28,12 @@ export function textMsg(s: string): MsgValue {
   return unkey(s).msg ?? s;
 }
 
+/** A tool's label inside another message («نُفّذ: {label}»): its key when the dictionaries have one, else its own words. */
+export function toolLabelMsg(tool: { name: string; label: string }): MsgValue {
+  const key = `tool.${tool.name}`;
+  return key in ar ? { key } : tool.label.replace(/…$/, "");
+}
+
 /** A tool's running label, keyed by its name when the dictionaries have it (tool.<name>), else its own. */
 export function toolLabel(tool: { name: string; label: string }): string {
   const key = `tool.${tool.name}`;

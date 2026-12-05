@@ -297,7 +297,7 @@ export function assertVersion(art: Doc<"artifacts">, expected: number | undefine
   throw new OneBaseError(keyed(staleMsg(art)));
 }
 
-const staleMsg = (art: Doc<"artifacts">) => msg("srv.artifacts.stale", { title: art.title, version: String(art.currentVersion) });
+export const staleMsg = (art: Doc<"artifacts">) => msg("srv.artifacts.stale", { title: art.title, version: String(art.currentVersion) });
 
 export function staleText(art: Doc<"artifacts">) {
   return arabic(staleMsg(art));

@@ -33,7 +33,7 @@ type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: 
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
 type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
 type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
-type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
+type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; textMsg?: Said | null; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
 
 // "اسأل عن هذا الملف" and other entry points hand a draft to the next new chat.
@@ -1015,7 +1015,9 @@ function MessageView({ m, isLast, canWrite, busy, onRetry, onReask, onOpenArtifa
   const [showSources, setShowSources] = useState(false);
   const byN = useMemo(() => new Map(m.citations.map((c) => [c.n, c])), [m.citations]);
   const checks = useMemo(() => new Map(m.citations.filter((c) => c.check).map((c) => [c.n, c.check!])), [m.citations]);
-  const html = useMemo(() => (m.role === "assistant" ? renderAnswer(m.text, new Set(byN.keys()), checks) : ""), [m.text, byN, checks, m.role]);
+  // plans/22: a message the server wrote has a key; its stored text is the exact Arabic.
+  const text = m.textMsg && getLang() !== "ar" ? say(m.textMsg) : m.text;
+  const html = useMemo(() => (m.role === "assistant" ? renderAnswer(text, new Set(byN.keys()), checks) : ""), [text, byN, checks, m.role]);
 
   if (m.role === "user" && m.team) return <TeamMessage messageId={m.id} author={m.author ?? null} mine={!!m.mine} text={m.text ?? ""} to={m.team.to} viaAssistant={!!m.team.viaAssistant} canWrite={canWrite} busy={!!busy} />;
   if (m.role === "user" && m.handoffOf) return <HandoffLine by={m.mine ? null : (m.author ?? t("common.colleague"))} />;
@@ -1095,7 +1097,7 @@ function MessageView({ m, isLast, canWrite, busy, onRetry, onReask, onOpenArtifa
         </ul>
       )}
       <div className="flex items-center gap-1 text-xs text-muted">
-        <IconButton label={copied ? t("common.copied") : t("common.copy")} icon="copy" onClick={() => void navigator.clipboard?.writeText(m.text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))} />
+        <IconButton label={copied ? t("common.copied") : t("common.copy")} icon="copy" onClick={() => void navigator.clipboard?.writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))} />
         {isLast && canWrite && m.mine !== false && <IconButton label={t("common.retry")} icon="retry" onClick={onRetry} />}
         {m.mine !== false && (
           <>
@@ -1163,7 +1165,7 @@ function PartList({ parts }: { parts: Part[] }) {
 /** Which agent answered; on the last answer, a menu to answer again with another one (pins it). */
 function SkillChip({ skill, onReask }: { skill: { agentId: string; name: string; routed: boolean }; onReask?: (agentId: string) => void }) {
   const agents = useQuery(api.agents.available, onReask ? {} : "skip");
-  const label = `${skill.name}${skill.routed ? ` · ${t("effort.auto")}` : ""}`;
+  const label = `${say(skill.name)}${skill.routed ? ` · ${t("effort.auto")}` : ""}`;
   if (!onReask || !agents || agents.length < 2)
     return (
       <span className="badge" title={skill.routed ? t("agent.routedHint") : t("agent.pinnedHint")}>
