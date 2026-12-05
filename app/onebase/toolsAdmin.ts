@@ -4,7 +4,7 @@
 import { query } from "./_generated/server";
 import { requireAdmin } from "./access";
 import { agentTools } from "./agents";
-import { tools as registry } from "./tools";
+import { currentToolName, tools as registry } from "./tools";
 
 // ---------------------------------------------------------------- tools tab (plans/08 §B)
 
@@ -37,7 +37,7 @@ export const overview = query({
       else if (r.action === "ai.confirm" && d.tool) {
         bump(ran, String(d.tool));
         if (d.ok === false) bump(failed, String(d.tool));
-      } else if (r.action === "source.query" && d.ok === false) bump(failed, "query_source");
+      } else if ((r.action === "source.query" || r.action === "source.write") && d.ok === false) bump(failed, "connect");
     }
     return Object.values(registry).map((t) => ({
       name: t.name,
@@ -45,7 +45,7 @@ export const overview = query({
       description: t.description,
       writes: !!t.requiresConfirmation,
       agents: agents.filter((a) => agentTools(a.live!).includes(t.name)).map((a) => ({ _id: a._id, name: a.live!.name, enabled: a.enabled })),
-      levels: levels.filter((l) => !l.tools || l.tools.includes(t.name)).map((l) => l.name),
+      levels: levels.filter((l) => !l.tools || l.tools.map(currentToolName).includes(t.name)).map((l) => l.name),
       levelsTotal: levels.length,
       ran7d: ran.get(t.name) ?? 0,
       failed7d: failed.get(t.name) ?? 0,

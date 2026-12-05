@@ -18,7 +18,7 @@ import { actorFor, assertCan, Denied, readableSpaceIds, requireActive, requireAd
 import { writeAudit } from "./audit";
 import { agentConfig } from "./agentsSchema";
 import { queueTurn } from "./lib/turns";
-import { MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { currentToolName, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
 
 type Ctx = QueryCtx | MutationCtx;
 export type AgentConfig = Infer<typeof agentConfig>;
@@ -155,7 +155,8 @@ export async function seedStarters(ctx: MutationCtx, by?: Id<"users">): Promise<
 /** The tools an agent may use: the whole registry for "all", else its own list (registry order). */
 export function agentTools(cfg: AgentConfig): string[] {
   const all = Object.keys(registry).filter((t) => !MEMORY_TOOLS.includes(t) && !PERSONAL_TOOLS.includes(t));
-  return cfg.toolMode === "all" ? all : all.filter((t) => cfg.allowedTools.includes(t));
+  const listed = new Set(cfg.allowedTools.map(currentToolName));
+  return cfg.toolMode === "all" ? all : all.filter((t) => listed.has(t));
 }
 
 export function groundingOf(cfg: AgentConfig): "open" | "documents" {
@@ -173,7 +174,7 @@ function cleanText(s: string, max: number, what: string, required = false) {
 
 /** Checks an admin-submitted config: tools only from the registry, sane limits, real shared spaces. */
 async function normalizeConfig(ctx: Ctx, workspaceId: Id<"workspaces">, c: AgentConfig): Promise<AgentConfig> {
-  const tools = [...new Set(c.allowedTools.map(String))];
+  const tools = [...new Set(c.allowedTools.map((t) => currentToolName(String(t))))];
   const unknown = tools.filter((t) => !Object.hasOwn(registry, t));
   if (unknown.length) throw new OneBaseError(`أدوات غير موجودة في السجل: ${unknown.join("، ")}`);
   const steps = Math.floor(Number(c.maxSteps));
@@ -497,7 +498,7 @@ export const revert = mutation({
     const row = await ctx.db.query("agentVersions").withIndex("by_agent", (q) => q.eq("agentId", agent._id).eq("version", version)).unique();
     if (!row) throw new OneBaseError("النسخة غير موجودة");
     // Tools removed from the registry since then are dropped, spaces deleted since then are refused.
-    const cfg = await normalizeConfig(ctx, me.workspace._id, { ...row.config, allowedTools: row.config.allowedTools.filter((t) => Object.hasOwn(registry, t)) });
+    const cfg = await normalizeConfig(ctx, me.workspace._id, { ...row.config, allowedTools: row.config.allowedTools.map(currentToolName).filter((t) => Object.hasOwn(registry, t)) });
     return await publishConfig(ctx, me, agent, cfg, version);
   },
 });

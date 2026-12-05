@@ -27,7 +27,7 @@ export type Scope = { kind: "all" | "space" | "file"; id?: string; label?: strin
 // "person": a named member of this shared space's chat, told this one message (mentions.mentionInChat).
 type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: string; name: string; spaceId?: string };
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
-type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; mine?: boolean; stale?: boolean };
+type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean };
 type Step = { label: string; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
 type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
@@ -1322,7 +1322,35 @@ const ACTION_VIEW: Record<string, { icon: IconName; title: (a: any) => ReactNode
   publish_output: { icon: "globe", title: (a) => titled("action.publish_output", a.title), confirm: "action.publish_output.confirm", shown: ["title"] },
   create_task: { icon: "tasks", title: (a) => titled("action.create_task", a.title), effect: () => t("action.create_task.effect"), confirm: "action.create_task.confirm", shown: ["title"], labels: { description: "arg.taskDescription" } },
   update_task: { icon: "tasks", title: (a) => titled("action.update_task", a.summary?.title), effect: () => t("action.update_task.effect"), confirm: "action.update_task.confirm", shown: ["comment"] },
+  // plans/21 §5: a connector's tool that needs the person's approval.
+  connect: {
+    icon: "database",
+    title: (a) => <>{t("action.connect")} {connectTitle(String(a.tool ?? ""))}</>,
+    effect: (a) => (
+      <>
+        {t("action.connect.effect")} {/^(add_rows|edit_rows|delete_rows):/.test(String(a.tool ?? "")) ? t("action.connect.undoable") : t("action.connect.noUndo")}
+        {a.arguments && Object.keys(a.arguments).length > 0 && (
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sunken p-2 font-mono text-[11px]" dir="ltr">
+            {JSON.stringify(a.arguments, null, 1)}
+          </pre>
+        )}
+      </>
+    ),
+    confirm: "prop.run",
+  },
 };
+
+/** A connector tool's name as a person reads it: «حذف صفوف من emp», or the server's own name. */
+function connectTitle(tool: string): ReactNode {
+  const m = /^(add_rows|edit_rows|delete_rows|post|put|patch|delete):(.+)$/.exec(tool);
+  const verb: Record<string, string> = { add_rows: t("connect.add_rows"), edit_rows: t("connect.edit_rows"), delete_rows: t("connect.delete_rows"), post: t("connect.post"), put: t("connect.put"), patch: t("connect.patch"), delete: t("connect.delete") };
+  if (!m) return <Ltr>{tool}</Ltr>;
+  return (
+    <>
+      {verb[m[1]!]} <Ltr>{m[2]}</Ltr>
+    </>
+  );
+}
 
 /** Field names as the person reads them; ids and internal fields are left to «البيانات الخام». */
 const ARG_LABEL: Record<string, Key> = {
@@ -1431,7 +1459,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
               {title}
             </span>
             <span className={`rounded px-2 py-0.5 text-xs ${st.tone}`}>{p.auto && p.state === "executed" ? t("prop.autoDone") : pending ? (p.mine === false ? t("prop.waitsRequester") : t("prop.waitsYou")) : st.label}</span>
-            {p.auto && p.state === "executed" && <span className="meta">{p.tool === "notify_colleague" ? t("prop.inThisChat") : t("prop.inYourSpace")}</span>}
+            {p.auto && p.state === "executed" && <span className="meta">{p.tool === "notify_colleague" ? t("prop.inThisChat") : p.tool === "connect" ? t("prop.byAdminPermission") : t("prop.inYourSpace")}</span>}
             {p.tier === 3 && pending && <span className="badge-warning">{t("prop.sensitive")}</span>}
           </div>
           {pending && p.stale && (
@@ -1474,7 +1502,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
             <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{p.result}</p>
           ))}
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          {p.auto && p.state === "executed" && p.mine !== false && (
+          {(p.undoable ?? p.auto) && p.state === "executed" && p.mine !== false && (
             <button className="btn-secondary h-8" disabled={busy} onClick={() => void run(async () => setKept(((await undo({ proposalId: p.id })) as { kept: string[] }).kept))}>
               <Icon name="retry" size={14} /> {t("prop.undo")}
             </button>
@@ -1533,7 +1561,7 @@ function DoneActions({ ps, onOpenArtifact }: { ps: Proposal[]; onOpenArtifact: (
     if (hit) hit.push(p);
     else rows.push([p]);
   }
-  const undoable = (p: Proposal) => p.auto && p.state === "executed" && p.mine !== false;
+  const undoable = (p: Proposal) => (p.undoable ?? p.auto) && p.state === "executed" && p.mine !== false;
   const undoAll = async (items: Proposal[]) => {
     setBusy(true);
     setError("");
@@ -1557,7 +1585,7 @@ function DoneActions({ ps, onOpenArtifact }: { ps: Proposal[]; onOpenArtifact: (
           <Icon name="check" size={14} className="text-positive" />
           <span>
             {t(auto ? "prop.assistantDid" : "prop.did", { what: tn("count.actions", ps.length) })}
-            {auto && ps.some((p) => p.tool !== "notify_colleague") ? ` ${t("prop.inYourSpace")}` : ""}
+            {auto && ps.some((p) => p.tool !== "notify_colleague") && ps.every((p) => p.tool !== "connect") ? ` ${t("prop.inYourSpace")}` : ""}
           </span>
           {all.length > 1 && (
             <button className="btn-ghost ms-auto h-7 px-2 text-xs" disabled={busy} onClick={() => void undoAll(all)}>
@@ -1594,7 +1622,7 @@ function DoneRow({ items, single, busy, onUndo, onOpenArtifact }: { items: Propo
   const lists = [...new Set(items.map((x) => (x.display ?? "").match(/#\/list\/\w+$/)?.[0]).filter(Boolean))] as string[];
   const taskLinks = [...new Set(items.map((x) => (x.display ?? "").match(/#\/tasks\/\w+$/)?.[0]).filter(Boolean))] as string[];
   const outputs = [...new Set(items.flatMap((x) => x.artifactIds))];
-  const canUndo = items.some((x) => x.auto && x.state === "executed" && x.mine !== false);
+  const canUndo = items.some((x) => (x.undoable ?? x.auto) && x.state === "executed" && x.mine !== false);
   return (
     <li>
       <div className="flex items-start gap-3 px-3 py-2.5">
@@ -1608,7 +1636,7 @@ function DoneRow({ items, single, busy, onUndo, onOpenArtifact }: { items: Propo
             </span>
             {items.length > 1 && <span className="num rounded bg-raised px-1.5 text-xs text-muted">×{items.length}</span>}
             {!ok && <span className={`rounded px-1.5 py-0.5 text-xs ${st.tone}`}>{st.label}</span>}
-            {single && ok && p.auto && <span className="meta">{t("prop.autoDone")}{p.tool === "notify_colleague" ? "" : ` ${t("prop.inYourSpace")}`}</span>}
+            {single && ok && p.auto && <span className="meta">{t("prop.autoDone")}{p.tool === "notify_colleague" ? "" : p.tool === "connect" ? ` ${t("prop.byAdminPermission")}` : ` ${t("prop.inYourSpace")}`}</span>}
           </div>
           {line && (
             <p className="mt-0.5 text-xs text-muted" dir="auto">

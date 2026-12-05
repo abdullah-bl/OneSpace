@@ -10,7 +10,9 @@
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, type QueryCtx } from "./_generated/server";
-import { actorFor, assertCan, Denied, roleAllows, spaceRoleOf } from "./access";
+import { actorFor, assertCan, Denied, isSharedThread, roleAllows, spaceRoleOf } from "./access";
+import { lookupTool, tierOfCall } from "./dataSources";
+import { callOf } from "./tools/connect";
 import { homeSpaceOf, place, resolveSources, type SourceRef } from "./artifacts";
 import { placeForTier } from "./lists";
 import { checkTaskCall } from "./tasks";
@@ -159,6 +161,17 @@ export const resolve = internalQuery({
             }
             const placed = await place(ctx, actor, sources, new Set(), a.targetSpaceId, scope, { managerMayExport: true, home: await homeSpaceOf(ctx, userId, threadId) });
             return at(placed.space, sensitive);
+          }
+          case "connect": {
+            // plans/21 §5: a connector's tool. The admin's permission decides: allow → 1 (runs now),
+            // ask → 2, or 3 for a delete or anything OneSpace can't undo, block → refused. Its target
+            // is outside OneSpace (no space), so data a turn read from a sensitive space is held below.
+            const c = callOf(a);
+            const meta = threadId ? await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", threadId)).unique() : null;
+            const shared = meta && isSharedThread(meta) ? meta.spaceId : undefined;
+            const l = await lookupTool(ctx, userId, c.connector, c.tool, shared);
+            if ("error" in l) return { refused: l.error };
+            return tierOfCall(l);
           }
           case "create_task":
           case "update_task": {

@@ -4,6 +4,7 @@
 
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
+import type { DbUndo } from "../lib/sourceQuery";
 
 /** Who the tool runs as, and the limits of this turn. Identity comes from the session, never the model. */
 export type ToolContext = {
@@ -20,6 +21,11 @@ export type ToolContext = {
   sharedSpaceId?: Id<"spaces">;
   /** plans/18: for a tool that `edits` an output, the version this call is based on. Set by server code only. */
   expectVersion?: number;
+  /**
+   * plans/21 §5: how a write that needs it was approved. "auto": server code decided it runs at once
+   * (tier 1); "user": the person pressed «نفّذ». Set by server code only (chat.ts), never the model.
+   */
+  approved?: "auto" | "user";
 };
 
 export type Citation = {
@@ -53,6 +59,8 @@ export type ToolResult = {
     withdrawMessages?: string[];
     lists?: { listId: string; deleteRows: string[]; restoreRows: { rowId?: string; cells: Record<string, string | number | boolean | null>; order: number }[]; dropColumns?: string[] };
     restore?: { artifactId: string; version: number };
+    /** plans/21 §5: a database write through a connector: the rows as they were (lib/sourceQuery.ts DbUndo). */
+    connector?: { sourceId: string; tool: string; write: DbUndo };
   };
   citations?: Citation[];
   /** Artifacts created or updated by the tool (shown in the side panel). */
@@ -78,6 +86,13 @@ export type AppTool<Args = any> = {
   checkArgs?(args: Args): string | null;
   /** Write tools: the agent proposes, the user presses "نفّذ" before run() is called. */
   requiresConfirmation?: boolean;
+  /**
+   * plans/21 §5: a tool whose calls are reads or writes depending on what they call (connect). Decided
+   * by server code per call, never the model: "read" runs with the reads; "write" goes through
+   * tiers.resolve like a requiresConfirmation tool (run now, a «نفّذ» card, or refused); refused is
+   * turned back to the model with the reason.
+   */
+  classify?(t: ToolContext, args: Args): Promise<"read" | "write" | { refused: string }>;
   /** Its output is data for the model, not an answer: after "نفّذ" the agent writes the reply from it. */
   answerAfterRun?: boolean;
   /**

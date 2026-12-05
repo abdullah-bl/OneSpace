@@ -41,7 +41,7 @@ const GROUPS: { title: string; pages: Page[] }[] = [
       { key: "agents", label: "الوكلاء", icon: "bot", hint: "أدوار المساعد وتعليماتها", adminOnly: true },
       { key: "tools", label: "الأدوات", icon: "code", hint: "ما يستطيعه المساعد ومن يستخدمه", adminOnly: true },
       { key: "providers", label: "مزوّدو النماذج", icon: "chip", hint: "خوادم النماذج وأدوارها", adminOnly: true },
-      { key: "sources", label: "مصادر البيانات", icon: "database", hint: "قواعد البيانات والأنظمة والبحث", adminOnly: true },
+      { key: "sources", label: "الموصّلات", icon: "database", hint: "قواعد البيانات والأنظمة والبحث وخوادم MCP", adminOnly: true },
     ],
   },
   { title: "الرقابة", pages: [{ key: "audit", label: "سجل التدقيق", icon: "shield", hint: "كل إجراء: من وماذا ومتى" }] },
@@ -362,7 +362,7 @@ function Overview({ go }: { go: (p: string) => void }) {
         <Stat label="أسئلة آخر 24 ساعة" value={o.activity.questions24h} sub={`من ${o.activity.people24h} موظف${o.activity.failed24h ? ` · ${o.activity.failed24h} تعثّر` : ""}`} href="#/admin/audit" tone={o.activity.failed24h ? "warning" : undefined} />
         <Stat label="الوكلاء المنشورون" value={o.agents.live} sub={`من ${o.agents.total}`} href="#/admin/agents" />
         <Stat label="المساحات المشتركة" value={o.spaces.total} sub={o.spaces.sensitive ? `${o.spaces.sensitive} حسّاسة` : undefined} href="#/admin/spaces" />
-        <Stat label="مصادر البيانات" value={o.sources.total} sub={o.sources.failing.length ? <span className="text-negative">{o.sources.failing.length} لا يتصل</span> : undefined} href="#/admin/sources" />
+        <Stat label="الموصّلات" value={o.sources.total} sub={o.sources.failing.length ? <span className="text-negative">{o.sources.failing.length} لا يتصل</span> : undefined} href="#/admin/sources" />
         <Stat label="مزوّدو النماذج" value={o.providers.total || "الخادم"} sub={o.providers.total ? undefined : "من إعدادات الخادم"} href="#/admin/providers" />
         <Stat label="المستويات" value={o.levels.total} sub={o.levels.defaultName ? `الافتراضي: ${o.levels.defaultName}` : "بلا حدود"} href="#/admin/levels" />
         <Stat label="توكنات اليوم" value={u ? compact(tokensOf(u.today)) : "…"} sub={u ? `${u.today.calls} استدعاء` : undefined} href="#/admin/overview" />

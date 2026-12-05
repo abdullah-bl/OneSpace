@@ -12,7 +12,7 @@ import { my_records } from "./my_records";
 import { fill_template } from "./fill_template";
 import { propose_record_set } from "./propose_record_set";
 import { export_document } from "./export_document";
-import { query_source } from "./query_source";
+import { connect } from "./connect";
 import { remember } from "./remember";
 import { recall } from "./recall";
 import { create_skill } from "./create_skill";
@@ -45,8 +45,8 @@ export const tools: Record<string, AppTool> = {
   // Phase 2 (RAG)
   [searchDocumentsTool.name]: searchDocumentsTool,
   [readFileTool.name]: readFileTool,
-  // plans/08 §C: external data sources (read only)
-  query_source,
+  // plans/21 §5: connectors (was query_source, plans/08 §C): each call allowed, asked or refused by its tool's permission
+  connect,
   // plans/09: memory. Not part of any agent's list: every agent gets them while memory is on (chat.ts).
   remember,
   recall,
@@ -76,6 +76,8 @@ export const tools: Record<string, AppTool> = {
 export const MEMORY_TOOLS = ["remember", "recall"];
 /** Tools every agent gets, whatever its tool list: the user's own skills and the lists they can write (checked per call). */
 export const PERSONAL_TOOLS = ["create_skill", "use_skill", "create_list", "update_list", "read_list", "read_chat", "read_tasks", "create_task", "update_task", "notify_colleague", "publish_output", "write_app", "read_app", "test_app"];
+
+export { currentToolName } from "./renamed";
 
 export function getTool(name: string): AppTool | undefined {
   return Object.hasOwn(tools, name) ? tools[name] : undefined;

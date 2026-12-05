@@ -9,7 +9,7 @@ import { mutation, query } from "./_generated/server";
 import { Denied, requireActive, requireAdmin, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { asLevel, levelOf, levelSource, MAX_SUBAGENTS, usedToday } from "./lib/levels";
-import { tools as registry } from "./tools";
+import { currentToolName, tools as registry } from "./tools";
 
 const NAME_MAX = 40;
 const MAX_LEVELS = 20;
@@ -62,7 +62,7 @@ export const save = mutation({
     const me = await requireAdmin(ctx);
     const name = a.name.trim().slice(0, NAME_MAX);
     if (!name) throw new OneBaseError("اكتب اسم المستوى");
-    const tools = a.tools === null ? undefined : [...new Set(a.tools)];
+    const tools = a.tools === null ? undefined : [...new Set(a.tools.map(currentToolName))];
     if (tools?.some((t) => !Object.hasOwn(registry, t))) throw new OneBaseError("أداة غير معروفة");
     const sources = a.sources == null ? undefined : [...new Set(a.sources)].map((sid) => ctx.db.normalizeId("dataSources", sid));
     if (sources?.some((x) => !x)) throw new OneBaseError("مصدر بيانات غير معروف");
