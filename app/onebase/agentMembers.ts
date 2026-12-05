@@ -75,7 +75,7 @@ async function requirePerson(ctx: Ctx, userId: Id<"users">): Promise<Actor> {
 }
 
 /** The agent's own thread for a task (created on first use, linked to the task if it has none). */
-async function agentTaskThread(ctx: MutationCtx, agentUserId: Id<"users">, task: Doc<"tasks">): Promise<string> {
+async function agentTaskThread(ctx: MutationCtx, agentUserId: Id<"users">, task: Doc<"tasks">, inSpace = false): Promise<string> {
   const existing = await ctx.db
     .query("threadMeta")
     .withIndex("by_user", (q) => q.eq("userId", agentUserId))
@@ -88,7 +88,9 @@ async function agentTaskThread(ctx: MutationCtx, agentUserId: Id<"users">, task:
   }
   const title = `مهمة: ${task.title}`.slice(0, 80);
   const { threadId } = await ctx.components.chat.createThread({ userId: agentUserId, title });
-  await ctx.db.insert("threadMeta", { threadId, userId: agentUserId, title, scope: { kind: "all" }, taskId: task._id, agentWork: true, createdAt: now, lastAt: now });
+  // inSpace (work a trigger or schedule started): the thread belongs to the task's space, so the
+  // space's instructions, files, lists and skills come with it, and what it makes lands there.
+  await ctx.db.insert("threadMeta", { threadId, userId: agentUserId, title, scope: { kind: "all" }, taskId: task._id, agentWork: true, ...(inSpace ? { spaceId: task.spaceId } : {}), createdAt: now, lastAt: now });
   if (!task.threadId) await ctx.db.patch(task._id, { threadId, updatedAt: now });
   return threadId;
 }
@@ -103,6 +105,25 @@ async function busy(ctx: MutationCtx, threadId: string) {
 }
 
 /**
+ * The agent starts on a task, as itself, in its own thread for the task (a turn queued there).
+ * Throws OneBaseError when it can't (stopped, not published, its daily ceiling); null when a turn
+ * already runs in that thread. Used by an assignment (below), a trigger and a schedule (triggers.ts).
+ */
+export async function startOnTask(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  task: Doc<"tasks">,
+  text: string,
+  opts: { skillId?: Id<"skills">; fromOutside?: boolean; inSpace?: boolean } = {},
+): Promise<Id<"turns"> | null> {
+  const r = await resolveMemberAgent(ctx, userId);
+  if ("error" in r) throw new OneBaseError(r.error);
+  const threadId = await agentTaskThread(ctx, userId, task, opts.inSpace);
+  if (await busy(ctx, threadId)) return null;
+  return await queueTurn(ctx, { threadId, userId, text, agentId: r.agentId, agentVersion: r.version, skipLimit: true, skillId: opts.skillId, fromOutside: opts.fromOutside });
+}
+
+/**
  * A task was assigned to these users (tasks.ts): each member agent among them starts on it, as
  * itself, in its own thread for the task. Only a person's assignment wakes an agent (an agent's own
  * write never wakes itself or another agent in this step). When it can't start (stopped, ceiling,
@@ -114,12 +135,9 @@ export async function wakeForTask(ctx: MutationCtx, by: Actor, task: Doc<"tasks"
     if (!isAgentUser(await ctx.db.get(userId))) continue;
     const agent = await memberAgentOf(ctx, userId);
     try {
-      const r = await resolveMemberAgent(ctx, userId);
-      if ("error" in r) throw new OneBaseError(r.error);
-      const threadId = await agentTaskThread(ctx, userId, task);
-      if (await busy(ctx, threadId)) continue;
       const text = `${nameOf(by.user)} أسند إليك مهمة: ${task.title}${task.body ? `\n\n${task.body}` : ""}`;
-      const turnId = await queueTurn(ctx, { threadId, userId, text, agentId: r.agentId, agentVersion: r.version, skipLimit: true });
+      const turnId = await startOnTask(ctx, userId, task, text);
+      if (!turnId) continue;
       await writeAudit(ctx, { userId, action: "agent.wake", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { by: by.userId, source: "task", turnId } });
     } catch (e) {
       const why = e instanceof OneBaseError ? e.message : "تعذّر البدء";
@@ -250,7 +268,8 @@ export const mine = query({
     const out = [];
     for (const a of await ctx.db.query("agents").collect()) {
       if (!a.userId || !(await pageAccess(ctx, me, a))) continue;
-      out.push({ agentId: a._id, name: a.live?.name ?? "وكيل", running: a.enabled, responsible: a.responsibleId === me.userId });
+      // canSchedule: may make a schedule that runs as it (schedules.ts runAs).
+      out.push({ agentId: a._id, userId: a.userId, name: a.live?.name ?? "وكيل", running: a.enabled, responsible: a.responsibleId === me.userId, canSchedule: me.role === "admin" || a.responsibleId === me.userId });
     }
     return out.sort((x, y) => x.name.localeCompare(y.name, "ar"));
   },
@@ -262,6 +281,8 @@ const ACTION_LABELS: Record<string, string> = {
   "ai.cancel": "أُلغي إجراء اقترحه",
   "agent.wake": "بدأ العمل على مهمة",
   "agent.skip": "لم يبدأ مهمة",
+  "trigger.fire": "بدأ عملاً من مشغّل",
+  "trigger.skip": "تخطّى مشغّلاً",
   "task.assign": "أسند مهمة",
   "task.status": "غيّر حالة مهمة",
   "task.comment": "علّق على مهمة",

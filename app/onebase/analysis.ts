@@ -7,6 +7,7 @@
 // row in `runs`.
 
 import { scheduleIngest } from "./ingest";
+import { fileAdded } from "./triggers";
 import { OneBaseError, v } from "onebase/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -190,6 +191,7 @@ export const finish = internalMutation({
         await writeAudit(ctx, { userId: run.userId, action: "file.upload", resourceType: "file", resourceId: fileId, spaceId: run.spaceId, detail: { fileName: name, size: o.size, via: "sandbox", runId } });
         // Like an upload: index it, so the assistant can read and search what it made.
         await scheduleIngest(ctx, fileId);
+        await fileAdded(ctx, fileId, run.userId);
         saved.push({ fileId, name, sha256: o.sha256, size: o.size });
       }
       if (artifacts?.length) {

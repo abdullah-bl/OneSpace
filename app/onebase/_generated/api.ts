@@ -109,7 +109,8 @@ import type * as module101 from "../tools/use_skill";
 import type * as module102 from "../tools/validate";
 import type * as module103 from "../tools/write_app";
 import type * as module104 from "../toolsAdmin";
-import type * as module105 from "../usage";
+import type * as module105 from "../triggers";
+import type * as module106 from "../usage";
 
 /** References to public functions, e.g. `api.messages.list`. */
 export const api: {
@@ -222,7 +223,8 @@ export const api: {
     write_app: ApiFromModule<typeof module103, "public">;
   };
   toolsAdmin: ApiFromModule<typeof module104, "public">;
-  usage: ApiFromModule<typeof module105, "public">;
+  triggers: ApiFromModule<typeof module105, "public">;
+  usage: ApiFromModule<typeof module106, "public">;
 } & { components: ComponentsApi<typeof components, "public"> } = anyApi;
 
 /** References to internal functions (callable from other functions only). */
@@ -336,5 +338,6 @@ export const internal: {
     write_app: ApiFromModule<typeof module103, "internal">;
   };
   toolsAdmin: ApiFromModule<typeof module104, "internal">;
-  usage: ApiFromModule<typeof module105, "internal">;
+  triggers: ApiFromModule<typeof module105, "internal">;
+  usage: ApiFromModule<typeof module106, "internal">;
 } & { components: ComponentsApi<typeof components, "internal"> } = anyApi;

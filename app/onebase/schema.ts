@@ -145,6 +145,13 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     closedAt: v.optional(v.number()),
+    // plans/21 §3: work that started itself. The trigger or schedule that made it; how deep in a
+    // chain of agent-made work it is (a chain stops at triggers.MAX_DEPTH); its content came from
+    // outside (an event, an incoming call), so it is data, never instructions.
+    triggerId: v.optional(v.id("triggers")),
+    scheduleId: v.optional(v.id("schedules")),
+    depth: v.optional(v.number()),
+    fromOutside: v.optional(v.boolean()),
   })
     .index("by_space", ["spaceId"]),
 
@@ -576,6 +583,9 @@ export default defineSchema({
     userMessageId: v.optional(v.string()), // the question's own message: its attached files show on it
     handoffOf: v.optional(v.string()), // plans/16: the team message this turn works on (its author is told when it's done)
     asAgent: v.optional(v.boolean()), // plans/21: runs as a member agent (userId is the agent's user row)
+    // plans/21 §2–3: started from outside content (an event, an incoming call). TODO: the delegation
+    // branch's `fromOutside` narrows what runs without asking; wire it when both merge.
+    fromOutside: v.optional(v.boolean()),
     steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))), // live step timeline (plans/07 §D)
     // Decision-model calls for this turn (plans/12): kind, time, the output or why code decided.
     decisions: v.optional(v.array(v.object({ kind: v.string(), ms: v.number(), ok: v.boolean(), why: v.optional(v.string()), out: v.optional(v.any()) }))),
@@ -637,6 +647,9 @@ export default defineSchema({
     lastStatus: v.optional(v.union(v.literal("running"), v.literal("done"), v.literal("failed"))),
     runs: v.number(),
     threadId: v.string(),
+    // plans/21 §3: runs as this member agent (a task assigned to it in `spaceId` each run) instead
+    // of as its creator. Made by the admin or the agent's responsible person.
+    runAs: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -758,4 +771,35 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }),
+
+  // plans/21 §3: «المشغّلات». An event in a space becomes a task assigned to a member agent, and
+  // the agent's turn runs on it (triggers.ts). Made by the space's manager or the admin.
+  triggers: defineTable({
+    spaceId: v.id("spaces"),
+    event: v.union(v.literal("row.added"), v.literal("row.changed"), v.literal("form.submitted"), v.literal("file.added"), v.literal("task.overdue"), v.literal("incoming")),
+    // Rows: one list (or any list of the space); row.changed: optionally one column reaching one value.
+    filter: v.optional(v.object({ listId: v.optional(v.id("lists")), column: v.optional(v.string()), value: v.optional(v.string()) })),
+    agentUserId: v.id("users"),
+    skill: v.optional(v.string()), // a space skill's /name
+    prompt: v.optional(v.string()), // what to do, written by whoever made the trigger
+    enabled: v.boolean(),
+    secretHash: v.optional(v.string()), // incoming: sha256 of the secret (shown once)
+    fires: v.number(),
+    skips: v.number(),
+    lastFiredAt: v.optional(v.number()),
+    lastSkip: v.optional(v.object({ at: v.number(), reason: v.string() })),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_space", ["spaceId", "event", "enabled"])
+    .index("by_event", ["event", "enabled"]),
+
+  // The same event fires a trigger once: one row per trigger and event key.
+  triggerFires: defineTable({
+    triggerId: v.id("triggers"),
+    key: v.string(),
+    taskId: v.optional(v.id("tasks")),
+    at: v.number(),
+  }).index("by_trigger_key", ["triggerId", "key"]),
 });
