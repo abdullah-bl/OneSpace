@@ -70,6 +70,7 @@ export const create_artifact: AppTool<Args> = {
       display: `أُنشئ «${args.title}»${r.classification === "sensitive" ? "، ويبقى في المساحة الحسّاسة التي بُني عليها" : ""}.`,
       artifactIds: [r.artifactId],
       spaceIds: [r.spaceId],
+      data: { artifactId: r.artifactId },
       undo: { deleteArtifacts: [r.artifactId] },
     };
   },

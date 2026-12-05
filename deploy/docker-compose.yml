@@ -20,6 +20,8 @@ services:
     environment:
       ONEBASE_DATA: /data
       SANDBOX_URL: http://sandbox:8787
+      # Where the sandbox service sends a made tool's calls to OneSpace (the runs themselves have no network).
+      SANDBOX_BRIDGE_URL: http://app:8090/sandbox/bridge
       SYNC_ROOT: /shares
     ports:
       - "${APP_PORT:-8090}:8090"
@@ -40,7 +42,7 @@ services:
     environment:
       SANDBOX_SECRET: ${SANDBOX_SECRET:?set SANDBOX_SECRET in .env}
       SANDBOX_HOST: 0.0.0.0
-      SANDBOX_IMAGE: onespace-sandbox:4
+      SANDBOX_IMAGE: onespace-sandbox:5
       # Run inputs are written here and bind-mounted into each run's container by the host's
       # Docker, so the path must be the same inside this container and on the host.
       SANDBOX_WORKDIR: /var/lib/onespace-sandbox
@@ -53,7 +55,7 @@ services:
   sandbox-image:
     profiles: ["setup"]
     build: ../sandbox-runner/image
-    image: onespace-sandbox:4
+    image: onespace-sandbox:5
     entrypoint: ["true"]
 
   # Optional local models (docker compose --profile models up -d). Put GGUF files in ${MODELS_DIR}

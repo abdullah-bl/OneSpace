@@ -23,6 +23,7 @@ import { HomeCards } from "./HomeCards";
 import { TaskStart, taskDrafts, type TaskInfo } from "./TaskStart";
 import { HandoffLine, TeamMessage, type TeamTo } from "./TeamMessage";
 import { ruleLabel, type RuleSnapshot } from "./DelegationSection";
+import { ToolDeclaration } from "./MadeTool";
 
 export type Scope = { kind: "all" | "space" | "file"; id?: string; label?: string };
 // "person": a named member of this shared space's chat, told this one message (mentions.mentionInChat).
@@ -1307,7 +1308,17 @@ const ACTION_VIEW: Record<string, { icon: IconName; title: (a: any) => ReactNode
   create_skill: {
     icon: "bulb",
     title: (a) => titled("action.create_skill", a.title || a.name),
-    effect: (a) => (a.scope === "space" ? t("action.create_skill.spaceEffect") : tx("action.create_skill.effect", { command: <Ltr>/{a.name ?? t("action.create_skill.itsName")}</Ltr> })),
+    effect: (a) => (
+      <>
+        {a.scope === "space" ? t("action.create_skill.spaceEffect") : a.tool?.name ? tx("action.create_skill.toolEffect", { name: <Ltr>{a.tool.name}</Ltr> }) : tx("action.create_skill.effect", { command: <Ltr>/{a.name ?? t("action.create_skill.itsName")}</Ltr> })}
+        {/* plans/21 §6: what a made tool declares, shown to whoever approves it (it grants nothing). */}
+        {a.tool && typeof a.tool === "object" && (
+          <div className="mt-2">
+            <ToolDeclaration decl={a.tool} />
+          </div>
+        )}
+      </>
+    ),
     confirm: "action.create_skill.confirm",
     shown: ["title"],
   },

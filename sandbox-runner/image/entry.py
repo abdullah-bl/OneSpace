@@ -90,6 +90,9 @@ def check_isolation(expect):
     check("read-only root", lambda: "ro" in mounts["/"])
     check("read-only /input", lambda: "ro" in mounts["/input"])
     check("read-only /code", lambda: "ro" in mounts["/code"])
+    # The bridge to OneSpace (a unix socket, not a network): present only when the run carries one.
+    if "/bridge" in mounts:
+        check("read-only /bridge", lambda: "ro" in mounts["/bridge"])
     check("/tmp size", lambda: size_at_most("/tmp", expect["tmpBytes"]))
     check("/output size", lambda: size_at_most("/output", expect["outputBytes"]))
     check("/dev/shm size", lambda: not os.path.exists("/dev/shm") or size_at_most("/dev/shm", expect["shmBytes"]))

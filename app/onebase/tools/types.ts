@@ -31,7 +31,20 @@ export type ToolContext = {
    * database write changes at most this many rows (counted in its transaction). Server code only.
    */
   rowCeiling?: number;
+  /**
+   * plans/21 §6: what a made tool's script may call through the bridge is what this turn may call:
+   * the tools offered to the model, whether a member agent runs it, and what the turn read so far
+   * (data from a sensitive space stays in it). Set by server code only (chat.ts).
+   */
+  allowedTools?: string[];
+  asAgent?: boolean;
+  readSoFar?: () => { spaceIds: string[]; fileIds: string[] };
 };
+
+/** plans/21 §6: a write a made tool's script asked for that waits for a person's «نفّذ». */
+export type PendingWrite = { tool: string; label: string; args: unknown; tier: number; approvalSpaceId?: string };
+/** plans/21 §6: a write a script made at once (tier 1), shown with its «تراجع» like any other. */
+export type AutoRun = { tool: string; label: string; args: unknown; result: string; display?: string; artifactIds: string[]; undo: unknown; spaceIds: string[] };
 
 export type Citation = {
   fileId: string;
@@ -74,6 +87,12 @@ export type ToolResult = {
   spaceIds?: string[];
   /** plans/18: the version a tool that `edits` an output saved. */
   version?: number;
+  /** plans/21 §6: the result as data, for a script calling this tool through the bridge (rows, text, ids). */
+  data?: unknown;
+  /** plans/21 §6 (run_tool): writes the script asked for that wait for «نفّذ»; chat.ts shows them as cards. */
+  proposals?: PendingWrite[];
+  /** plans/21 §6 (run_tool): writes the script made at once, each with its own «تراجع». */
+  autoRuns?: AutoRun[];
 };
 
 export type AppTool<Args = any> = {

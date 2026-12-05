@@ -610,6 +610,13 @@ export const readForTool = internalQuery({
       return {
         spaceId: list.spaceId as string,
         text: `القائمة «${list.title}» (listId=${list._id}، في ${space.kind === "personal" ? "مساحتي" : `«${space.name}»`}، ${rows.length} صف)${list.description ? `\n${list.description}` : ""}${replies}\n${head}\n${lines.join("\n")}${rows.length > 500 ? `\n(و${rows.length - 500} صفاً آخر)` : ""}`,
+        // plans/21 §6: the same rows as data, for a made tool's script (cells by column name).
+        data: {
+          listId: list._id as string,
+          title: list.title,
+          columns: list.columns.map((c) => ({ name: c.name, type: c.type })),
+          rows: rows.slice(0, 5000).map((r) => ({ rowId: r._id as string, ...Object.fromEntries(list.columns.map((c) => [c.name, r.cells[c.key] ?? null])), ...(r.fromForm ? { fromForm: true } : {}) })),
+        },
       };
     }),
 });

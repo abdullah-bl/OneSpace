@@ -1841,6 +1841,10 @@ export const runTurn = internalAction({
       threadId: c.turn.threadId,
       agentId: agent.agentId ?? undefined,
       sharedSpaceId: (c.sharedSpaceId as Id<"spaces"> | null) ?? undefined,
+      // plans/21 §6: a made tool's script may call what this turn may call, as this user, with what it read.
+      allowedTools: [...allowed],
+      asAgent: !!c.asAgent,
+      readSoFar: () => ({ spaceIds: [...readSpaceIds], fileIds: [...new Set(sources.map((s) => s.fileId))] }),
     };
     const toolRuns: { name: string; label: string; args: unknown; ok: boolean; summary: string }[] = [];
     const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number; approvalSpaceId?: string }[] = [];
@@ -2273,6 +2277,16 @@ export const runTurn = internalAction({
               for (const s of added) touch(out.spaceIds?.length === 1 ? out.spaceIds[0] : undefined, s.fileId);
               if (!added.length) for (const sid of out.spaceIds ?? []) touch(sid);
               content = out.content + (added.length ? `\n\n${renderSources(added)}` : "");
+              // plans/21 §6: a made tool's writes. Those that ran at once get their «تراجع» card; those
+              // that need «نفّذ» become cards now (they never ran in the script).
+              for (const r of out.autoRuns ?? []) {
+                autoRuns.push(r);
+                for (const sid of r.spaceIds) touch(sid);
+              }
+              for (const w of out.proposals ?? []) {
+                if (proposals.length >= MAX_PROPOSALS_PER_TURN) break;
+                proposals.push({ tool: w.tool, label: w.label, args: w.args, tier: w.tier as Tier, ...(c.asAgent && w.approvalSpaceId ? { approvalSpaceId: w.approvalSpaceId } : {}) });
+              }
               toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: true, summary: out.content.slice(0, 200) });
             } else {
               content = `فشلت الأداة: ${r.err}`;
@@ -2464,7 +2478,8 @@ async function runPart(
     const pc = await ctx.runQuery(internal.chat.turnContext, { turnId: o.turnId, agentOverride: o.part.agentId });
     if (!pc?.agent) return await done("تعذّر تشغيل هذا الجزء: الوكيل غير متاح.", false);
     const agent = pc.agent;
-    const reads = agent.allowedTools.filter((n) => Object.hasOwn(registry, n) && !registry[n]!.requiresConfirmation);
+    // A made tool (run_tool) may ask for writes that become cards: left to the whole answer, not a part.
+    const reads = agent.allowedTools.filter((n) => Object.hasOwn(registry, n) && !registry[n]!.requiresConfirmation && n !== "run_tool");
     // The sandboxed analysis also runs here when it only touches the user's own space (tier 1, the
     // same rule as a whole answer). Anything that would need «نفّذ» is left to the merge.
     const offered = agent.allowedTools.includes("run_analysis") && Object.hasOwn(registry, "run_analysis") ? [...reads, "run_analysis"] : reads;

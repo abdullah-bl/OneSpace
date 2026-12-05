@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { SkillFiles, useFileEdits, type SkillFile } from "./SkillFiles";
 import { SkillImport } from "./SkillImport";
+import { MadeToolPanel } from "./MadeTool";
 import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
 import { Icon } from "./icons";
@@ -148,7 +149,8 @@ export function SkillsView({ onTry }: { onTry: (skill: { id: string; name: strin
                   {s.description || "—"} · استُخدمت {s.uses} · {formatDate(s.updatedAt)}
                 </div>
                 {open === s._id && (
-                  <div className="mt-2">
+                  <div className="mt-2 space-y-2">
+                    {s.files.some((f) => f.tool) && <MadeToolPanel skillId={s._id} />}
                     <SkillFiles files={s.files} />
                   </div>
                 )}

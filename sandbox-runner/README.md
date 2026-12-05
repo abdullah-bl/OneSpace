@@ -10,7 +10,7 @@ database (plans/02 rule 7).
 ```bash
 cd sandbox-runner
 bun install
-bun run build-image                       # docker build -t onespace-sandbox:4 image  (needs internet once)
+bun run build-image                       # docker build -t onespace-sandbox:5 image  (needs internet once)
 export SANDBOX_SECRET="$(openssl rand -hex 32)"
 bun run start                             # http://127.0.0.1:8787
 ```
@@ -20,6 +20,8 @@ Then give OneBase the same values (Environment page or `onebase env set`):
 ```bash
 onebase env set SANDBOX_URL http://127.0.0.1:8787
 onebase env set SANDBOX_SECRET "$SANDBOX_SECRET"
+# Only if the runner reaches the app under another address than its public URL (made tools' calls):
+onebase env set SANDBOX_BRIDGE_URL http://10.0.0.20:8090/sandbox/bridge
 ```
 
 The user running the runner must be able to use Docker (member of the `docker` group). Run it as
@@ -29,7 +31,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 |---|---|---|
 | `SANDBOX_SECRET` | — (required, ≥16 chars) | shared secret, `Authorization: Bearer …` |
 | `SANDBOX_HOST` / `SANDBOX_PORT` | `127.0.0.1` / `8787` | keep it on loopback |
-| `SANDBOX_IMAGE` | `onespace-sandbox:4` | |
+| `SANDBOX_IMAGE` | `onespace-sandbox:5` | |
 | `SANDBOX_DOCKER_HOST` | — (the docker CLI's default) | engine API socket, e.g. `unix:///run/kiri/docker.sock` (see *Other engines*) |
 | `SANDBOX_RUNTIME` | `auto` | `auto` uses gVisor (`runsc`) when the engine lists it, else the engine's default; `runc`/`runsc` are refused (503, `/health` `ok: false`) if the engine doesn't list them |
 | `SANDBOX_MAX_CONCURRENCY` | `2` | containers at once; extra runs wait |
@@ -47,11 +49,27 @@ the model never writes it. HTML is rendered with only `data:` URLs allowed (no `
 Image 2 adds python-docx, python-pptx, WeasyPrint, markdown-it-py, Noto fonts and Pango; rebuild with
 `bun run build-image` after pulling.
 
+## The bridge to OneSpace (image 5, plans/21 §6)
+
+A tool someone made (a script saved in a skill, run with `run_tool`) can call OneSpace, never the
+network: `onespace.connect(connector, tool, args)`, `onespace.read("list"|"file", id)`,
+`onespace.write("list"|"output", …)` and `onespace.args()` (image/helpers.py). For such a run OneBase
+sends `bridge: { url, token }`. The runner opens a unix socket in that run's own directory, mounts the
+directory read-only at `/bridge` (entry.py checks it is read-only), and forwards each call — one JSON
+line — to `url` with the header `X-Run-Token: <token>`; OneSpace's answer goes back as one line. The
+container keeps `--network none`. Per run: at most 200 calls, 1 MB a request, 4 MB a reply, 60 s a
+call; the socket closes with the run, and OneSpace refuses the token after it (and after its time
+limit). OneSpace decides every call, as whoever runs the tool, with the same checks as a direct call.
+
+The runner must reach the app at that `url`: OneBase uses `SANDBOX_BRIDGE_URL`, else its public URL
+(`ONEBASE_URL` / `APP_ORIGIN`) + `/sandbox/bridge`. Under gVisor, a host unix socket needs runsc's
+`--host-uds=open` (in the runtime's `runtimeArgs`); without it the script's calls fail and say so.
+
 ## API
 
 - `GET /health` → `{ ok, docker, image, runtime }` (no secret needed).
 - `POST /run` with `Authorization: Bearer $SANDBOX_SECRET`, body
-  `{ code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb } }` →
+  `{ code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb }, bridge?: { url, token } }` →
   `{ ok, exitCode, timedOut, oomKilled, durationMs, stdout, stderr, stdoutTruncated, files: [{ name, size, sha256, b64 }], outputBytes, outputTruncated, error?, limits, runtime, image, inputs: [{ name, size, sha256 }] }`.
 
 ## Isolation (every run)
@@ -90,7 +108,7 @@ Not installed on the development machine (runs used `runc`); the tests pass with
 ## Other engines (kiri)
 
 Any engine with Docker's API works through `SANDBOX_DOCKER_HOST`; the image has to be in that engine
-(`docker save onespace-sandbox:4 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
+(`docker save onespace-sandbox:5 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
 tests against it before using it: `SANDBOX_DOCKER_HOST=unix:///run/kiri/docker.sock bun test tests`.
 
 [kiri](https://runkiri.com) 0.2.2 on Linux runs containers on the host kernel (no VM): the same
