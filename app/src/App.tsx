@@ -16,6 +16,7 @@ import { MemoryView } from "./MemoryView";
 import { SpaceView, SpacesPage } from "./SpaceView";
 import { TasksPage } from "./TasksView";
 import { MentionsPage } from "./MentionsView";
+import { AgentPage, WaitingPage } from "./AgentMemberView";
 import { NotificationBell } from "./NotificationBell";
 import { AdminConsole } from "./AdminConsole";
 import { CommandPalette, useCommandPalette } from "./CommandPalette";
@@ -256,6 +257,8 @@ function Shell({ me }: { me: Me }) {
   } else if (head === "tasks") screen = <TasksPage tab="mine" taskId={a ?? null} go={go} spaces={spaces} />;
   else if (head === "schedules") screen = <TasksPage tab="scheduled" taskId={null} go={go} spaces={spaces} />;
   else if (head === "mentions") screen = <MentionsPage go={go} />;
+  else if (head === "waiting") screen = <WaitingPage go={go} />;
+  else if (head === "agent" && a) screen = <AgentPage key={a} agentId={a} go={go} />;
   else if (head === "me") screen = <Wide><MyRecordsView /></Wide>;
   else if (head === "memory") screen = <Wide><MemoryView /></Wide>;
   else if (head === "lists") screen = <ListsPage spaces={spaces} go={go} />;
@@ -360,6 +363,7 @@ function Sidebar(props: { me: Me; spaces: SpaceInfo[]; route: string[]; section:
   const mentionsUnread = useQuery(api.mentions.unreadCount) ?? 0;
   const myTasks = useQuery(api.tasks.mine);
   const openTasks = (myTasks ?? []).filter((t) => t.status !== "done").length;
+  const waiting = useQuery(api.agentMembers.waiting)?.length ?? 0;
   const current = route[0] === "chat" ? route[1] : null;
   const pinned = (threads ?? []).filter((t) => t.pinned);
   const recent = (threads ?? []).filter((t) => !t.pinned);
@@ -403,6 +407,11 @@ function Sidebar(props: { me: Me; spaces: SpaceInfo[]; route: string[]; section:
         <NavLink href="#/mentions" icon="at" on={section === "mentions"} count={mentionsUnread}>
           الإشارات
         </NavLink>
+        {waiting > 0 && (
+          <NavLink href="#/waiting" icon="clock" on={section === "waiting"} count={waiting}>
+            بانتظارك
+          </NavLink>
+        )}
         {props.isAdmin && (
           <NavLink href="#/admin" icon="gear" on={section === "admin" || section === "agents" || section === "levels" || section === "audit"}>
             إدارة المنصة

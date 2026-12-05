@@ -40,7 +40,8 @@ function Feed({ onClose, go }: { onClose: () => void; go: (path: string) => void
             <button
               className="block w-full border-b border-rule px-3 py-2 text-start text-sm hover:bg-active"
               onClick={() => {
-                if (n.threadId) go(`/chat/${n.threadId}`);
+                if (n.kind === "agent.waiting") go("/waiting");
+                else if (n.threadId) go(`/chat/${n.threadId}`);
                 else if (n.scheduleId) go("/schedules");
                 else if (n.taskId) go(`/tasks/${n.taskId}`);
                 else if (n.spaceId) go(`/space/${n.spaceId}`);

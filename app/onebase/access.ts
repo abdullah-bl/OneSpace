@@ -34,6 +34,11 @@ export async function getWorkspace(ctx: Ctx): Promise<Doc<"workspaces"> | null> 
   return await ctx.db.query("workspaces").first();
 }
 
+/** plans/21: a member agent's user row («وكيل»). It works through turns only and never signs in. */
+export function isAgentUser(user: Doc<"users"> | null | undefined): boolean {
+  return user?.kind === "agent";
+}
+
 /** Status with the fail-closed default: an account without a status is pending. */
 export function statusOf(user: Doc<"users"> | null): "pending" | "active" | "disabled" {
   return user?.status ?? "pending";
@@ -66,6 +71,8 @@ export async function requireActive(ctx: Ctx): Promise<Actor> {
   const userId = await requireUserId(ctx);
   const actor = await actorFor(ctx, userId);
   if (!actor) throw new OneBaseError("حسابك غير مفعّل في مساحة العمل");
+  // An agent has no way to sign in; a session for one (should it ever exist) gets nothing.
+  if (isAgentUser(actor.user)) throw new OneBaseError("حسابك غير مفعّل في مساحة العمل");
   return actor;
 }
 
@@ -88,7 +95,8 @@ export async function spaceRoleOf(ctx: Ctx, userId: Id<"users">, space: Doc<"spa
     .withIndex("by_space_user", (q) => q.eq("spaceId", space._id).eq("userId", userId))
     .unique();
   if (membership) return membership.role;
-  return space.everyone ? "everyone" : null;
+  // plans/21: an agent reads only the spaces it was added to, never "everyone" spaces by default.
+  return space.everyone && !isAgentUser(who.user) ? "everyone" : null;
 }
 
 const ALLOWED: Record<SpaceRole, SpaceAction[]> = {
@@ -140,7 +148,7 @@ export async function readableSpaceIds(ctx: Ctx, userId: Id<"users">): Promise<I
       .query("spaces")
       .withIndex("by_workspace_kind", (q) => q.eq("workspaceId", actor.workspace._id).eq("kind", "shared"))
       .collect();
-    for (const s of shared) if (s.everyone) ids.add(s._id);
+    if (!isAgentUser(actor.user)) for (const s of shared) if (s.everyone) ids.add(s._id);
     return [...ids];
   } catch {
     return [];
@@ -220,8 +228,30 @@ export function isSharedThread(meta: Doc<"threadMeta">): boolean {
 
 /** Whether `userId` may read (or ask in) this chat right now. */
 export async function threadAllows(ctx: Ctx, userId: Id<"users">, meta: Doc<"threadMeta">, use: ThreadUse): Promise<boolean> {
+  if (meta.agentWork) return await agentThreadAllows(ctx, userId, meta, use);
   if (!isSharedThread(meta)) return meta.userId === userId;
   const space = await ctx.db.get(meta.spaceId!);
   if (!space || space.kind !== "shared") return false;
   return roleAllows(await currentSpaceRole(ctx, userId, space), use);
+}
+
+/**
+ * plans/21: a member agent's thread for a task. Only the agent writes in it (its turns); it is read
+ * by the agent's responsible person and by whoever may view the task right now.
+ */
+async function agentThreadAllows(ctx: Ctx, userId: Id<"users">, meta: Doc<"threadMeta">, use: ThreadUse): Promise<boolean> {
+  try {
+    if (meta.userId === userId) return !!(await actorFor(ctx, userId));
+    if (use !== "read") return false;
+    const person = await actorFor(ctx, userId);
+    if (!person || isAgentUser(person.user)) return false;
+    const agent = await ctx.db.query("agents").withIndex("by_user", (q) => q.eq("userId", meta.userId)).first();
+    if (agent?.responsibleId === userId) return true;
+    const taskId = meta.taskId ? ctx.db.normalizeId("tasks", meta.taskId) : null;
+    const task = taskId ? await ctx.db.get(taskId) : null;
+    const space = task ? await ctx.db.get(task.spaceId) : null;
+    return !!space && space.kind === "shared" && taskRoleAllows(await currentSpaceRole(ctx, userId, space), "view");
+  } catch {
+    return false;
+  }
 }

@@ -85,6 +85,7 @@ export function AgentsView(_props: { spaces: SpaceInfo[] }) {
                       <span className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-medium">{cfg?.name}</span>
                         {a.isDefault && <span className="badge-primary">افتراضي</span>}
+                        {a.member && <span className="badge-primary">عضو</span>}
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-muted">{cfg?.description || "—"}</span>
                       <span className="mt-1 flex flex-wrap gap-1">
@@ -204,11 +205,13 @@ function Editor({ agent, onCreated }: { agent: AgentRow | null; onCreated: (id: 
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setForm((f) => ({ ...f, [k]: v }));
   const name = agent ? ((agent.live ?? agent.draft) as Config | null)?.name : "وكيل جديد";
 
+  const [making, setMaking] = useState(false);
   const actions: MenuItem[] = [];
   if (agent) {
     if (!agent.isDefault && agent.live && agent.enabled) actions.push({ label: "اجعله الافتراضي", icon: "check", onSelect: () => void run(() => setDefault({ agentId: agent._id }), "صار الوكيل الافتراضي") });
     if (agent.draft && agent.live) actions.push({ label: "تجاهل المسودة", icon: "retry", onSelect: () => void ask("تجاهل المسودة والعودة للنسخة المنشورة؟", { danger: true, confirmLabel: "تجاهل" }).then((ok) => { if (ok) void run(() => discard({ agentId: agent._id })); })});
     if (!agent.isDefault) actions.push({ label: agent.enabled ? "تعطيل الوكيل" : "تفعيل الوكيل", icon: agent.enabled ? "pause" : "play", danger: agent.enabled, onSelect: () => void run(() => setEnabled({ agentId: agent._id, enabled: !agent.enabled })) });
+    if (!agent.isDefault && agent.live && !agent.member) actions.push({ label: "اجعله عضواً", icon: "users", onSelect: () => setMaking(true) });
   }
 
   return (
@@ -237,6 +240,7 @@ function Editor({ agent, onCreated }: { agent: AgentRow | null; onCreated: (id: 
           )}
           {actions.length > 0 && <Menu label="خيارات الوكيل" items={actions} />}
         </div>
+        {agent && (agent.member || making) && <MemberBox agent={agent} onDone={() => setMaking(false)} />}
         {agent && (
           <nav className="tabs">
             {(
@@ -351,6 +355,70 @@ function Editor({ agent, onCreated }: { agent: AgentRow | null; onCreated: (id: 
 }
 
 /** «صمّم / حسّن بالذكاء الاصطناعي»: fills the form only; nothing is saved or published. */
+/**
+ * plans/21: a member agent («وكيل») has its own account, joins spaces, takes tasks, and every
+ * write it wants waits for its responsible person. Here the admin makes one and picks that person.
+ */
+function MemberBox({ agent, onDone }: { agent: AgentRow; onDone: () => void }) {
+  const people = useQuery(api.admin.users);
+  const makeMember = useMutation(api.agentMembers.makeMember);
+  const setResponsible = useMutation(api.agentMembers.setResponsible);
+  const [who, setWho] = useState<string>(agent.member?.responsibleId ?? "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const active = (people ?? []).filter((p) => p.status === "active");
+  const save = async () => {
+    if (!who) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (agent.member) await setResponsible({ agentId: agent._id, responsibleId: who as any });
+      else await makeMember({ agentId: agent._id, responsibleId: who as any });
+      onDone();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-xl border border-line bg-active/40 p-3 text-sm">
+      {agent.member ? (
+        <p className="mb-2">
+          هذا الوكيل عضو: يُضاف إلى المساحات وتُسند إليه المهام، وكل ما يكتبه ينتظر موافقة المسؤول عنه.{" "}
+          <a className="link" href={`#/agent/${agent._id}`}>
+            صفحة الوكيل
+          </a>
+        </p>
+      ) : (
+        <p className="mb-2">يصير للوكيل حساب عضو: يضيفه مدير المساحة إليها، وتُسند إليه المهام، ولا يدخل النظام بنفسه. كل ما يكتبه ينتظر موافقة المسؤول عنه أو مدير المساحة.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-muted" htmlFor={`resp-${agent._id}`}>
+          المسؤول عنه
+        </label>
+        <select id={`resp-${agent._id}`} className="input h-9 w-auto min-w-48" value={who} onChange={(e) => setWho(e.target.value)}>
+          <option value="">اختر موظفاً</option>
+          {active.map((p) => (
+            <option key={p._id} value={p._id}>
+              {p.name ?? p.email}
+            </option>
+          ))}
+        </select>
+        <button className="btn-primary h-9" disabled={busy || !who || who === agent.member?.responsibleId} onClick={() => void save()}>
+          {agent.member ? "احفظ" : "اجعله عضواً"}
+        </button>
+        {!agent.member && (
+          <button className="btn-ghost h-9" onClick={onDone}>
+            إلغاء
+          </button>
+        )}
+      </div>
+      {error && <p className="alert-negative mt-2">{error}</p>}
+    </div>
+  );
+}
+
 function AiDraft({ form, onDraft, onError, onNote }: { form: Config; onDraft: (d: Partial<Config>) => void; onError: (e: string) => void; onNote: (n: string) => void }) {
   const draftWithAI = useAction(api.agentDrafts.draftWithAI);
   const [goal, setGoal] = useState("");

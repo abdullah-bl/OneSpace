@@ -16,7 +16,7 @@ import ExcelJS from "exceljs";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { actorFor, assertCan, Denied, isSharedThread, requireActive, requireUserId, roleAllows, spaceRoleOf, threadAllows, type Actor } from "./access";
+import { actorFor, assertCan, Denied, isAgentUser, isSharedThread, requireActive, requireUserId, roleAllows, spaceRoleOf, threadAllows, type Actor } from "./access";
 import { writeAudit } from "./audit";
 import { revokeForArtifact } from "./publications";
 import { artifactKind, cellValue } from "./outputsSchema";
@@ -139,10 +139,16 @@ export async function place(
   scope: Set<string> | null,
   opts: { managerMayExport?: boolean; home?: Id<"spaces"> | null } = {},
 ) {
-  const personal = await personalSpaceOf(ctx, actor);
+  // A member agent (plans/21) has no personal space: its outputs go to one of its spaces.
+  const own = await ctx.db.query("spaces").withIndex("by_owner", (q) => q.eq("ownerId", actor.userId)).collect();
+  const personalId = own.find((s) => s.kind === "personal" && s.workspaceId === actor.workspace._id)?._id ?? null;
+  const personal = (): Id<"spaces"> => {
+    if (personalId) return personalId;
+    throw new OneBaseError(isAgentUser(actor.user) ? "ليس للوكيل مساحة خاصة: احفظ المخرج في إحدى مساحاته (spaceId)" : "لا توجد مساحة خاصة لحسابك");
+  };
   // A shared chat's space (homeSpaceOf): where an output with no single source space goes, so the
   // team that reads the chat sees it, instead of the asker's personal space.
-  const fallback = opts.home ?? personal._id;
+  const fallback = opts.home ?? personalId;
   const spaceIds = [...new Set(sources.map((s) => s.spaceId))];
   const spaces = (await Promise.all(spaceIds.map((id) => ctx.db.get(id)))).filter(Boolean) as Doc<"spaces">[];
   const sensitive = new Set<Id<"spaces">>([...spaces.filter((s) => s.sensitive).map((s) => s._id), ...sensitiveOrigins]);
@@ -168,13 +174,13 @@ export async function place(
     const X = spaceIds[0]!;
     const xSpace = spaces[0]!;
     const canWriteX = roleAllows(await spaceRoleOf(ctx, actor.userId, xSpace, actor), "write");
-    target = req ?? (canWriteX ? X : personal._id);
-    if (target !== X && target !== personal._id) throw new OneBaseError("المخرج يُحفظ في مساحة مصادره أو في مساحتك الخاصة");
+    target = req ?? (canWriteX ? X : personal());
+    if (target !== X && target !== personalId) throw new OneBaseError("المخرج يُحفظ في مساحة مصادره أو في مساحتك الخاصة");
   } else if (spaceIds.length > 1) {
-    target = req ?? personal._id;
-    if (target !== personal._id) throw new OneBaseError("مخرج من مصادر في عدة مساحات يُحفظ في مساحتك الخاصة");
+    target = req ?? personal();
+    if (target !== personalId) throw new OneBaseError("مخرج من مصادر في عدة مساحات يُحفظ في مساحتك الخاصة");
   } else {
-    target = req ?? fallback;
+    target = req ?? fallback ?? personal();
   }
   const { space } = await assertCan(ctx, actor.userId, target, "write");
   if (scope && space.kind !== "personal" && !scope.has(space._id)) throw new Denied();
@@ -193,6 +199,12 @@ export async function place(
 export async function homeSpaceOf(ctx: Ctx, userId: Id<"users">, threadId: string | undefined): Promise<Id<"spaces"> | null> {
   if (!threadId) return null;
   const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", threadId)).unique();
+  // plans/21: a member agent working on a task: the task's space, where the people who follow it look.
+  if (meta?.agentWork && meta.taskId && meta.userId === userId) {
+    const tid = ctx.db.normalizeId("tasks", meta.taskId);
+    const task = tid ? await ctx.db.get(tid) : null;
+    return task && (await threadAllows(ctx, userId, meta, "write")) ? task.spaceId : null;
+  }
   if (!meta || !isSharedThread(meta) || !meta.spaceId) return null;
   return (await threadAllows(ctx, userId, meta, "write")) ? meta.spaceId : null;
 }

@@ -5,9 +5,11 @@
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { actorFor, assertCan, Denied, readableSpaceIds, requireActive, roleAllows, type SpaceRole } from "./access";
+import { actorFor, assertCan, Denied, isAgentUser, readableSpaceIds, requireActive, roleAllows, type SpaceRole } from "./access";
 import { memberRole } from "./schema";
 import { writeAudit } from "./audit";
+
+const AGENT_NOT_MANAGER = "الوكيل لا يكون مدير مساحة: أضفه عضواً أو قارئاً";
 
 function shape(space: Doc<"spaces">, role: SpaceRole) {
   return {
@@ -68,7 +70,7 @@ export const members = query({
     const out = [];
     for (const m of rows) {
       const u = await ctx.db.get(m.userId);
-      out.push({ userId: m.userId, name: u?.name ?? null, email: u?.email ?? null, role: m.role, addedAt: m.addedAt });
+      out.push({ userId: m.userId, name: u?.name ?? null, email: u?.email ?? null, role: m.role, addedAt: m.addedAt, agent: isAgentUser(u) });
     }
     return out;
   },
@@ -89,7 +91,7 @@ export const candidates = query({
       if (existing) continue;
       const actor = await actorFor(ctx, userId);
       if (!actor) continue;
-      out.push({ userId, name: actor.user.name ?? null, email: actor.user.email ?? null });
+      out.push({ userId, name: actor.user.name ?? null, email: actor.user.email ?? null, agent: isAgentUser(actor.user) });
     }
     return out;
   },
@@ -111,7 +113,10 @@ export const addMember = mutation({
   args: { spaceId: v.id("spaces"), userId: v.id("users"), role: memberRole },
   handler: async (ctx, { spaceId, userId, role }) => {
     const { me } = await requireSharedManage(ctx, spaceId);
-    if (!(await actorFor(ctx, userId))) throw new OneBaseError("الموظف غير مفعّل في مساحة العمل");
+    const who = await actorFor(ctx, userId);
+    if (!who) throw new OneBaseError("الموظف غير مفعّل في مساحة العمل");
+    // plans/21: an agent joins as a member or a reader, never as a manager.
+    if (role === "manager" && isAgentUser(who.user)) throw new OneBaseError(AGENT_NOT_MANAGER);
     const existing = await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", spaceId).eq("userId", userId)).unique();
     if (existing) throw new OneBaseError("الموظف عضو في المساحة مسبقاً");
     await ctx.db.insert("spaceMembers", { spaceId, userId, role, addedBy: me.userId, addedAt: Date.now() });
@@ -126,6 +131,7 @@ export const setMemberRole = mutation({
     const existing = await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", spaceId).eq("userId", userId)).unique();
     if (!existing) throw new OneBaseError("ليس عضواً في المساحة");
     if (existing.role === role) return;
+    if (role === "manager" && isAgentUser(await ctx.db.get(userId))) throw new OneBaseError(AGENT_NOT_MANAGER);
     if (existing.role === "manager" && (await managerCount(ctx, spaceId)) <= 1) throw new OneBaseError("لا بد أن يبقى للمساحة مدير واحد على الأقل");
     await ctx.db.patch(existing._id, { role });
     await writeAudit(ctx, { userId: me.userId, action: "member.role", resourceType: "user", resourceId: userId, spaceId, detail: { from: existing.role, role } });

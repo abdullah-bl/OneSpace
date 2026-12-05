@@ -5,7 +5,7 @@
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
-import { actorFor, Denied, getWorkspace, requireAdmin, statusOf } from "./access";
+import { actorFor, Denied, getWorkspace, isAgentUser, requireAdmin, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { assignIdentifiers } from "./identifiers";
 import { seedStarters } from "./agents";
@@ -36,6 +36,12 @@ function cleanEmail(raw: string) {
   const email = raw.trim().toLowerCase();
   if (email.length > 254 || !EMAIL.test(email)) throw new OneBaseError("البريد الإلكتروني غير صالح");
   return email;
+}
+
+/** plans/21: a member agent is run from its own page, never as an employee account (and never an admin). */
+const AGENT_ACCOUNT = "هذا وكيل، لا موظف: يُدار من صفحته في «الوكلاء»";
+async function refuseAgent(ctx: MutationCtx, userId: Id<"users">) {
+  if (isAgentUser(await ctx.db.get(userId))) throw new OneBaseError(AGENT_ACCOUNT);
 }
 
 const userByEmail = async (ctx: MutationCtx, email: string) =>
@@ -105,7 +111,7 @@ export const users = query({
   args: {},
   handler: async (ctx) => {
     const me = await requireAdmin(ctx);
-    const all = await ctx.db.query("users").collect();
+    const all = (await ctx.db.query("users").collect()).filter((u) => !isAgentUser(u)); // agents: on the agents page
     const out = [];
     for (const u of all) {
       const role = await ctx.components.workspace.role({ teamId: me.workspace.teamId, userId: u._id });
@@ -131,6 +137,7 @@ export const activate = mutation({
     const me = await requireAdmin(ctx);
     const user = await ctx.db.get(userId);
     if (!user) throw new Denied();
+    await refuseAgent(ctx, userId);
     const current = await ctx.components.workspace.role({ teamId: me.workspace.teamId, userId });
     if (!current) await ctx.components.workspace.addMember({ teamId: me.workspace.teamId, userId, role: role ?? "member", by: me.userId });
     else if (role && role !== current) await ctx.components.workspace.setRole({ teamId: me.workspace.teamId, userId, role, by: me.userId });
@@ -158,6 +165,7 @@ export const setIdentifiers = mutation({
     const me = await requireAdmin(ctx);
     const user = await ctx.db.get(userId);
     if (!user) throw new Denied();
+    await refuseAgent(ctx, userId);
     const patch = await assignIdentifiers(ctx, userId, { nationalId, employeeNo });
     await writeAudit(ctx, {
       userId: me.userId,
@@ -176,6 +184,7 @@ export const disable = mutation({
     if (userId === me.userId) throw new OneBaseError("لا يمكنك تعطيل حسابك");
     const user = await ctx.db.get(userId);
     if (!user) throw new Denied();
+    await refuseAgent(ctx, userId);
     await ctx.db.patch(userId, { status: "disabled" });
     await ctx.auth.endSessions(userId); // signed out everywhere at once, with this commit
     await writeAudit(ctx, { userId: me.userId, action: "user.disable", resourceType: "user", resourceId: userId, detail: { email: user.email ?? null } });
@@ -187,6 +196,7 @@ export const setRole = mutation({
   handler: async (ctx, { userId, role }) => {
     const me = await requireAdmin(ctx);
     if (!(await actorFor(ctx, userId))) throw new OneBaseError("الحساب غير مفعّل");
+    await refuseAgent(ctx, userId);
     await ctx.components.workspace.setRole({ teamId: me.workspace.teamId, userId, role, by: me.userId });
     await writeAudit(ctx, { userId: me.userId, action: "user.role", resourceType: "user", resourceId: userId, detail: { role } });
   },
@@ -226,6 +236,8 @@ export const spaces = query({
 async function requireActiveEmployee(ctx: MutationCtx, userId: Id<"users">) {
   const target = await actorFor(ctx, userId);
   if (!target) throw new OneBaseError("الموظف غير مفعّل في مساحة العمل");
+  // Only managers are made here: an agent is never a space manager (plans/21 rule 6).
+  if (isAgentUser(target.user)) throw new OneBaseError("الوكيل لا يكون مدير مساحة");
   return target;
 }
 
@@ -302,6 +314,7 @@ export const overview = query({
     let active = 0;
     let pending = 0;
     for (const u of await ctx.db.query("users").collect()) {
+      if (isAgentUser(u)) continue; // employees only
       const s = statusOf(u);
       if (s === "pending") pending++;
       else if (s === "active" && (await ctx.components.workspace.role({ teamId: me.workspace.teamId, userId: u._id }))) active++;

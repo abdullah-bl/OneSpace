@@ -41,6 +41,8 @@ export const canIssue = internalQuery({
     if (userId === me.userId) throw new OneBaseError("غيّر كلمة مرورك من قائمتك: «تغيير كلمة المرور»");
     const user = await ctx.db.get(userId);
     if (!user) throw new Denied();
+    // plans/21: a member agent never signs in, so it never gets a password.
+    if (user.kind === "agent") throw new OneBaseError("الوكيل لا يدخل بكلمة مرور");
     if (statusOf(user) === "disabled") throw new OneBaseError("الحساب معطّل؛ أعد تفعيله أولاً");
     if (!user.email) throw new OneBaseError("لا بريد لهذا الحساب");
     return null;

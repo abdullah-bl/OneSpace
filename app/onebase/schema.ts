@@ -32,6 +32,9 @@ export default defineSchema({
     mustChangePassword: v.optional(v.boolean()), // an admin gave a temporary password; the app asks for a new one
     employeeNo: v.optional(v.string()),
     nationalId: v.optional(v.string()), // set by the workspace admin only; my_records matches on it (Phase 4)
+    // plans/21 §1: "agent" = a member agent («وكيل»): no email, no password, no SSO account, so it
+    // can never sign in (access.requireActive refuses it too). Missing = a person.
+    kind: v.optional(v.literal("agent")),
   })
     .index("email", ["email"])
     .index("by_status", ["status"])
@@ -433,6 +436,9 @@ export default defineSchema({
     noMemory: v.optional(v.boolean()), // «محادثة بلا ذاكرة»: no memory read or written in this chat (plans/09)
     memoryScannedAt: v.optional(v.number()), // how many user messages the suggestion pass has read
     agentDraft: v.optional(v.boolean()), // test runs use the agent's unpublished draft
+    // plans/21: a member agent's own thread for a task (userId = the agent). Read by whoever may view
+    // the task and by the agent's responsible person; only the agent writes in it (access.threadAllows).
+    agentWork: v.optional(v.boolean()),
     // UX redesign: a chat started inside a space belongs to it (listed on the space page, scoped
     // to it, with its instructions and file list as context). Still private to its owner.
     spaceId: v.optional(v.id("spaces")),
@@ -564,6 +570,7 @@ export default defineSchema({
     effort: v.optional(v.union(v.literal("auto"), v.literal("fast"), v.literal("deep"))), // thinking level picked in the composer (none = auto)
     userMessageId: v.optional(v.string()), // the question's own message: its attached files show on it
     handoffOf: v.optional(v.string()), // plans/16: the team message this turn works on (its author is told when it's done)
+    asAgent: v.optional(v.boolean()), // plans/21: runs as a member agent (userId is the agent's user row)
     steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))), // live step timeline (plans/07 §D)
     // Decision-model calls for this turn (plans/12): kind, time, the output or why code decided.
     decisions: v.optional(v.array(v.object({ kind: v.string(), ms: v.number(), ok: v.boolean(), why: v.optional(v.string()), out: v.optional(v.any()) }))),

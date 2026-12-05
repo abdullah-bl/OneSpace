@@ -172,7 +172,7 @@ function cleanText(s: string, max: number, what: string, required = false) {
 }
 
 /** Checks an admin-submitted config: tools only from the registry, sane limits, real shared spaces. */
-async function normalizeConfig(ctx: Ctx, workspaceId: Id<"workspaces">, c: AgentConfig): Promise<AgentConfig> {
+export async function normalizeConfig(ctx: Ctx, workspaceId: Id<"workspaces">, c: AgentConfig): Promise<AgentConfig> {
   const tools = [...new Set(c.allowedTools.map(String))];
   const unknown = tools.filter((t) => !Object.hasOwn(registry, t));
   if (unknown.length) throw new OneBaseError(`أدوات غير موجودة في السجل: ${unknown.join("، ")}`);
@@ -207,7 +207,7 @@ function changedFields(a: AgentConfig | undefined, b: AgentConfig): string {
   return (Object.keys(b) as (keyof AgentConfig)[]).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).join(",") || "none";
 }
 
-async function loadAgent(ctx: Ctx, agentId: string): Promise<Doc<"agents">> {
+export async function loadAgent(ctx: Ctx, agentId: string): Promise<Doc<"agents">> {
   const id = ctx.db.normalizeId("agents", agentId);
   const a = id ? await ctx.db.get(id) : null;
   if (!a) throw new Denied();
@@ -343,7 +343,8 @@ export const available = query({
     const me = await requireActive(ctx);
     const out = [];
     for (const a of await ctx.db.query("agents").collect()) {
-      if (!a.enabled || !a.live || !(await visibleTo(ctx, me.userId, a.live))) continue;
+      // A member agent («وكيل», plans/21) works as itself; it isn't picked as someone's assistant.
+      if (a.userId || !a.enabled || !a.live || !(await visibleTo(ctx, me.userId, a.live))) continue;
       out.push({
         _id: a._id,
         name: a.live.name,
@@ -374,9 +375,17 @@ export const list = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
     const rows = await ctx.db.query("agents").collect();
+    const names = new Map<string, string>();
+    for (const a of rows) {
+      if (!a.responsibleId || names.has(a.responsibleId)) continue;
+      const u = await ctx.db.get(a.responsibleId);
+      names.set(a.responsibleId, u?.name || u?.email || "—");
+    }
     return rows
       .map((a) => ({
         _id: a._id,
+        // plans/21: a member agent («وكيل»): its user row and the person answerable for it.
+        member: a.userId ? { userId: a.userId, responsibleId: a.responsibleId ?? null, responsibleName: a.responsibleId ? (names.get(a.responsibleId) ?? null) : null } : null,
         key: a.key ?? null,
         live: a.live ?? null,
         draft: a.draft ?? null,
@@ -510,6 +519,13 @@ export const setEnabled = mutation({
     if (!enabled && agent.isDefault) throw new OneBaseError("لا يمكن تعطيل الوكيل الافتراضي؛ اجعل وكيلاً آخر افتراضياً أولاً");
     if (agent.enabled === enabled) return;
     await ctx.db.patch(agent._id, { enabled, updatedAt: Date.now() });
+    // plans/21: disabling a member agent is its stop switch: its queued and running turns stop too.
+    if (!enabled && agent.userId) {
+      for (const t of await ctx.db.query("turns").withIndex("by_user", (q) => q.eq("userId", agent.userId!)).order("desc").take(200)) {
+        if (t.state === "queued") await ctx.db.patch(t._id, { state: "failed", error: "أُوقف الوكيل", finishedAt: Date.now(), label: undefined });
+        else if (t.state === "running") await ctx.db.patch(t._id, { stopRequested: true, label: "يتوقف…" });
+      }
+    }
     await writeAudit(ctx, { userId: me.userId, action: enabled ? "agent.enable" : "agent.disable", resourceType: "agent", resourceId: agent._id, detail: { name: (agent.live ?? agent.draft)?.name ?? null, version: agent.version } });
   },
 });
@@ -520,6 +536,7 @@ export const setDefault = mutation({
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
     if (!agent.live || !agent.enabled) throw new OneBaseError("انشر الوكيل وفعّله قبل جعله افتراضياً");
+    if (agent.userId) throw new OneBaseError("الوكيل العضو لا يكون المساعد الافتراضي");
     if (agent.live.visibility.kind !== "workspace") throw new OneBaseError("الوكيل الافتراضي يجب أن يكون متاحاً لكل مساحة العمل");
     if (agent.isDefault) return;
     const previous = await ctx.db.query("agents").withIndex("by_default", (q) => q.eq("isDefault", true)).collect();

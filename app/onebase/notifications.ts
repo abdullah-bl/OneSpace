@@ -23,7 +23,9 @@ export type NotifyKind =
   | "schedule.failed"
   | "schedule.stopped"
   | "chat.shared"
-  | "chat.handoff";
+  | "chat.handoff"
+  | "agent.waiting"
+  | "agent.skipped";
 
 /** Publishes one notification to `userId`. Internal helper; callers decide who may receive it. */
 export async function notify(
@@ -31,6 +33,8 @@ export async function notify(
   userId: Id<"users">,
   n: { kind: NotifyKind; title: string; body?: string; taskId?: Id<"tasks">; spaceId?: Id<"spaces">; threadId?: string; scheduleId?: string; dedupeKey?: string },
 ) {
+  // plans/21: a member agent has no feed (it never signs in); what concerns it reaches its responsible person.
+  if ((await ctx.db.get(userId))?.kind === "agent") return;
   const metadata: Record<string, string> = {};
   if (n.taskId) metadata.taskId = n.taskId;
   if (n.spaceId) metadata.spaceId = n.spaceId;

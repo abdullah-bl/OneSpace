@@ -20,7 +20,8 @@
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { actorFor, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, requireActive, taskRoleAllows, type Actor, type SpaceRole } from "./access";
+import { actorFor, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, requireActive, taskRoleAllows, type Actor, type SpaceRole } from "./access";
+import { wakeForTask } from "./agentMembers";
 import { writeAudit } from "./audit";
 import { notify, type NotifyKind } from "./notifications";
 import { taskLinkType, taskPriority, taskStatus } from "./schema";
@@ -310,7 +311,7 @@ export const assignees = query({
     for (const m of rows) {
       if (!canBeAssignee(await currentSpaceRole(ctx, m.userId, space))) continue;
       const u = await ctx.db.get(m.userId);
-      out.push({ userId: m.userId, name: u?.name ?? u?.email ?? null, role: m.role });
+      out.push({ userId: m.userId, name: u?.name ?? u?.email ?? null, role: m.role, agent: isAgentUser(u) });
     }
     return out;
   },
@@ -355,6 +356,8 @@ async function createAs(ctx: MutationCtx, me: Actor, { spaceId, title, body, ass
     const task = (await ctx.db.get(taskId))!;
     await writeAudit(ctx, { userId: me.userId, action: "task.assign", resourceType: "task", resourceId: taskId, spaceId: space._id, detail: { taskTitle: t, assigneeIds: assigneeIds.join(","), assigneeNames: await namesOf(ctx, assigneeIds), created: true } });
     await notifyMany(ctx, me, space, task, assigneeIds, "task.assigned", `مهمة جديدة: ${t}`, `أسندها إليك ${who(me)} في «${space.name}»`);
+    // plans/21: a member agent among the assignees starts on it, as itself.
+    await wakeForTask(ctx, me, task, assigneeIds);
     return taskId;
   }
 }
@@ -411,6 +414,7 @@ async function assignAs(ctx: MutationCtx, me: Actor, { taskId, assigneeIds: pick
       },
     });
     await notifyMany(ctx, me, space, task, added, "task.assigned", `أُسندت إليك مهمة: ${task.title}`, `أسندها إليك ${who(me)} في «${space.name}»`);
+    await wakeForTask(ctx, me, (await ctx.db.get(task._id))!, added);
   }
 }
 

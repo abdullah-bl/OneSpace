@@ -54,9 +54,13 @@ export const agentsTables = {
     createdBy: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
+    // plans/21 §1: a member agent («وكيل»): the user row it works as, and the person answerable for it.
+    userId: v.optional(v.id("users")),
+    responsibleId: v.optional(v.id("users")),
   })
     .index("by_key", ["key"])
-    .index("by_default", ["isDefault"]),
+    .index("by_default", ["isDefault"])
+    .index("by_user", ["userId"]),
 
   agentVersions: defineTable({
     agentId: v.id("agents"),
@@ -91,7 +95,13 @@ export const agentsTables = {
     undo: v.optional(v.any()), // ToolResult.undo, set by server code only
     undoneAt: v.optional(v.number()),
     baseVersion: v.optional(v.number()), // plans/18: the version of the output this edit is based on, set by server code only
+    // plans/21: asked for by a member agent (userId = the agent). Answered by its responsible person
+    // or a manager of approvalSpaceId (where the write lands), never by the agent; listed on «بانتظارك».
+    asAgent: v.optional(v.boolean()),
+    approvalSpaceId: v.optional(v.id("spaces")),
+    decidedBy: v.optional(v.id("users")),
   })
     .index("by_thread", ["threadId", "createdAt"])
-    .index("by_message", ["messageId"]),
+    .index("by_message", ["messageId"])
+    .index("by_agent_state", ["asAgent", "state"]),
 };

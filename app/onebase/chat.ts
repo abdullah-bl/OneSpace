@@ -22,10 +22,11 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { onCompleteArgs } from "onebase/components/work-queue";
-import { actorFor, assertCan, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isSharedThread, requireActive, requireUserId, roleAllows, taskRoleAllows, threadAllows, type ThreadUse } from "./access";
+import { actorFor, assertCan, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, isSharedThread, requireActive, requireUserId, roleAllows, taskRoleAllows, threadAllows, type Actor, type ThreadUse } from "./access";
 import { agentTools, effectiveScope, groundingOf, MAX_STEPS_LIMIT, MIN_STEPS, narrowByMentions, resolveAgent } from "./agents";
 import { notify } from "./notifications";
 import { mentionInChat } from "./mentions";
+import { canDecide, memberAgentOf, resolveMemberAgent, tellDeciders } from "./agentMembers";
 import { queueTurn } from "./lib/turns";
 import { threadMessages } from "./lib/threadMessages";
 import { aiConfig, chat, ToolCallCutError, type ChatMsg, type DecisionLog, type ToolSpec, primeAi, type UsageTrack } from "./ai";
@@ -681,7 +682,8 @@ export const messages = query({
     for (const p of await ctx.db.query("proposals").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect()) {
       if (!inWindow.has(p.messageId)) continue;
       if (!proposals.has(p.messageId)) proposals.set(p.messageId, []);
-      const shaped = { ...shapeProposal(p, now), mine: p.userId === me.userId, stale: false };
+      // plans/21: a member agent's proposal is answered by its responsible person or the target space's manager.
+      const shaped = { ...shapeProposal(p, now), mine: p.asAgent ? !!(await canDecide(ctx, me.userId, p)) : p.userId === me.userId, stale: false };
       // plans/18: the output moved on since this edit was proposed: «نفّذ» would be refused.
       const target = shaped.state === "pending" ? editTarget(p.tool, p.args) : null;
       const edited = target ? await readableArtifact(ctx, me.userId, target) : null;
@@ -997,6 +999,33 @@ export const handoff = mutation({
   },
 });
 
+/**
+ * plans/21: «@وكيل» in a shared chat hands the message to that member agent, the way a colleague's
+ * «خلّ المساعد يشتغل عليها» does (plans/16), except that the turn runs as the agent: its own role in
+ * the space, its own configuration and level. Only a person's message wakes an agent; one agent per
+ * message (one turn at a time in a chat); an agent that may only read the space can't take it.
+ */
+async function handToAgents(ctx: MutationCtx, me: Actor, meta: Doc<"threadMeta">, rowId: Id<"messageMeta">, messageId: string, text: string) {
+  if (isAgentUser(me.user)) return;
+  const row = await ctx.db.get(rowId);
+  if (!row?.team) return;
+  const to = row.team.to.map((t) => ({ ...t }));
+  for (const t of to) {
+    if (!isAgentUser(await ctx.db.get(t.userId))) continue;
+    const agent = await resolveMemberAgent(ctx, t.userId);
+    if ("error" in agent) throw new OneBaseError(`${agent.error}: لا يستطيع أخذ هذه الرسالة`);
+    if (!(await threadAllows(ctx, t.userId, meta, "write"))) throw new OneBaseError(`«${agent.config.name}» قارئ في هذه المساحة، فلا يعمل فيها`);
+    const author = me.user.name || me.user.email || "زميل";
+    const turnId = await queueTurn(ctx, { threadId: meta.threadId, userId: t.userId, text: `طلب ${author} مني: ${text}`.slice(0, MAX_QUESTION), agentId: agent.agentId, agentVersion: agent.version, handoffOf: messageId, skipLimit: true });
+    const turn = await ctx.db.get(turnId);
+    if (turn?.userMessageId) await ctx.db.insert("messageMeta", { messageId: turn.userMessageId, threadId: meta.threadId, userId: t.userId, citations: [], toolRuns: [], abstained: false, handoffOf: messageId });
+    Object.assign(t, { state: "assistant", at: Date.now(), turnId });
+    await writeAudit(ctx, { userId: t.userId, action: "agent.wake", resourceType: "thread", resourceId: meta.threadId, spaceId: meta.spaceId, detail: { by: me.userId, source: "mention", turnId } });
+    break;
+  }
+  await ctx.db.patch(rowId, { team: { to } });
+}
+
 export const send = mutation({
   // people: "@person" in a shared space's chat (mentions.mentionInChat): they're told this message's text only.
   // to: in a shared chat, a message naming people goes to them («team», the default) or also to the assistant.
@@ -1027,7 +1056,8 @@ export const send = mutation({
       const recipients = people?.length ? await teamRecipients(ctx, me.userId, meta, people) : [];
       if (people?.length && !recipients.length) throw new OneBaseError("من ذكرتهم لا يرون هذه المحادثة");
       const messageId = await ctx.components.chat.saveMessage({ threadId, role: "user", text: question });
-      await ctx.db.insert("messageMeta", { messageId, threadId, userId: me.userId, citations: [], toolRuns: [], abstained: false, team: { to: recipients.map((userId) => ({ userId, state: "pending" as const })) } });
+      const rowId = await ctx.db.insert("messageMeta", { messageId, threadId, userId: me.userId, citations: [], toolRuns: [], abstained: false, team: { to: recipients.map((userId) => ({ userId, state: "pending" as const })) } });
+      await handToAgents(ctx, me, meta, rowId, messageId, question);
       const firstMessage = meta.title === "محادثة جديدة";
       await ctx.db.patch(meta._id, { lastAt: Date.now(), ...(firstMessage ? { title: question.replace(/\s+/g, " ").slice(0, 60) } : {}) });
       if (people?.length) await mentionInChat(ctx, me, meta, people, question);
@@ -1215,12 +1245,15 @@ export const turnContext = internalQuery({
     // The asker's level (plans/08 §D) bounds the model, thinking, tools and splitting. An admin's
     // «جرّب الوكيل» run tests the agent as configured, so it isn't narrowed.
     const level = meta.test ? UNLIMITED : await levelOf(ctx, turn.userId);
-    const base = { turn: { state: turn.state, threadId: turn.threadId, userId: turn.userId, effort: turn.effort ?? "auto" }, level: { name: level.name, deep: level.deep, subagents: level.subagents, fastOnly: level.model === "fast" } };
+    // plans/21: a member agent's turn runs as the agent, with its own configuration (never the
+    // thread's picked or routed one) and its own level; every write it asks for waits for a person.
+    const asAgent = !!turn.asAgent;
+    const base = { asAgent, turn: { state: turn.state, threadId: turn.threadId, userId: turn.userId, effort: turn.effort ?? "auto" }, level: { name: level.name, deep: level.deep, subagents: asAgent ? 0 : level.subagents, fastOnly: level.model === "fast" } };
     // This question's @mentions, or the chat's last ones for a follow-up that names nothing.
     const { mentions } = await chatMentions(ctx, turn);
     // The agent, resolved now (an admin may have disabled or narrowed it since the question was sent).
     // The router's pick is resolved like a user's pick: enabled, published, visible to this user.
-    const agent = await resolveAgent(ctx, turn.userId, agentOverride ? { agentId: agentOverride } : meta);
+    const agent = asAgent ? await resolveMemberAgent(ctx, turn.userId) : await resolveAgent(ctx, turn.userId, agentOverride ? { agentId: agentOverride } : meta);
     if ("error" in agent) return { ...base, agentError: agent.error, agent: null, context: [], question: "", history: [], summary: null, compact: null, spaceIds: [] as string[], sharedSpaceId: null, fileIds: undefined, focused: false, asked: null, defaultAgentName: null, isDefaultAgent: false, titlePending: false, scheduled: false, afterRun: null, afterRunMissing: false, skill: null, memory: { on: false, autoSave: false } };
     // Scope = readable spaces right now ∩ the agent's data scope ∩ the thread's scope chips
     // (∩ what the question @mentions: narrowing only).
@@ -1242,8 +1275,14 @@ export const turnContext = internalQuery({
       context.push(`هذه محادثة مشتركة يقرؤها كل أعضاء المساحة، ويسأل فيها أكثر من موظف (اسم السائل قبل كل سؤال). السؤال الحالي من ${names.get(turn.userId) ?? "موظف"}. لا تذكر فيها شيئاً شخصياً عن أحد. إن طلب منك إبلاغ زميل أو تسليمه شيئاً فاستخدم notify_colleague، ولا تكتب «@اسم» في إجابتك فهي لا تصله.`);
     }
     // Memory (plans/09): the asker's index and the space's, unless the level or this chat turns it off.
-    const memory = !meta.test && !meta.noMemory && level.memory;
+    // A member agent keeps no memory of its own in this step.
+    const memory = !asAgent && !meta.test && !meta.noMemory && level.memory;
     if (memory) context.push(...(await memoryContext(ctx, turn.userId, meta, spaceIds)));
+    if (asAgent)
+      context.push(
+        `أنت «${agent.config.name}»، وكيل عضو في مساحة العمل، وتعمل باسمك أنت لا باسم أحد. ترى فقط المساحات التي أُضفت إليها. ` +
+          "كل إنشاء أو تعديل تطلبه بأداة يُعرض على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولا يُنفَّذ قبل ذلك: اطلبه بالأداة المناسبة، ثم اذكر في إجابتك ما ينتظر الموافقة.",
+      );
     // Skills (plans/09 §2): one line each, mine and the chat's space's; use_skill loads one.
     if (!meta.test) {
       const here = threadSpaceId(ctx, meta);
@@ -1397,11 +1436,15 @@ export const stop = mutation({
   args: { threadId: v.string() },
   handler: async (ctx, { threadId }) => {
     const me = await requireActive(ctx);
-    const meta = await useThread(ctx, me.userId, threadId, "write");
+    // A member agent's own thread is read-only to people; its responsible person may still stop it.
+    const meta = await useThread(ctx, me.userId, threadId, "read");
     const turn = await ctx.db.query("turns").withIndex("by_thread", (q) => q.eq("threadId", threadId)).order("desc").first();
+    // In a shared chat: the person who asked, or whoever manages the chat. A member agent's turn:
+    // also the person responsible for it (plans/21). Everyone else needs write access, turn or not.
+    const responsible = !!turn?.asAgent && (await memberAgentOf(ctx, turn.userId))?.responsibleId === me.userId;
+    if (!responsible && !(await threadAllows(ctx, me.userId, meta, "write"))) throw new Denied();
     if (!turn || (turn.state !== "queued" && turn.state !== "running")) return { stopped: false };
-    // In a shared chat: the person who asked, or whoever manages the chat.
-    if (turn.userId !== me.userId && !(await canManageThread(ctx, me.userId, meta))) throw new OneBaseError("هذه إجابة لسؤال زميلك");
+    if (turn.userId !== me.userId && !responsible && !(await canManageThread(ctx, me.userId, meta))) throw new OneBaseError("هذه إجابة لسؤال زميلك");
     if (turn.state === "queued") {
       await ctx.db.patch(turn._id, { state: "failed", error: STOPPED_BEFORE_START, finishedAt: Date.now(), label: undefined });
     } else {
@@ -1455,7 +1498,7 @@ export const finishTurn = internalMutation({
     abstained: v.boolean(),
     usage: v.optional(v.object({ prompt: v.number(), completion: v.number() })),
     touched: v.array(v.object({ spaceId: v.string(), files: v.array(v.string()) })),
-    proposals: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.optional(v.number()), baseVersion: v.optional(v.number()) }))),
+    proposals: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.optional(v.number()), baseVersion: v.optional(v.number()), approvalSpaceId: v.optional(v.string()) }))),
     /** Tier-1 actions that already ran in this turn (my personal space only): recorded with their undo. */
     autoRuns: v.optional(
       v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), result: v.string(), display: v.optional(v.string()), artifactIds: v.array(v.string()), undo: v.any(), spaceIds: v.array(v.string()) })),
@@ -1495,11 +1538,18 @@ export const finishTurn = internalMutation({
       const team = await ctx.db.query("messageMeta").withIndex("by_message", (q) => q.eq("messageId", turn.handoffOf!)).unique();
       if (team && team.userId !== turn.userId && (await threadAllows(ctx, team.userId, meta, "read"))) {
         const who = (await namesOf(ctx, [turn.userId])).get(turn.userId) ?? "زميل";
-        await notify(ctx, team.userId, { kind: "chat.handoff", title: `أنجز المساعد طلبك الذي سلّمه ${who}`, body: `«${meta.title}»`, threadId: turn.threadId, ...(meta.spaceId ? { spaceId: meta.spaceId } : {}) });
+        const title = turn.asAgent ? `أنجز ${who} طلبك` : `أنجز المساعد طلبك الذي سلّمه ${who}`;
+        await notify(ctx, team.userId, { kind: "chat.handoff", title, body: `«${meta.title}»`, threadId: turn.threadId, ...(meta.spaceId ? { spaceId: meta.spaceId } : {}) });
       }
     }
+    const waiting: { label: string; approvalSpaceId?: Id<"spaces"> }[] = [];
     for (const p of a.proposals ?? []) {
+      // plans/21: where a member agent's write lands decides who besides its responsible person answers it.
+      const approvalSpaceId = turn.asAgent && p.approvalSpaceId ? (ctx.db.normalizeId("spaces", p.approvalSpaceId) ?? undefined) : undefined;
+      if (turn.asAgent) waiting.push({ label: p.label, approvalSpaceId });
       await ctx.db.insert("proposals", {
+        ...(turn.asAgent ? { asAgent: true } : {}),
+        ...(approvalSpaceId ? { approvalSpaceId } : {}),
         threadId: turn.threadId,
         userId: turn.userId,
         messageId,
@@ -1566,6 +1616,7 @@ export const finishTurn = internalMutation({
       });
     }
     if (turn.scheduleId) await scheduledDone(ctx, turn, a.text, a.proposals?.length ?? 0);
+    if (turn.asAgent) await tellDeciders(ctx, turn.userId, waiting);
     return messageId;
   },
 });
@@ -1759,7 +1810,7 @@ export const runTurn = internalAction({
       sharedSpaceId: (c.sharedSpaceId as Id<"spaces"> | null) ?? undefined,
     };
     const toolRuns: { name: string; label: string; args: unknown; ok: boolean; summary: string }[] = [];
-    const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number }[] = [];
+    const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number; approvalSpaceId?: string }[] = [];
     // plans/18: an edit is based on the output as this answer found it, or as this answer last saved it.
     const savedHere = new Map<string, number>();
     const baseVersionOf = async (tool: AppTool, args: unknown): Promise<number | undefined> => {
@@ -1807,8 +1858,8 @@ export const runTurn = internalAction({
         ...(parts.length ? { parts: parts.map(({ usage: _, ...p }) => p) } : {}),
         ...(decisions.length ? { decisions: plain(decisions) } : {}),
         question: c.question.slice(0, 500),
-        // Nobody watches a scheduled run: its proposals wait a day for the owner's "نفّذ".
-        expiresAt: Date.now() + (c.scheduled ? Math.max(proposalTtl(), SCHEDULED_PROPOSAL_TTL) : proposalTtl()),
+        // Nobody watches a scheduled run or a member agent's work: their proposals wait a day.
+        expiresAt: Date.now() + (c.scheduled || c.asAgent ? Math.max(proposalTtl(), SCHEDULED_PROPOSAL_TTL) : proposalTtl()),
       });
       // The answer is saved and shown; now fold the oldest messages into the chat's summary.
       if (c.compact) await compactThread(ctx, c.turn.threadId, c.compact, turnId);
@@ -2055,7 +2106,7 @@ export const runTurn = internalAction({
         // because it only touches my personal space (tier 1, undoable), or a read (tier 0).
         // A write's tier is decided after this step's reads run ("write" until then), so data a read in
         // the same step brings from a sensitive space counts (tiers.resolve).
-        type Plan = { tc: (typeof res.toolCalls)[number]; tool?: AppTool; kind: "refused" | "proposal" | "auto" | "read" | "write"; content?: string; tier?: Tier };
+        type Plan = { tc: (typeof res.toolCalls)[number]; tool?: AppTool; kind: "refused" | "proposal" | "auto" | "read" | "write"; content?: string; tier?: Tier; approvalSpaceId?: string };
         const plans: Plan[] = [];
         // The ids the model was shown (prompt, question, tool results), to put back one it mistyped.
         const shownIds = idsIn(messages.filter((m) => m.role !== "assistant").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))));
@@ -2119,14 +2170,11 @@ export const runTurn = internalAction({
         for (const p of plans) {
           if (p.kind !== "write") continue;
           const { tc, tool } = p as { tc: Plan["tc"]; tool: AppTool };
-          const resolved: Resolution = await ctx.runQuery(internal.tiers.resolve, {
-            userId,
-            tool: tool.name,
-            args: plain(tc.args),
-            scopeSpaceIds: c.spaceIds,
-            threadId: c.turn.threadId,
-            read: { spaceIds: [...readSpaceIds], fileIds: [...readFiles] },
-          });
+          const call = { userId, tool: tool.name, args: plain(tc.args), scopeSpaceIds: c.spaceIds, threadId: c.turn.threadId, read: { spaceIds: [...readSpaceIds], fileIds: [...readFiles] } };
+          // plans/21: a member agent's write also names where it lands (its manager may answer it).
+          const landing = c.asAgent ? await ctx.runQuery(internal.tiers.resolveWithTarget, call) : null;
+          const resolved: Resolution = landing ? landing.res : await ctx.runQuery(internal.tiers.resolve, call);
+          if (landing?.target) p.approvalSpaceId = landing.target;
           // The person can't do this at all (a reader, a target that isn't there, a placement rule,
           // data from a sensitive space they don't manage): no card that could only fail at «نفّذ»
           // (or leak); the model hears why and tells them.
@@ -2144,7 +2192,8 @@ export const runTurn = internalAction({
           if (tool.name === "create_skill" && tier === 1 && !asksForSkill(c.question)) tier = 2;
           // plans/16: messages a colleague at once only when the request asks to tell someone.
           if (tool.name === "notify_colleague" && tier === 1 && !asksToNotify(c.question)) tier = 2;
-          p.kind = tier === 1 && autoRunEnabled() ? "auto" : "proposal";
+          // plans/21: a member agent's writes never run on their own in this step, whatever the tier.
+          p.kind = tier === 1 && autoRunEnabled() && !c.asAgent ? "auto" : "proposal";
           p.tier = tier;
         }
         for (const [k, p] of plans.entries()) {
@@ -2169,8 +2218,10 @@ export const runTurn = internalAction({
             }
           } else if (p.kind === "proposal") {
             // Write tools that touch shared or sensitive places never run from the model's say-so.
-            proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args) });
-            content = "عُرض هذا الإجراء على المستخدم ليؤكده بزر «نفّذ»، ولم يُنفَّذ بعد. أخبره بجملة أو جملتين بما سيحدث إن أكّده، بصيغة المستقبل. لا تصف ناتجه ولا محتواه كأنه موجود (لا «الملف يحتوي…» ولا «أنشأت…»)، فقد لا يُنفَّذ أو يفشل.";
+            proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) });
+            content = c.asAgent
+              ? "عُرض هذا الإجراء على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولم يُنفَّذ بعد. اذكر بجملة ما سيحدث إن وافق، بصيغة المستقبل، ولا تصف ناتجه كأنه موجود."
+              : "عُرض هذا الإجراء على المستخدم ليؤكده بزر «نفّذ»، ولم يُنفَّذ بعد. أخبره بجملة أو جملتين بما سيحدث إن أكّده، بصيغة المستقبل. لا تصف ناتجه ولا محتواه كأنه موجود (لا «الملف يحتوي…» ولا «أنشأت…»)، فقد لا يُنفَّذ أو يفشل.";
             toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: "بانتظار تأكيد المستخدم" });
           } else if (p.kind === "auto") {
             if (tool!.name === "run_analysis" && sandboxRuns >= MAX_SANDBOX_RUNS) {
@@ -2203,7 +2254,10 @@ export const runTurn = internalAction({
       }
       answer = stripMarkup(answer);
       if (!answer && autoRuns.length) answer = autoRuns.map((r) => `✅ ${r.display ?? r.label.replace(/…$/, "")}`).join("\n");
-      if (!answer && proposals.length) answer = `اقترحتُ ما يلي، ولن يُنفَّذ إلا إذا ضغطت «نفّذ»: ${proposals.map((p) => p.label.replace(/…$/, "")).join("، ")}.`;
+      if (!answer && proposals.length)
+        answer = c.asAgent
+          ? `ينتظر موافقة المسؤول: ${proposals.map((p) => p.label.replace(/…$/, "")).join("، ")}.`
+          : `اقترحتُ ما يلي، ولن يُنفَّذ إلا إذا ضغطت «نفّذ»: ${proposals.map((p) => p.label.replace(/…$/, "")).join("، ")}.`;
       const abstained = !proposals.length && !autoRuns.length && (!answer || (ABSTAIN_RE.test(answer) && !/\[\d+\]/.test(answer)));
       await finish(answer || ABSTAIN_TEXT, abstained);
       if (c.titlePending) await nameThread(ctx, c.turn.threadId, c.question, answer, turnId);
@@ -2361,7 +2415,7 @@ async function runPart(
               threadId: pc.turn.threadId,
               read: { spaceIds: [...partRead], fileIds: [...new Set(o.sources.map((s) => s.fileId))] },
             });
-            if (tier !== 1 || !autoRunEnabled() || (tc.args as any)?.__invalid !== undefined) return "لا يُنفَّذ هذا الإجراء داخل جزء: يحتاج تأكيد الموظف. اكتب نتيجتك مما لديك.";
+            if (pc.asAgent || tier !== 1 || !autoRunEnabled() || (tc.args as any)?.__invalid !== undefined) return "لا يُنفَّذ هذا الإجراء داخل جزء: يحتاج تأكيد الموظف. اكتب نتيجتك مما لديك.";
             if (sandboxRuns >= 2) return "بلغ هذا الجزء حدّ التشغيلات. اكتب نتيجتك مما لديك.";
             sandboxRuns++;
             try {
@@ -2508,9 +2562,14 @@ export const claimProposal = internalMutation({
   handler: async (ctx, { proposalId, userId }) => {
     const id = ctx.db.normalizeId("proposals", proposalId);
     const p = id ? await ctx.db.get(id) : null;
-    if (!p || p.userId !== userId || !(await actorFor(ctx, userId))) return { denied: true as const };
+    if (!p) return { denied: true as const };
+    // plans/21: a member agent's proposal is pressed by its responsible person or the target space's
+    // manager, and runs as the agent (its permissions, checked again now), never as the one pressing.
+    if (p.asAgent ? !(await canDecide(ctx, userId, p)) : p.userId !== userId || !(await actorFor(ctx, userId))) return { denied: true as const };
+    const by = userId;
+    const runAs = p.userId;
     const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", p.threadId)).unique();
-    if (!meta || !(await threadAllows(ctx, userId, meta, "write"))) return { denied: true as const };
+    if (!meta || !(await threadAllows(ctx, runAs, meta, "write"))) return p.asAgent ? { error: "لم يعد الوكيل يكتب في هذه المحادثة" } : { denied: true as const };
     const now = Date.now();
     if (p.state !== "pending") return { error: p.state === "running" || p.state === "executed" ? "نُفّذ هذا الإجراء من قبل" : "لم يعد هذا الإجراء قابلاً للتنفيذ" };
     if (now > p.expiresAt) {
@@ -2519,28 +2578,29 @@ export const claimProposal = internalMutation({
     }
     const fail = async (reason: string) => {
       await ctx.db.patch(p._id, { state: "failed", decidedAt: now, result: reason });
-      await writeAudit(ctx, { userId, action: "ai.confirm", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, ok: false, reason, agentId: p.agentId ?? null } });
+      await writeAudit(ctx, { userId: runAs, action: "ai.confirm", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, ok: false, reason, agentId: p.agentId ?? null, ...(p.asAgent ? { approvedBy: by } : {}) } });
       return { error: reason };
     };
-    // The proposal's agent must still be the thread's agent and still allow the tool.
-    const agent = await resolveAgent(ctx, userId, { agentId: p.agentId ?? meta.agentId, agentDraft: p.agentDraft });
+    // The proposal's agent must still be the thread's agent and still allow the tool. A member
+    // agent: still running (the stop switch), published, and its account active.
+    const agent = p.asAgent ? await resolveMemberAgent(ctx, runAs) : await resolveAgent(ctx, userId, { agentId: p.agentId ?? meta.agentId, agentDraft: p.agentDraft });
     if ("error" in agent) return await fail(agent.error);
     if ((agent.agentId ?? undefined) !== (p.agentId ?? undefined)) return await fail("تغيّر وكيل المحادثة منذ الاقتراح");
     const tool = Object.hasOwn(registry, p.tool) ? registry[p.tool] : undefined;
-    const memoryTool = PERSONAL_TOOLS.includes(p.tool) || (MEMORY_TOOLS.includes(p.tool) && (await memoryOn(ctx, userId, meta)));
+    const memoryTool = PERSONAL_TOOLS.includes(p.tool) || (!p.asAgent && MEMORY_TOOLS.includes(p.tool) && (await memoryOn(ctx, userId, meta)));
     if (!tool || !tool.requiresConfirmation || !(memoryTool || agentTools(agent.config).includes(p.tool))) return await fail("هذه الأداة لم تعد متاحة لهذا الوكيل");
     if (isSharedThread(meta) && SHARED_CHAT_BLOCKED.has(p.tool)) return await fail("هذه الأداة لا تعمل في المحادثة المشتركة");
     // plans/18: an edit runs only on the version it was based on (the write checks again, atomically).
     const target = editTarget(p.tool, p.args);
     if (target) {
-      const art = await readableArtifact(ctx, userId, target);
+      const art = await readableArtifact(ctx, runAs, target);
       if (!art) return await fail("المخرج لم يعد موجوداً أو لا تملك صلاحية الوصول إليه");
       if (p.baseVersion === undefined) return await fail("لم يُحفظ شيء: هذا الاقتراح لا يذكر النسخة التي بُني عليها. اطلبه من جديد.");
       if (p.baseVersion !== art.currentVersion) return await fail(staleText(art));
     }
-    const scope = await effectiveScope(ctx, userId, agent.config.dataScope, meta.scope);
-    await ctx.db.patch(p._id, { state: "running", decidedAt: now });
-    return { baseVersion: p.baseVersion, proposal: { id: p._id, tool: p.tool, args: p.args, threadId: p.threadId, agentId: p.agentId ?? null }, spaceIds: scope.spaceIds as string[], fileIds: scope.fileIds, sharedSpaceId: isSharedThread(meta) ? (meta.spaceId as string) : null };
+    const scope = await effectiveScope(ctx, runAs, agent.config.dataScope, meta.scope);
+    await ctx.db.patch(p._id, { state: "running", decidedAt: now, ...(p.asAgent ? { decidedBy: by } : {}) });
+    return { runAs: runAs as string, baseVersion: p.baseVersion, proposal: { id: p._id, tool: p.tool, args: p.args, threadId: p.threadId, agentId: p.agentId ?? null }, spaceIds: scope.spaceIds as string[], fileIds: scope.fileIds, sharedSpaceId: isSharedThread(meta) ? (meta.spaceId as string) : null };
   },
 });
 
@@ -2558,7 +2618,7 @@ async function moveLaterEdits(ctx: MutationCtx, done: Doc<"proposals">, version:
 }
 
 export const finishProposal = internalMutation({
-  args: { proposalId: v.id("proposals"), ok: v.boolean(), result: v.string(), display: v.optional(v.string()), artifactIds: v.array(v.string()), spaceIds: v.array(v.string()), version: v.optional(v.number()) },
+  args: { proposalId: v.id("proposals"), ok: v.boolean(), result: v.string(), display: v.optional(v.string()), artifactIds: v.array(v.string()), spaceIds: v.array(v.string()), version: v.optional(v.number()), by: v.optional(v.id("users")) },
   handler: async (ctx, a) => {
     const p = await ctx.db.get(a.proposalId);
     if (!p || p.state !== "running") return null;
@@ -2569,7 +2629,12 @@ export const finishProposal = internalMutation({
     if (a.ok && tool?.answerAfterRun) {
       // The output is data (e.g. a pandas dump), not an answer: the agent reads it and replies to the
       // request. The raw output stays on the proposal card.
-      await queueTurn(ctx, { threadId: p.threadId, userId: p.userId, text: "", agentId: p.agentId, agentVersion: p.agentVersion, saveUser: false, skipLimit: true, afterProposal: p._id });
+      try {
+        await queueTurn(ctx, { threadId: p.threadId, userId: p.userId, text: "", agentId: p.agentId, agentVersion: p.agentVersion, saveUser: false, skipLimit: true, afterProposal: p._id });
+      } catch (e) {
+        // A member agent stopped or at its daily ceiling: the action ran; its reading of the output waits.
+        if (!p.asAgent) throw e;
+      }
     } else {
       // The outcome joins the thread, so the owner (and the model on the next turn) sees what happened.
       // The user reads the tool's display line; the model also gets the full result (ids) in its history.
@@ -2590,7 +2655,8 @@ export const finishProposal = internalMutation({
     }
     const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", p.threadId)).unique();
     if (meta) await ctx.db.patch(meta._id, { lastAt: Date.now() });
-    const detail = { tool: p.tool, ok: a.ok, agentId: p.agentId ?? null, agentVersion: p.agentVersion ?? null, artifacts: a.artifactIds.join(",") || null };
+    // Audit rows name who acted: the member agent (plans/21), with the person who approved it.
+    const detail = { tool: p.tool, ok: a.ok, agentId: p.agentId ?? null, agentVersion: p.agentVersion ?? null, artifacts: a.artifactIds.join(",") || null, ...(p.asAgent && a.by ? { approvedBy: a.by } : {}) };
     if (!a.spaceIds.length) await writeAudit(ctx, { userId: p.userId, action: "ai.confirm", resourceType: "proposal", resourceId: p._id, detail });
     for (const sid of a.spaceIds) {
       const spaceId = ctx.db.normalizeId("spaces", sid);
@@ -2611,9 +2677,11 @@ export const confirmProposal = action({
     if ("error" in claim) throw new OneBaseError(claim.error!);
     const { proposal } = claim;
     const tool = registry[proposal.tool]!;
+    // Runs as the proposal's owner: me, or (plans/21) the member agent whose proposal I answered.
+    const runAs = claim.runAs as Id<"users">;
     const tctx: ToolContext = {
       ctx,
-      userId,
+      userId: runAs,
       scopeSpaceIds: claim.spaceIds as Id<"spaces">[],
       scopeFileIds: claim.fileIds,
       threadId: proposal.threadId,
@@ -2640,7 +2708,7 @@ export const confirmProposal = action({
       ok = false;
       result = err instanceof Error ? err.message.replace(/^.*Uncaught (OneBaseError: )?/, "") : String(err);
     }
-    await ctx.runMutation(internal.chat.finishProposal, { proposalId: proposal.id, ok, result, display, artifactIds, spaceIds, version });
+    await ctx.runMutation(internal.chat.finishProposal, { proposalId: proposal.id, ok, result, display, artifactIds, spaceIds, version, by: userId });
     return { ok, result, artifactIds };
   },
 });
@@ -2715,10 +2783,16 @@ export const cancelProposal = mutation({
     const me = await requireActive(ctx);
     const id = ctx.db.normalizeId("proposals", proposalId);
     const p = id ? await ctx.db.get(id) : null;
-    if (!p || p.userId !== me.userId) throw new Denied();
-    await useThread(ctx, me.userId, p.threadId, "write");
+    if (!p) throw new Denied();
+    // plans/21: a member agent's proposal is cancelled by whoever may answer it («ألغِ» on «بانتظارك»).
+    if (p.asAgent) {
+      if (!(await canDecide(ctx, me.userId, p))) throw new Denied();
+    } else {
+      if (p.userId !== me.userId) throw new Denied();
+      await useThread(ctx, me.userId, p.threadId, "write");
+    }
     if (p.state !== "pending") throw new OneBaseError("لم يعد هذا الإجراء بانتظار التأكيد");
-    await ctx.db.patch(p._id, { state: "cancelled", decidedAt: Date.now() });
-    await writeAudit(ctx, { userId: me.userId, action: "ai.cancel", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, agentId: p.agentId ?? null } });
+    await ctx.db.patch(p._id, { state: "cancelled", decidedAt: Date.now(), ...(p.asAgent ? { decidedBy: me.userId } : {}) });
+    await writeAudit(ctx, { userId: me.userId, action: "ai.cancel", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, agentId: p.agentId ?? null, ...(p.asAgent ? { agentUserId: p.userId } : {}) } });
   },
 });
