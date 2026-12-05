@@ -11,6 +11,7 @@ import { en } from "../src/i18n/en";
 import { getLang, say, setLang, t, tn, toolLabel } from "../src/i18n";
 import { arabic, keyed, msg, unkey, wordIn } from "../src/i18n/msg";
 import { tools } from "../onebase/tools";
+import ts from "typescript";
 
 // Arabic has plural forms English doesn't use; English needs `.one` and `.other` of each count.
 const ARABIC_ONLY_PLURAL = /\.(zero|two|few|many)$/;
@@ -186,5 +187,120 @@ describe("server text", () => {
       expect(ARABIC.test(toolLabel(tool.name, tool.label))).toBe(false);
     }
     expect(toolLabel("made_by_someone", "يعمل…")).toBe("يعمل…");
+  });
+});
+
+// ---- Step 3: no new server text a person reads stays Arabic-only ----
+//
+// Every Arabic string literal in app/onebase is either a dictionary key now, or text only the model
+// (or a visitor without an account, or a stored record) reads. Model-only text is told apart in
+// three ways, and anything else fails here:
+//  1. by its place in the code: a regex or text matching (`.replace`, `.includes`, `===`, `case`),
+//     a tool's `description`/`parameters`, a `content` the model reads, a tool's `label` (worded by
+//     its `tool.<name>` key), or a constant named as a prompt (…PROMPT, …NOTE, …NUDGE, …RULE, …HINT);
+//  2. by its file, when the whole file speaks to the model or to visitors (MODEL_FILES);
+//  3. by a count per file of what is left in files that mix both (MODEL_TEXT_LEFT): refusals the
+//     model reads to correct its call, tool results, prompt lines inside code, names stored in the
+//     database. A new Arabic literal raises its file's count and fails: key it if a person reads it
+//     (msg/keyed, src/i18n/parts/srv*.ts), or raise the count if only the model does.
+
+const MODEL_FILES: Record<string, string> = {
+  "lib/arabic.ts": "folds Arabic letters and digits in what people type, for search",
+  "router.ts": "the router's prompt and the agent list it reads",
+  "lib/platformSkills.ts": "built-in skills: instructions for the model",
+  "lib/chatSummary.ts": "the summary prompt; the screen titles its sections from the dictionaries",
+  "tools/validate.ts": "what the model must fix in its call",
+  "lib/paths.ts": "plans/20 path refusals the model reads (refusalFor)",
+  "workspaceTree.ts": "the path tree as the model lists it",
+  "publicationsHttp.ts": "public pages for visitors, who have no account language",
+  "pageLive.ts": "replies to a published page's own script, for its visitors",
+};
+
+// prettier-ignore
+const MODEL_TEXT_LEFT: Record<string, number> = {
+  "admin.ts": 4, "agentDrafts.ts": 6, "agentMembers.ts": 6, "agents.ts": 14, "analysis.ts": 2, "apps.ts": 59,
+  "artifacts.ts": 26, "auth.config.ts": 1, "chat.ts": 121, "connectorAuth.ts": 6, "dataSources.ts": 32,
+  "decisions.ts": 16, "delegations.ts": 29, "documents.ts": 2, "documentsHttp.ts": 5, "http.ts": 4,
+  "lasting.ts": 25, "lib/appFiles.ts": 18, "lib/appHandler.ts": 8, "lib/browserTest.ts": 6,
+  "lib/chunk.ts": 2, "lib/connectorTools.ts": 20, "lib/delegationRules.ts": 2, "lib/docxTemplate.ts": 5,
+  "lib/extract.ts": 5, "lib/inputLimit.ts": 1, "lib/levels.ts": 1, "lib/oauth.ts": 1,
+  "lib/sandboxClient.ts": 3, "lib/skillImport.ts": 2, "lib/sourceQuery.ts": 6, "lib/tabular.ts": 14,
+  "lists.ts": 26, "madeTools.ts": 18, "memory.ts": 10, "mentions.ts": 1, "palette.ts": 1, "pdf.ts": 3,
+  "providers.ts": 7, "publications.ts": 16, "recordSources.ts": 1, "schedules.ts": 2, "skills.ts": 28,
+  "tasks.ts": 20, "templates.ts": 7, "tiers.ts": 2, "tools/ask_person.ts": 1, "tools/connect.ts": 7,
+  "tools/create_artifact.ts": 1, "tools/export_document.ts": 3, "tools/fill_template.ts": 5,
+  "tools/general.ts": 33, "tools/notify_colleague.ts": 1, "tools/propose_record_set.ts": 5,
+  "tools/publish_output.ts": 3, "tools/read_file.ts": 1, "tools/recall.ts": 2, "tools/run_analysis.ts": 26,
+  "tools/run_tool.ts": 17, "tools/test_app.ts": 22, "tools/update_artifact.ts": 1, "tools/use_skill.ts": 3,
+  "tools/wait_until.ts": 1, "tools/write_app.ts": 12, "triggers.ts": 7,
+};
+
+function serverFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    if (statSync(p).isDirectory()) return n === "_generated" ? [] : serverFiles(p);
+    return n.endsWith(".ts") ? [p] : [];
+  });
+}
+
+const MODEL_NAME = /PROMPT|NOTE|NUDGE|RULE|HINT/;
+const TEXT_CALL = /\.(replace|replaceAll|split|includes|startsWith|endsWith|test|match|indexOf|normalize|trim)$|^RegExp$/;
+const MODEL_PROPS = new Set(["description", "parameters", "content"]);
+
+/** Whether a literal's place in the code says only the model (or text matching) reads it. */
+function modelOnlyPlace(n: ts.Node, sf: ts.SourceFile, toolFile: boolean): boolean {
+  for (let p: ts.Node | undefined = n.parent; p; p = p.parent) {
+    if (ts.isPropertyAssignment(p)) {
+      const k = p.name.getText(sf).replace(/["']/g, "");
+      if (MODEL_PROPS.has(k) || (toolFile && k === "label")) return true;
+    }
+    if (ts.isBinaryExpression(p) && (p.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken || p.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken)) return true;
+    if (ts.isCaseClause(p)) return true;
+    if (ts.isCallExpression(p) && TEXT_CALL.test(p.expression.getText(sf))) return true;
+    if (ts.isVariableDeclaration(p) && MODEL_NAME.test(p.name.getText(sf))) return true;
+  }
+  return false;
+}
+
+/** The Arabic literals of each server file that nothing above marks as model-only. */
+function arabicLeft(): Record<string, string[]> {
+  const ROOT = join(import.meta.dir, "../onebase");
+  const out: Record<string, string[]> = {};
+  for (const file of serverFiles(ROOT)) {
+    const rel = relative(ROOT, file);
+    if (rel in MODEL_FILES) continue;
+    const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (n: ts.Node) => {
+      if (ts.isRegularExpressionLiteral(n)) return;
+      if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateExpression(n)) {
+        const text = ts.isTemplateExpression(n) ? [n.head.text, ...n.templateSpans.map((s) => s.literal.text)].join("") : n.text;
+        if (ARABIC.test(text) && !modelOnlyPlace(n, sf, rel.startsWith("tools/"))) {
+          (out[rel] ??= []).push(`${rel}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: ${text.slice(0, 80)}`);
+        }
+        if (!ts.isTemplateExpression(n)) return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+  }
+  return out;
+}
+
+describe("server code", () => {
+  const left = arabicLeft();
+  if (process.env.PRINT_MODEL_TEXT_LEFT) console.log(JSON.stringify(Object.fromEntries(Object.entries(left).map(([f, xs]) => [f, xs.length]).sort())));
+
+  test("no new Arabic text a person could read: key it, or (model-only) raise its file's count", () => {
+    const over = Object.entries(left).filter(([f, xs]) => xs.length > (MODEL_TEXT_LEFT[f] ?? 0));
+    expect(over.map(([f, xs]) => `${f}: ${xs.length} (allowed ${MODEL_TEXT_LEFT[f] ?? 0})\n  ${xs.join("\n  ")}`)).toEqual([]);
+  });
+
+  test("the counts are not stale (lower a file's count when its text is keyed)", () => {
+    const stale = Object.entries(MODEL_TEXT_LEFT).filter(([f, n]) => (left[f]?.length ?? 0) < n);
+    expect(stale.map(([f, n]) => `${f}: ${left[f]?.length ?? 0} < ${n}`)).toEqual([]);
+  });
+
+  test("the model-only files exist", () => {
+    for (const f of Object.keys(MODEL_FILES)) expect(statSync(join(import.meta.dir, "../onebase", f)).isFile()).toBe(true);
   });
 });
