@@ -7,6 +7,7 @@
 // cleaned (no "..", no absolute paths), binaries are skipped, and nothing here runs or fetches.
 
 import { inflateRawSync } from "node:zlib";
+import { keyed, msg } from "./say";
 
 export type ImportedFile = { name: string; kind: "script" | "reference" | "example"; content: string };
 export type ImportedSkill = {
@@ -65,7 +66,7 @@ export function frontMatter(text: string): { meta: Record<string, string>; body:
 
 /** The entries of a zip, each read only when asked and only up to the limits. */
 export function readZip(bytes: Uint8Array): { path: string; size: number; read: () => Uint8Array }[] {
-  if (bytes.length > IMPORT_LIMITS.zipBytes) throw new SkillImportError(`الملف أكبر من ${IMPORT_LIMITS.zipBytes / 1024 / 1024} م.ب`);
+  if (bytes.length > IMPORT_LIMITS.zipBytes) throw new SkillImportError(keyed(msg("srv.skillImport.fileTooBigMb", { n: IMPORT_LIMITS.zipBytes / 1024 / 1024 })));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) {
@@ -74,12 +75,12 @@ export function readZip(bytes: Uint8Array): { path: string; size: number; read: 
       break;
     }
   }
-  if (eocd < 0) throw new SkillImportError("ملف zip غير صالح");
+  if (eocd < 0) throw new SkillImportError(keyed(msg("srv.skillImport.badZip")));
   const count = view.getUint16(eocd + 10, true);
   let p = view.getUint32(eocd + 16, true);
   const out = [];
   for (let n = 0; n < count; n++) {
-    if (p + 46 > bytes.length || view.getUint32(p, true) !== 0x02014b50) throw new SkillImportError("ملف zip غير صالح");
+    if (p + 46 > bytes.length || view.getUint32(p, true) !== 0x02014b50) throw new SkillImportError(keyed(msg("srv.skillImport.badZip")));
     const method = view.getUint16(p + 10, true);
     const compSize = view.getUint32(p + 20, true);
     const size = view.getUint32(p + 24, true);
@@ -93,14 +94,14 @@ export function readZip(bytes: Uint8Array): { path: string; size: number; read: 
       path,
       size,
       read: () => {
-        if (size > IMPORT_LIMITS.entryBytes) throw new SkillImportError(`${path}: أكبر من المسموح`);
+        if (size > IMPORT_LIMITS.entryBytes) throw new SkillImportError(keyed(msg("srv.skillImport.entryTooBig", { path })));
         const lNameLen = view.getUint16(local + 26, true);
         const lExtraLen = view.getUint16(local + 28, true);
         const start = local + 30 + lNameLen + lExtraLen;
         const data = bytes.subarray(start, start + compSize);
         if (method === 0) return data;
         if (method === 8) return new Uint8Array(inflateRawSync(data, { maxOutputLength: Math.max(size, 1) }));
-        throw new SkillImportError(`${path}: ضغط غير مدعوم`);
+        throw new SkillImportError(keyed(msg("srv.skillImport.badCompression", { path })));
       },
     });
   }
@@ -131,14 +132,14 @@ function fromSkillMd(text: string, fallbackName: string) {
   const instructions = long
     ? `${description || title}\n\nالتعليمات الكاملة لهذه المهارة في الملف المرجعي SKILL.md (أطول من أن تُحفظ هنا): حمّله أولاً ثم اتبعه.`
     : full;
-  if (!instructions) throw new SkillImportError("SKILL.md بلا تعليمات");
+  if (!instructions) throw new SkillImportError(keyed(msg("srv.skillImport.noInstructions")));
   return { name, title, description, instructions, longBody: long ? full : null };
 }
 
 /** A file of the package → its kind, or why it is skipped. */
 function classify(path: string): ImportedFile["kind"] | string {
   const lower = path.toLowerCase();
-  if (!TEXT_EXT.test(lower)) return "ليس ملفاً نصياً (صور وخطوط وملفات تنفيذية لا تُستورد)";
+  if (!TEXT_EXT.test(lower)) return keyed(msg("srv.skillImport.notTextSkipped"));
   if (/(^|\/)scripts?\//.test(lower) && lower.endsWith(".py")) return "script";
   if (/(^|\/)(examples?|templates?|assets)\//.test(lower) && /\.(md|html?)$/.test(lower)) return "example";
   return "reference";
@@ -147,19 +148,19 @@ function classify(path: string): ImportedFile["kind"] | string {
 export function parseSkillPackage(fileName: string, bytes: Uint8Array): ImportedSkill {
   const base = fileName.replace(/\.(zip|md|markdown)$/i, "");
   if (!/\.zip$/i.test(fileName)) {
-    if (bytes.length > IMPORT_LIMITS.entryBytes) throw new SkillImportError("الملف أكبر من المسموح");
+    if (bytes.length > IMPORT_LIMITS.entryBytes) throw new SkillImportError(keyed(msg("srv.skillImport.fileTooBig")));
     const text = decodeText(bytes);
-    if (text === null) throw new SkillImportError("ليس ملفاً نصياً");
+    if (text === null) throw new SkillImportError(keyed(msg("srv.skillImport.notTextFile")));
     const s = fromSkillMd(text, base);
     return { ...s, files: s.longBody ? [{ name: "SKILL.md", kind: "reference", content: s.longBody.slice(0, IMPORT_LIMITS.fileChars) }] : [], skipped: [] };
   }
 
   const entries = readZip(bytes).filter((e) => !e.path.endsWith("/") && !/(^|\/)(__MACOSX|\.git|node_modules)\//.test(e.path) && !/(^|\/)\.DS_Store$/.test(e.path));
   const skillMd = entries.filter((e) => /(^|\/)SKILL\.md$/i.test(e.path)).sort((a, b) => a.path.split("/").length - b.path.split("/").length)[0];
-  if (!skillMd) throw new SkillImportError("لا يوجد SKILL.md في الملف");
+  if (!skillMd) throw new SkillImportError(keyed(msg("srv.skillImport.noSkillMd")));
   const root = skillMd.path.slice(0, skillMd.path.length - "SKILL.md".length);
   const text = decodeText(skillMd.read());
-  if (text === null) throw new SkillImportError("SKILL.md ليس نصاً");
+  if (text === null) throw new SkillImportError(keyed(msg("srv.skillImport.skillMdNotText")));
   const s = fromSkillMd(text, root.split("/").filter(Boolean).pop() ?? base);
 
   const files: ImportedFile[] = s.longBody ? [{ name: "SKILL.md", kind: "reference", content: s.longBody.slice(0, IMPORT_LIMITS.fileChars) }] : [];
@@ -169,12 +170,12 @@ export function parseSkillPackage(fileName: string, bytes: Uint8Array): Imported
   for (const e of entries) {
     if (e === skillMd) continue;
     if (!e.path.startsWith(root)) {
-      skipped.push({ path: e.path, reason: "خارج مجلد المهارة" });
+      skipped.push({ path: e.path, reason: keyed(msg("srv.skillImport.outsideFolder")) });
       continue;
     }
     const path = cleanPath(e.path.slice(root.length));
     if (!path) {
-      skipped.push({ path: e.path, reason: "مسار غير صالح" });
+      skipped.push({ path: e.path, reason: keyed(msg("srv.skillImport.badPath")) });
       continue;
     }
     const kind = classify(path);
@@ -183,21 +184,21 @@ export function parseSkillPackage(fileName: string, bytes: Uint8Array): Imported
       continue;
     }
     if (files.length >= IMPORT_LIMITS.files) {
-      skipped.push({ path, reason: `الحد ${IMPORT_LIMITS.files} ملفاً` });
+      skipped.push({ path, reason: keyed(msg("srv.skillImport.maxFiles", { n: IMPORT_LIMITS.files })) });
       continue;
     }
     if (e.size > IMPORT_LIMITS.entryBytes || totalBytes + e.size > IMPORT_LIMITS.totalBytes) {
-      skipped.push({ path, reason: "أكبر من المسموح" });
+      skipped.push({ path, reason: keyed(msg("srv.skillImport.tooBig")) });
       continue;
     }
     totalBytes += e.size;
     const content = decodeText(e.read());
     if (content === null) {
-      skipped.push({ path, reason: "ليس نصاً" });
+      skipped.push({ path, reason: keyed(msg("srv.skillImport.notText")) });
       continue;
     }
     if (content.length > IMPORT_LIMITS.fileChars || totalChars + content.length > IMPORT_LIMITS.totalChars) {
-      skipped.push({ path, reason: "أطول من المسموح" });
+      skipped.push({ path, reason: keyed(msg("srv.skillImport.tooLong")) });
       continue;
     }
     totalChars += content.length;

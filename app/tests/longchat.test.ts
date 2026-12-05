@@ -106,7 +106,7 @@ describe("long chats", () => {
     expect(summaryRequests().length).toBeGreaterThan(0);
     const req = answerRequests("BUDQ-8").at(-1)!;
     const sys = req.body.messages[0].content as string;
-    expect(sys).toContain("ملخص الجزء الأقدم");
+    expect(sys).toContain("A summary of the earlier part of this chat");
     expect(sys).toContain("حقائق وأرقام");
     expect(sys).toContain("ذُكر BUDQ-1");
     expect(sys).toContain("read_chat");

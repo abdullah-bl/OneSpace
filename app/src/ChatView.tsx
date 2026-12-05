@@ -33,7 +33,7 @@ type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: 
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
 type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
 type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
-type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
+type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; textMsg?: Said | null; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
 
 // "اسأل عن هذا الملف" and other entry points hand a draft to the next new chat.
@@ -81,10 +81,10 @@ function useStarters(spaceId: string | undefined): Starter[] {
   return useMemo(() => {
     const personal: Starter[] = (mine ?? []).map((s) =>
       s.kind === "file"
-        ? { title: s.title, text: s.text, mention: { kind: "file", id: s.file.id, name: s.file.name, spaceId: s.file.spaceId }, personal: true }
+        ? { title: say(s.title), text: say(s.text), mention: { kind: "file", id: s.file.id, name: s.file.name, spaceId: s.file.spaceId }, personal: true }
         : s.kind === "skill"
           ? { title: s.title, text: s.text, skill: s.skill, personal: true }
-          : { title: s.title, threadId: s.threadId, personal: true },
+          : { title: say(s.title), threadId: s.threadId, personal: true },
     );
     const h = new Date().getHours();
     const general = shuffle([...GENERAL, ...BY_TIME[h >= 4 && h < 12 ? "morning" : "evening"]!].map(starter), seed);
@@ -288,7 +288,7 @@ export function ChatScreen({ threadId, spaceId, mentionSpace, spaces, go }: { th
                 )}
               </div>
             )}
-            {data?.agent?.error && <div className="rounded-md bg-warning-soft p-3 text-sm text-warning">{data.agent.error}</div>}
+            {data?.agent?.error && <div className="rounded-md bg-warning-soft p-3 text-sm text-warning">{say(data.agent.error)}</div>}
             {threadId && !!data?.earlier && (
               <div className="flex justify-center">
                 <button className="btn-ghost h-8 text-xs" disabled={loadingOlder} onClick={showOlder}>
@@ -494,9 +494,9 @@ function Composer(props: {
     const callAssistant = props.shared && !mentions.some((m) => m.kind === "assistant") && (!q || "المساعد".includes(q) || "مساعد".startsWith(q) || "assistant".startsWith(q.toLowerCase()));
     return [
       ...(callAssistant ? [{ kind: "assistant" as const, id: "assistant", name: assistantName(), detail: "" }] : []),
-      ...suggestions.people.map((x) => ({ kind: "person" as const, id: x.id, name: x.name, detail: x.detail })),
-      ...suggestions.files.map((x) => ({ kind: "file" as const, id: x.id, name: x.name, detail: x.detail })),
-      ...suggestions.spaces.map((x) => ({ kind: "space" as const, id: x.id, name: x.name, detail: x.detail })),
+      ...suggestions.people.map((x) => ({ kind: "person" as const, id: x.id, name: x.name, detail: say(x.detail) })),
+      ...suggestions.files.map((x) => ({ kind: "file" as const, id: x.id, name: x.name, detail: say(x.detail) })),
+      ...suggestions.spaces.map((x) => ({ kind: "space" as const, id: x.id, name: say(x.name), detail: say(x.detail) })),
       ...suggestions.agents.map((x) => ({ kind: "agent" as const, id: x.id, name: x.name, detail: x.detail })),
     ] as (Mention & { detail: string })[];
   }, [suggestions, query, props.shared, mentions]);
@@ -963,7 +963,7 @@ function StepList({ steps }: { steps: Step[] }) {
             {st.state === "running" ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> : <Icon name={st.state === "failed" ? "x" : "check"} size={10} />}
           </span>
           <span className={st.state === "running" ? "text-ink" : "text-muted"}>{say(st.labelMsg ?? st.label).replace(/…$/, "")}</span>
-          {st.detail && <span className="truncate text-faint">{st.detail}</span>}
+          {st.detail && <span className="truncate text-faint">{say(st.detail)}</span>}
           {st.ms !== null && <span className="meta num ms-auto">{secs(st.ms)}</span>}
         </li>
       ))}
@@ -1015,7 +1015,9 @@ function MessageView({ m, isLast, canWrite, busy, onRetry, onReask, onOpenArtifa
   const [showSources, setShowSources] = useState(false);
   const byN = useMemo(() => new Map(m.citations.map((c) => [c.n, c])), [m.citations]);
   const checks = useMemo(() => new Map(m.citations.filter((c) => c.check).map((c) => [c.n, c.check!])), [m.citations]);
-  const html = useMemo(() => (m.role === "assistant" ? renderAnswer(m.text, new Set(byN.keys()), checks) : ""), [m.text, byN, checks, m.role]);
+  // plans/22: a message the server wrote has a key; its stored text is the exact Arabic.
+  const text = m.textMsg && getLang() !== "ar" ? say(m.textMsg) : m.text;
+  const html = useMemo(() => (m.role === "assistant" ? renderAnswer(text, new Set(byN.keys()), checks) : ""), [text, byN, checks, m.role]);
 
   if (m.role === "user" && m.team) return <TeamMessage messageId={m.id} author={m.author ?? null} mine={!!m.mine} text={m.text ?? ""} to={m.team.to} viaAssistant={!!m.team.viaAssistant} canWrite={canWrite} busy={!!busy} />;
   if (m.role === "user" && m.handoffOf) return <HandoffLine by={m.mine ? null : (m.author ?? t("common.colleague"))} />;
@@ -1095,7 +1097,7 @@ function MessageView({ m, isLast, canWrite, busy, onRetry, onReask, onOpenArtifa
         </ul>
       )}
       <div className="flex items-center gap-1 text-xs text-muted">
-        <IconButton label={copied ? t("common.copied") : t("common.copy")} icon="copy" onClick={() => void navigator.clipboard?.writeText(m.text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))} />
+        <IconButton label={copied ? t("common.copied") : t("common.copy")} icon="copy" onClick={() => void navigator.clipboard?.writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))} />
         {isLast && canWrite && m.mine !== false && <IconButton label={t("common.retry")} icon="retry" onClick={onRetry} />}
         {m.mine !== false && (
           <>
@@ -1163,7 +1165,7 @@ function PartList({ parts }: { parts: Part[] }) {
 /** Which agent answered; on the last answer, a menu to answer again with another one (pins it). */
 function SkillChip({ skill, onReask }: { skill: { agentId: string; name: string; routed: boolean }; onReask?: (agentId: string) => void }) {
   const agents = useQuery(api.agents.available, onReask ? {} : "skip");
-  const label = `${skill.name}${skill.routed ? ` · ${t("effort.auto")}` : ""}`;
+  const label = `${say(skill.name)}${skill.routed ? ` · ${t("effort.auto")}` : ""}`;
   if (!onReask || !agents || agents.length < 2)
     return (
       <span className="badge" title={skill.routed ? t("agent.routedHint") : t("agent.pinnedHint")}>
@@ -1219,14 +1221,14 @@ function proposalSummary(p: Proposal): string[] {
   if (p.tool === "publish_output") {
     out.push(field("prop.f.audience", a.audience === "public" ? t("prop.audience.public") : a.audience === "workspace" ? t("prop.audience.workspace") : t("prop.audience.space")));
     if (typeof a.version === "number") out.push(field("prop.f.version", a.version));
-    if (Array.isArray(a.grants)) out.push(...(a.grants.length ? a.grants.map((g: string) => field("prop.f.appCan", g)) : [t("prop.appNoLists")]));
+    if (Array.isArray(a.grants)) out.push(...(a.grants.length ? a.grants.map((g: string) => field("prop.f.appCan", say(g))) : [t("prop.appNoLists")]));
     else if (a.form) out.push(t("prop.formToList"));
     return out;
   }
   if (p.tool === "propose_record_set") {
     const sm = a.summary;
     if (!sm) return out;
-    if (sm.errors?.length) return [...out, ...sm.errors.map((e: string) => field("prop.f.failed", e))];
+    if (sm.errors?.length) return [...out, ...sm.errors.map((e: string) => field("prop.f.failed", say(e)))];
     if (a.name) out.push(field("prop.f.record", a.name));
     if (sm.space) out.push(field("prop.f.inSpace", sm.space));
     out.push(field("prop.f.rows", sm.rows));
@@ -1238,7 +1240,7 @@ function proposalSummary(p: Proposal): string[] {
   }
   if (p.tool === "fill_template" && a.summary) {
     const sm = a.summary;
-    if (sm.error) return [field("prop.f.failed", sm.error)];
+    if (sm.error) return [field("prop.f.failed", say(sm.error))];
     out.push(field("prop.f.template", sm.template));
     out.push(field("prop.f.drafts", sm.count));
     if (sm.existing) out.push(t("prop.existing", { n: sm.existing }));
@@ -1261,7 +1263,7 @@ function proposalSummary(p: Proposal): string[] {
   }
   if (p.tool === "create_task" || p.tool === "update_task") {
     const sm = a.summary;
-    if (sm?.error) return [field("prop.f.failed", sm.error)];
+    if (sm?.error) return [field("prop.f.failed", say(sm.error))];
     // The task's own line is the card's title. Keyed lines (plans/22) are worded in the reader's
     // language; a card stored before keys shows its Arabic lines, where an update's first is the task.
     if (Array.isArray(sm?.linesMsg)) return sm.linesMsg.filter((l: Said) => l.key !== "taskLine.task").map((l: Said) => say(l));
@@ -1517,7 +1519,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
       )}
       <div className="px-3 pb-3">
         {p.state === "executed" && p.display ? (
-          <p className="mt-1 text-sm text-ink">{p.display.replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "")}</p>
+          <p className="mt-1 text-sm text-ink">{say(p.display).replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "")}</p>
         ) : p.result &&
           (p.state === "executed" ? (
             <details className="mt-1 text-xs text-muted">
@@ -1527,7 +1529,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
               </pre>
             </details>
           ) : (
-            <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{p.result}</p>
+            <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{say(p.result)}</p>
           ))}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {(p.undoable ?? p.auto) && p.state === "executed" && p.mine !== false && (
@@ -1644,7 +1646,7 @@ function DoneRow({ items, single, busy, onUndo, onOpenArtifact }: { items: Propo
   const title = view?.title(p.args ?? {}) ?? toolLabel(p.tool, p.label).replace(/…$/, "");
   const ok = p.state === "executed";
   const st = proposalState(p.state, "");
-  const clean = (d: string) => d.replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "");
+  const clean = (d: string) => say(d).replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "");
   // One line under the title: what happened. Repeated runs say how many; the details hold each one.
   const line = items.length > 1 ? (p.tool === "run_analysis" ? t("prop.runsOn", { runs: tn("count.runs", items.length), files: tn("count.files", new Set(items.flatMap((x) => x.args?.fileIds ?? [])).size || 1) }) : "") : p.display ? clean(p.display) : "";
   const lists = [...new Set(items.map((x) => (x.display ?? "").match(/#\/list\/\w+$/)?.[0]).filter(Boolean))] as string[];

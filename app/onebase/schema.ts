@@ -588,6 +588,9 @@ export default defineSchema({
     // What the model needs to know about this message but the user shouldn't read (ids, details):
     // appended to the message in the model's history only (chat.turnContext).
     modelNote: v.optional(v.string()),
+    // plans/22: a message the server wrote (not the model) as a key and its values, for a reader in
+    // another language; `text` keeps its exact Arabic for the model and Arabic readers.
+    textMsg: v.optional(v.any()),
     parts: v.optional(v.array(v.object({ agent: v.string(), goal: v.string(), text: v.string(), ok: v.boolean(), ms: v.number() }))), // sub-agents' work this answer was merged from (plans/08 §A)
     routed: v.optional(v.boolean()), // answered by an agent the router chose
     skillName: v.optional(v.string()), // the asker's "/name" skill applied to this answer

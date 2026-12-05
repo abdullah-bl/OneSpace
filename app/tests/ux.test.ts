@@ -59,7 +59,7 @@ describe("free-form chats", () => {
     expect(a.abstained).toBe(false);
     expect(a.citations).toEqual([]);
     const req = chatRequestsWith(ai, "FREEQ-1").at(-1);
-    expect(systemOf(req)).toContain("تجيب عن أي سؤال");
+    expect(systemOf(req)).toContain("You answer any question");
     expect(JSON.stringify(req.body.messages)).not.toContain("(ملف:");
     // Title: generated after the first answer.
     let title = "";
@@ -596,7 +596,7 @@ describe("long chats keep their memory", () => {
     await ask(s, tok("mem")!, t, "أول SHORTQ-1");
     await ask(s, tok("mem")!, t, "ثاني SHORTQ-2");
     const req = ai.requests.filter((r) => r.path === "/v1/chat/completions" && !r.body.response_format && JSON.stringify(r.body.messages).includes("SHORTQ-2")).at(-1);
-    expect(req.body.messages[0].content).not.toContain("ملخص الجزء الأقدم");
+    expect(req.body.messages[0].content).not.toContain("A summary of the earlier part of this chat");
     expect(JSON.stringify(req.body.messages)).toContain("SHORTQ-1");
     expect(ai.requests.some((r) => JSON.stringify(r.body?.response_format ?? "").includes('"summary"') && JSON.stringify(r.body.messages).includes("SHORTQ-1"))).toBe(false);
   });

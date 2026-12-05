@@ -13,6 +13,7 @@ import JSZip from "jszip";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { keyed, msg } from "./say";
 
 export const MAX_DOCX_BYTES = 10 * 1024 * 1024;
 const VAR_RE = /\{\{\s*([^{}<>]{1,60}?)\s*\}\}/g;
@@ -78,14 +79,14 @@ const unescapeXml = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">")
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 async function open(bytes: Uint8Array) {
-  if (bytes.byteLength > MAX_DOCX_BYTES) throw new DocxError("ملف وورد أكبر من 10 م.ب");
+  if (bytes.byteLength > MAX_DOCX_BYTES) throw new DocxError(keyed(msg("srv.docx.tooBig")));
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch {
-    throw new DocxError("الملف ليس ملف وورد ‎.docx صالحاً");
+    throw new DocxError(keyed(msg("srv.docx.notDocx")));
   }
-  if (!zip.file("word/document.xml")) throw new DocxError("الملف ليس ملف وورد ‎.docx صالحاً");
+  if (!zip.file("word/document.xml")) throw new DocxError(keyed(msg("srv.docx.notDocx")));
   const parts = new Map<string, string>();
   for (const name of Object.keys(zip.files).sort()) if (TEXT_PARTS.test(name)) parts.set(name, mergeRuns(await zip.file(name)!.async("string")));
   return { zip, parts };
@@ -173,9 +174,9 @@ export async function docxToPdf(bytes: Uint8Array): Promise<Uint8Array> {
     try {
       pdf = new Uint8Array(readFileSync(join(dir, "doc.pdf")));
     } catch {
-      throw new DocxError("تعذّر تحويل ملف وورد إلى PDF");
+      throw new DocxError(keyed(msg("srv.docx.toPdf")));
     }
-    if (code !== 0 || pdf.byteLength === 0) throw new DocxError("تعذّر تحويل ملف وورد إلى PDF");
+    if (code !== 0 || pdf.byteLength === 0) throw new DocxError(keyed(msg("srv.docx.toPdf")));
     return pdf;
   } finally {
     rmSync(dir, { recursive: true, force: true });

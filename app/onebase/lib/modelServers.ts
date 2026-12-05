@@ -7,6 +7,8 @@
 // OpenAI-compatible API. Hints are partial (a llama.cpp embedding model reports text output), so a
 // model's kinds only order and filter the pickers; trying the model before saving is what decides.
 
+import { arabic, keyed, msg, type Msg } from "./say";
+
 export type Flavor = "openrouter" | "ollama" | "lmstudio" | "llamacpp" | "vllm" | "openai";
 /** chat: writes text. vision: also reads images. decide: a decision model (llama.cpp /v1/systemone), no text. */
 export type ModelKind = "chat" | "vision" | "decide" | "embed" | "rerank" | "audio" | "media";
@@ -19,7 +21,7 @@ export const FLAVOR_LABEL: Record<Flavor, string> = {
   lmstudio: "LM Studio",
   llamacpp: "llama.cpp",
   vllm: "vLLM",
-  openai: "متوافق مع OpenAI",
+  openai: keyed(msg("srv.modelServers.openai")),
 };
 
 /** The kind of server, from its address and its GET /models answer. */
@@ -102,44 +104,39 @@ function messageOf(body: string): string {
 
 /**
  * A failed try of `model` for `role`, explained: what went wrong and what to do on this kind of
- * server. `status` 0 is no answer (`timeout` when it timed out).
+ * server. `status` 0 is no answer (`timeout` when it timed out). A message, worded on the screen (plans/22).
  */
-export function explainModelError(a: { role: ServerRole; flavor: Flavor; model: string; status: number; body?: string; timeout?: boolean }): string {
-  const msg = messageOf(a.body ?? "");
-  const lower = msg.toLowerCase();
+export function explainModelMsg(a: { role: ServerRole; flavor: Flavor; model: string; status: number; body?: string; timeout?: boolean }): Msg {
+  const text = messageOf(a.body ?? "");
+  const lower = text.toLowerCase();
   const llama = a.flavor === "llamacpp";
-  if (a.status === 0)
-    return a.timeout
-      ? "لم يرد الخادم في الوقت المحدد. قد يكون النموذج قيد التحميل (أول طلب على نموذج كبير يأخذ وقتاً): أعد المحاولة بعد قليل."
-      : "تعذّر الوصول إلى الخادم. تأكد أنه يعمل وأن العنوان صحيح (وأنه ينتهي بـ ‎/v1‎).";
-  if (a.status === 401 || a.status === 403) return "المفتاح مرفوض. تحقق من مفتاح API في إعدادات المزوّد.";
-  if (a.status === 402 || /credit|insufficient|balance|quota/.test(lower)) return `${a.flavor === "openrouter" ? "رصيد OpenRouter" : "رصيد الحساب"} لا يكفي لهذا النموذج. اشحن الرصيد أو اختر نموذجاً آخر.`;
-  if (a.status === 429) return "الخادم يرفض الطلبات الآن لكثرتها (حد الاستخدام). أعد المحاولة بعد قليل، أو اختر مزوّداً آخر.";
+  if (a.status === 0) return msg(a.timeout ? "srv.modelServers.timeout" : "srv.modelServers.unreachable");
+  if (a.status === 401 || a.status === 403) return msg("srv.modelServers.keyRefused");
+  if (a.status === 402 || /credit|insufficient|balance|quota/.test(lower)) return msg("srv.modelServers.credit", { account: msg(a.flavor === "openrouter" ? "srv.modelServers.openrouterCredit" : "srv.modelServers.accountCredit") });
+  if (a.status === 429) return msg("srv.modelServers.rateLimit");
 
-  if (a.role === "embed" && (a.status === 501 || /embedding/.test(lower)))
-    return llama
-      ? "هذا الخادم لا يدعم التضمين: llama.cpp يحتاج تشغيل النموذج بخيار ‎--embeddings‎ (في وضع الموجّه: أضفه لإعدادات هذا النموذج). أو اختر مزوّداً يشغّل نموذج التضمين بهذا الخيار."
-      : "هذا الخادم لا يعطي تضميناً لهذا النموذج. اختر نموذج تضمين (مثل embeddinggemma) أو مزوّداً آخر.";
-  if (/systemone|decision model|without text generation/.test(lower))
-    return "هذا نموذج قرار: يجيب عن أسئلة محددة ولا يكتب نصاً. يصلح لدور «نموذج القرار» فقط.";
-  if (a.role === "vision" && (a.status === 400 || a.status === 500) && /image|vision|multimodal|mmproj|modal/.test(lower))
-    return llama
-      ? "هذا النموذج لا يقرأ الصور: llama.cpp يحتاج ملف الرؤية (‎--mmproj‎) مع النموذج. أو اختر نموذجاً يقرأ الصور."
-      : "هذا النموذج لا يقرأ الصور. اختر نموذج رؤية.";
+  if (a.role === "embed" && (a.status === 501 || /embedding/.test(lower))) return msg(llama ? "srv.modelServers.noEmbedLlama" : "srv.modelServers.noEmbed");
+  if (/systemone|decision model|without text generation/.test(lower)) return msg("srv.modelServers.decisionModel");
+  if (a.role === "vision" && (a.status === 400 || a.status === 500) && /image|vision|multimodal|mmproj|modal/.test(lower)) return msg(llama ? "srv.modelServers.noImagesLlama" : "srv.modelServers.noImages");
   if (a.status === 404 || /not found|no such model|unknown model|does not exist|not loaded/.test(lower)) {
     const fix =
       a.flavor === "ollama"
-        ? `نزّله أولاً (ollama pull ${a.model})`
+        ? msg("srv.modelServers.fixOllama", { model: a.model })
         : a.flavor === "lmstudio"
-          ? "حمّله أولاً في LM Studio"
+          ? msg("srv.modelServers.fixLmStudio")
           : a.flavor === "openrouter"
-            ? "تحقق من اسمه في قائمة OpenRouter"
-            : "اضغط «افحص» على المزوّد لتحديث قائمة نماذجه";
-    return `الخادم لا يعرف النموذج «${a.model}» أو لم يحمّله: ${fix}.`;
+            ? msg("srv.modelServers.fixOpenRouter")
+            : msg("srv.modelServers.fixCheck");
+    return msg("srv.modelServers.unknownModel", { model: a.model, fix });
   }
-  if (a.status === 501) return `هذا الخادم لا يدعم هذا النوع من الطلبات لهذا النموذج. التفاصيل: ${short(msg)}`;
-  if (/context|too long|n_ctx/.test(lower)) return "سياق النموذج أقصر من المطلوب. شغّله بسياق أطول (llama.cpp: ‎-c‎).";
-  return `ردّ الخادم بخطأ (HTTP ${a.status}). التفاصيل: ${short(msg)}`;
+  if (a.status === 501) return msg("srv.modelServers.unsupported", { details: short(text) });
+  if (/context|too long|n_ctx/.test(lower)) return msg("srv.modelServers.shortContext");
+  return msg("srv.modelServers.httpError", { status: String(a.status), details: short(text) });
+}
+
+/** The same, as plain Arabic. */
+export function explainModelError(a: Parameters<typeof explainModelMsg>[0]): string {
+  return arabic(explainModelMsg(a));
 }
 
 /** A 1×1 PNG, to check that a model reads images. */

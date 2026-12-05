@@ -37,6 +37,7 @@ import { actorFor, currentSpaceRole, Denied, isAgentUser, requireActive, roleAll
 import { memberAgentOf, resolveMemberAgent, startOnTask } from "./agentMembers";
 import { writeAudit } from "./audit";
 import { agentDailyTurns, agentTurnsToday } from "./lib/turns";
+import { keyed, msg, plainText } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -178,7 +179,7 @@ async function skip(ctx: MutationCtx, t: Doc<"triggers">, ev: TriggerEvent, reas
     resourceType: "trigger",
     resourceId: t._id,
     spaceId: t.spaceId,
-    detail: { event: ev.kind, key: ev.key.slice(0, 200), reason, why, by: ev.byUserId ?? null, depth: ev.depth ?? 0 },
+    detail: { event: ev.kind, key: ev.key.slice(0, 200), reason, why: plainText(why), by: ev.byUserId ?? null, depth: ev.depth ?? 0 },
   });
   return "skipped" as const;
 }
@@ -195,23 +196,23 @@ async function fireOne(ctx: MutationCtx, t: Doc<"triggers">, ev: TriggerEvent): 
   if (ev.triggerId && ev.triggerId !== t._id) return "nomatch";
   if (!matches(t, ev)) return "nomatch";
   const depth = ev.depth ?? 0;
-  if (ev.byUserId && ev.byUserId === t.agentUserId) return skip(ctx, t, ev, "own", "كتبه الوكيل نفسه");
-  if (depth >= MAX_DEPTH) return skip(ctx, t, ev, "depth", `بلغت سلسلة العمل حدّها (${MAX_DEPTH})`);
+  if (ev.byUserId && ev.byUserId === t.agentUserId) return skip(ctx, t, ev, "own", keyed(msg("srv.triggers.skipOwn")));
+  if (depth >= MAX_DEPTH) return skip(ctx, t, ev, "depth", keyed(msg("srv.triggers.skipDepth", { n: MAX_DEPTH })));
   const seen = await ctx.db
     .query("triggerFires")
     .withIndex("by_trigger_key", (q) => q.eq("triggerId", t._id).eq("key", ev.key))
     .first();
-  if (seen) return skip(ctx, t, ev, "duplicate", "الحدث نفسه شغّله من قبل");
+  if (seen) return skip(ctx, t, ev, "duplicate", keyed(msg("srv.triggers.skipDuplicate")));
   const space = await ctx.db.get(t.spaceId);
-  if (!space || space.kind !== "shared") return skip(ctx, t, ev, "space", "المساحة غير موجودة");
+  if (!space || space.kind !== "shared") return skip(ctx, t, ev, "space", keyed(msg("srv.triggers.skipNoSpace")));
   const agent = await resolveMemberAgent(ctx, t.agentUserId);
   if ("error" in agent) return skip(ctx, t, ev, "agent", agent.error);
-  if (!roleAllows(await currentSpaceRole(ctx, t.agentUserId, space), "write")) return skip(ctx, t, ev, "member", "الوكيل لم يعد عضواً يكتب في المساحة");
-  if ((await agentTurnsToday(ctx, t.agentUserId)) >= agentDailyTurns()) return skip(ctx, t, ev, "ceiling", "بلغ الوكيل حدّه اليومي");
+  if (!roleAllows(await currentSpaceRole(ctx, t.agentUserId, space), "write")) return skip(ctx, t, ev, "member", keyed(msg("srv.triggers.skipNotMember")));
+  if ((await agentTurnsToday(ctx, t.agentUserId)) >= agentDailyTurns()) return skip(ctx, t, ev, "ceiling", keyed(msg("srv.triggers.skipCeiling")));
   const creator = await actorFor(ctx, t.createdBy);
-  if (!creator || !(await mayManage(ctx, creator, space))) return skip(ctx, t, ev, "creator", "من أنشأ المشغّل لم يعد يدير المساحة");
+  if (!creator || !(await mayManage(ctx, creator, space))) return skip(ctx, t, ev, "creator", keyed(msg("srv.triggers.skipCreator")));
   const skill = t.skill ? await spaceSkill(ctx, space._id, t.skill) : null;
-  if (t.skill && !skill) return skip(ctx, t, ev, "skill", `مهارة المساحة /${t.skill} لم تعد موجودة`);
+  if (t.skill && !skill) return skip(ctx, t, ev, "skill", keyed(msg("srv.triggers.skipSkill", { name: t.skill })));
 
   let r: { taskId: Id<"tasks">; turnId: Id<"turns"> | null };
   try {
@@ -229,7 +230,7 @@ async function fireOne(ctx: MutationCtx, t: Doc<"triggers">, ev: TriggerEvent): 
       fileId: ev.fileId,
     });
   } catch (e) {
-    return skip(ctx, t, ev, "start", e instanceof OneBaseError ? e.message : "تعذّر البدء");
+    return skip(ctx, t, ev, "start", e instanceof OneBaseError ? e.message : keyed(msg("srv.agentMembers.cantStart")));
   }
   const now = Date.now();
   await ctx.db.insert("triggerFires", { triggerId: t._id, key: ev.key, taskId: r.taskId, at: now });
@@ -396,7 +397,7 @@ async function spaceAgents(ctx: Ctx, space: Doc<"spaces">) {
     const u = await ctx.db.get(m.userId);
     if (!isAgentUser(u) || !roleAllows(m.role, "write")) continue;
     const a = await memberAgentOf(ctx, m.userId);
-    if (a) out.push({ userId: m.userId, name: a.live?.name ?? u?.name ?? "وكيل", running: a.enabled });
+    if (a) out.push({ userId: m.userId, name: a.live?.name ?? u?.name ?? keyed(msg("agentAct.anAgent")), running: a.enabled });
   }
   return out;
 }
@@ -421,7 +422,7 @@ export const forSpace = query({
         column,
         value: t.filter?.value ?? null,
         agentUserId: t.agentUserId,
-        agentName: agent?.live?.name ?? "وكيل",
+        agentName: agent?.live?.name ?? keyed(msg("agentAct.anAgent")),
         agentRunning: !!agent?.enabled,
         skill: t.skill ?? null,
         prompt: t.prompt ?? null,
@@ -468,25 +469,25 @@ export const create = mutation({
     const me = await requireActive(ctx);
     const space = await managedSpace(ctx, me, a.spaceId);
     const count = (await ctx.db.query("triggers").withIndex("by_space", (q) => q.eq("spaceId", space._id)).collect()).length;
-    if (count >= MAX_PER_SPACE) throw new OneBaseError(`حتى ${MAX_PER_SPACE} مشغّلاً للمساحة`);
+    if (count >= MAX_PER_SPACE) throw new OneBaseError(keyed(msg("srv.triggers.maxPerSpace", { n: MAX_PER_SPACE })));
     // The agent: a member agent of this space that can write in it.
-    if (!(await spaceAgents(ctx, space)).some((x) => x.userId === a.agentUserId)) throw new OneBaseError("اختر وكيلاً عضواً في هذه المساحة");
+    if (!(await spaceAgents(ctx, space)).some((x) => x.userId === a.agentUserId)) throw new OneBaseError(keyed(msg("srv.triggers.pickAgent")));
     const prompt = a.prompt?.trim() || undefined;
-    if (prompt && prompt.length > MAX_PROMPT) throw new OneBaseError("النص أطول من المسموح");
+    if (prompt && prompt.length > MAX_PROMPT) throw new OneBaseError(keyed(msg("srv.schedules.promptLong")));
     const skillName = a.skill?.trim().replace(/^\//, "") || undefined;
-    if (skillName && !(await spaceSkill(ctx, space._id, skillName))) throw new OneBaseError(`لا توجد مهارة /${skillName} في هذه المساحة`);
-    if (!prompt && !skillName) throw new OneBaseError("اكتب ما يفعله الوكيل، أو اختر مهارة");
+    if (skillName && !(await spaceSkill(ctx, space._id, skillName))) throw new OneBaseError(keyed(msg("srv.triggers.noSkill", { name: skillName })));
+    if (!prompt && !skillName) throw new OneBaseError(keyed(msg("srv.triggers.writePrompt")));
     // The filter: a list of this space; a column of that list.
     const filter: Doc<"triggers">["filter"] = {};
     const rowEvent = a.event === "row.added" || a.event === "row.changed" || a.event === "form.submitted";
     if (rowEvent && a.listId) {
       const lid = ctx.db.normalizeId("lists", a.listId);
       const list = lid ? await ctx.db.get(lid) : null;
-      if (!list || list.spaceId !== space._id) throw new OneBaseError("القائمة ليست في هذه المساحة");
+      if (!list || list.spaceId !== space._id) throw new OneBaseError(keyed(msg("srv.triggers.listElsewhere")));
       filter.listId = list._id;
       if (a.event === "row.changed" && a.column) {
         const col = list.columns.find((c) => c.key === a.column || c.name === a.column);
-        if (!col) throw new OneBaseError("العمود غير موجود في القائمة");
+        if (!col) throw new OneBaseError(keyed(msg("srv.triggers.noColumn")));
         filter.column = col.key;
         if (a.value?.trim()) filter.value = a.value.trim().slice(0, 200);
       }
@@ -529,7 +530,7 @@ export const rotateSecret = mutation({
   handler: async (ctx, { triggerId }) => {
     const me = await requireActive(ctx);
     const t = await managedTrigger(ctx, me, triggerId);
-    if (t.event !== "incoming") throw new OneBaseError("لهذا المشغّل لا يوجد رمز سري");
+    if (t.event !== "incoming") throw new OneBaseError(keyed(msg("srv.triggers.noSecret")));
     const secret = newToken(32);
     await ctx.db.patch(t._id, { secretHash: hashToken(secret), updatedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "trigger.rotate", resourceType: "trigger", resourceId: t._id, spaceId: t.spaceId, detail: { event: t.event } });

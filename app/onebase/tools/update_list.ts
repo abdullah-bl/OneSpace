@@ -3,7 +3,8 @@
 // space runs at once with «تراجع»; a shared space waits for «نفّذ».
 
 import { internal } from "../_generated/api";
-import { toolErrorText } from "./errors";
+import { arabic, keyed, msg } from "../lib/say";
+import { toolErrorMsg, toolErrorText } from "./errors";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = { listId: string; addColumns?: { name: string; type: string; options?: string[] }[]; add?: Record<string, unknown>[]; update?: { rowId: string; cells: Record<string, unknown> }[]; remove?: string[] };
@@ -58,16 +59,26 @@ export const update_list: AppTool<Args> = {
         ...(Array.isArray(a?.remove) ? { remove: a.remove.map(String) } : {}),
       });
     } catch (e) {
-      let error = toolErrorText(e, "القائمة غير موجودة أو لا تملك تعديلها");
+      const denied = msg("srv.lists.cantEdit");
+      let error = toolErrorText(e, denied);
+      let shown = toolErrorMsg(e, denied);
       // The model's way out, said where it fails: add the column in this same call.
-      if (error.startsWith("لا يوجد عمود")) error += ". لعمود جديد: أرسله في addColumns ({name, type}) مع الصفوف في الاستدعاء نفسه";
-      return { failed: true, content: `لم تُحدَّث القائمة: ${error}`, display: `لم تُحدَّث القائمة: ${error}` };
+      if (error.startsWith("لا يوجد عمود")) {
+        const hint = msg("srv.lists.noColumnHint", { error: shown });
+        error = arabic(hint);
+        shown = hint;
+      }
+      return { failed: true, content: `لم تُحدَّث القائمة: ${error}`, display: keyed(msg("srv.lists.notUpdated", { error: shown })) };
     }
-    const parts = [r.columnNames.length ? `أُضيف عمود ${r.columnNames.map((n: string) => `«${n}»`).join("، ")}` : "", r.added.length ? `أُضيف ${r.added.length}` : "", r.changed ? `عُدّل أو حُذف ${r.changed}` : ""].filter(Boolean).join("، ");
-    const msg = `حُدّثت «${r.title}»${parts ? `: ${parts}` : ""}.`;
+    const parts = [
+      ...(r.columnNames.length ? [msg("srv.lists.addedColumns", { names: r.columnNames.map((n: string) => msg("srv.tasks.quoted", { name: n })) })] : []),
+      ...(r.added.length ? [msg("srv.lists.addedRows", { n: r.added.length })] : []),
+      ...(r.changed ? [msg("srv.lists.changedRows", { n: String(r.changed) })] : []),
+    ];
+    const m = parts.length ? msg("srv.lists.updated", { title: r.title, parts }) : msg("srv.lists.updatedNone", { title: r.title });
     return {
-      content: `${msg} رابطها: [${r.title}](#/list/${r.id})`,
-      display: `${msg} #/list/${r.id}`,
+      content: `${arabic(m)} رابطها: [${r.title}](#/list/${r.id})`,
+      display: `${keyed(m)}\n#/list/${r.id}`,
       spaceIds: [r.spaceId],
       data: { listId: r.id, added: r.added, changed: r.changed },
       undo: { lists: { listId: r.id, deleteRows: r.added, restoreRows: r.restore, ...(r.addedColumns.length ? { dropColumns: r.addedColumns } : {}) } },

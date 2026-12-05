@@ -18,6 +18,7 @@ import { cleanMemory, secretProblem } from "./memory";
 import { chatSpace, snapshotSkill, NAME_RE, type SkillFile } from "./skills";
 import { cellText, kindOf, matchName, notFound, OUTPUT_EXT, outputKindOf, parsePath, renderTree, segName, SPACE_FOLDERS, uniqueNames, type Kind, type ListRowText, type TreeInput } from "./lib/paths";
 import { PLATFORM_SKILLS } from "./lib/platformSkills";
+import { keyed, msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -504,9 +505,9 @@ export const editMemory = internalMutation({
   handler: async (ctx, a) => {
     if (a.scope === "space") {
       const sid = a.spaceId ? ctx.db.normalizeId("spaces", a.spaceId) : null;
-      if (!sid) throw new OneBaseError("المساحة غير موجودة");
+      if (!sid) throw new OneBaseError(keyed(msg("srv.workspaceTree.noSpace")));
       const { space } = await assertCan(ctx, a.userId, sid, "read");
-      if (!roleAllows(await spaceRoleOf(ctx, a.userId, space), "manage")) throw new OneBaseError("تصحيح ذاكرة المساحة لمديريها؛ أضف سطراً جديداً بـ append ليُقترح عليهم");
+      if (!roleAllows(await spaceRoleOf(ctx, a.userId, space), "manage")) throw new OneBaseError(keyed(msg("srv.workspaceTree.spaceMemoryManagers")));
     }
     let changed = 0;
     let removed = 0;
@@ -514,7 +515,7 @@ export const editMemory = internalMutation({
       const id = ctx.db.normalizeId("memories", c.id);
       const m = id ? await ctx.db.get(id) : null;
       const ok = m && (a.scope === "user" ? m.scope === "user" && m.ownerId === a.userId : m.scope === "space" && m.spaceId === a.spaceId);
-      if (!m || !ok) throw new OneBaseError("سطر من الذاكرة لم يعد موجوداً؛ اقرأها من جديد");
+      if (!m || !ok) throw new OneBaseError(keyed(msg("srv.workspaceTree.memoryLineGone")));
       if (c.text === null) {
         await ctx.db.delete(m._id);
         removed++;
@@ -543,7 +544,7 @@ export const writeSkillFile = internalMutation({
     const own = await mySkills(ctx, userId);
     const s = own.find((x) => x.name === name);
     const file = sub.trim().replace(/^\/+/, "");
-    if (!file || file.includes("..")) throw new OneBaseError("اسم الملف غير صالح");
+    if (!file || file.includes("..")) throw new OneBaseError(keyed(msg("srv.workspaceTree.badFileName")));
     const head = /^---\n([\s\S]*?)\n---\n?/.exec(content);
     const meta: Record<string, string> = {};
     for (const line of (head?.[1] ?? "").split("\n")) {
@@ -553,9 +554,9 @@ export const writeSkillFile = internalMutation({
     const body = head ? content.slice(head[0].length).trim() : content.trim();
     const now = Date.now();
     if (!s) {
-      if (file !== "SKILL.md") throw new OneBaseError(`لا توجد مهارة /${name}؛ ابدأها بكتابة /me/skills/${name}/SKILL.md`);
-      if (!NAME_RE.test(name)) throw new OneBaseError("اسم المهارة من 2 إلى 40 حرفاً أو رقماً، بلا مسافات");
-      if (!body) throw new OneBaseError("اكتب تعليمات المهارة");
+      if (file !== "SKILL.md") throw new OneBaseError(keyed(msg("srv.workspaceTree.noSkill", { name })));
+      if (!NAME_RE.test(name)) throw new OneBaseError(keyed(msg("srv.workspaceTree.skillName")));
+      if (!body) throw new OneBaseError(keyed(msg("srv.workspaceTree.writeInstructions")));
       const id = await ctx.db.insert("skills", { ownerId: userId, name, title: (meta.title || name).slice(0, 80), description: (meta.description ?? "").slice(0, 300), instructions: body, source: "chat", uses: 0, createdAt: now, updatedAt: now, version: 1 });
       await snapshotSkill(ctx, id, userId);
       await writeAudit(ctx, { userId, action: "skill.create", resourceType: "skill", resourceId: id, detail: { name, via: "write" } });
@@ -564,15 +565,15 @@ export const writeSkillFile = internalMutation({
     await snapshotSkill(ctx, s._id, s.ownerId, true);
     const version = (s.version ?? 1) + 1;
     if (file === "SKILL.md") {
-      if (!body) throw new OneBaseError("اكتب تعليمات المهارة");
+      if (!body) throw new OneBaseError(keyed(msg("srv.workspaceTree.writeInstructions")));
       await ctx.db.patch(s._id, { instructions: body, ...(meta.title ? { title: meta.title.slice(0, 80) } : {}), ...(meta.description !== undefined ? { description: meta.description.slice(0, 300) } : {}), version, updatedAt: now });
     } else {
       const files = (s.files ?? []) as SkillFile[];
       const old = files.find((f) => f.name === file);
-      if (old?.tool) throw new OneBaseError(`${file} أداة مصنوعة؛ تُحفظ نسختها الجديدة بـ create_skill (حقل tool)`);
+      if (old?.tool) throw new OneBaseError(keyed(msg("srv.workspaceTree.madeTool", { file })));
       const kind: SkillFile["kind"] = file.endsWith(".py") ? "script" : "reference";
       const next = [...files.filter((f) => f.name !== file), { name: file, kind, content }];
-      if (next.length > 20) throw new OneBaseError("الحد 20 ملفاً في المهارة");
+      if (next.length > 20) throw new OneBaseError(keyed(msg("srv.workspaceTree.maxFiles", { limit: 20 })));
       await ctx.db.patch(s._id, { files: next, version, updatedAt: now });
     }
     await snapshotSkill(ctx, s._id, userId);

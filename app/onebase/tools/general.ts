@@ -15,6 +15,7 @@ import { DOC_FORMAT_RE, platformSkill } from "../lib/platformSkills";
 import { csvToTable, type Resolved } from "../workspaceTree";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 import { checkToolArgs } from "./validate";
+import { arabic, keyed, msg } from "../lib/say";
 
 export type Lowered = { tool: string; args: Record<string, unknown> } | { refused: string } | null;
 
@@ -491,7 +492,7 @@ export const write: AppTool<{ path: string; content: string; append?: boolean }>
         content = (f?.content ?? "") + content;
       }
       const w = await t.ctx.runMutation(internal.workspaceTree.writeSkillFile, { userId: t.userId, name: r.name, sub: r.sub ?? "SKILL.md", content });
-      return { content: `حُفظ ${r.path} (النسخة ${w.version} من /${r.name}؛ النسخ السابقة محفوظة).`, display: `حُفظ ${r.sub} في /${r.name}` };
+      return { content: `حُفظ ${r.path} (النسخة ${w.version} من /${r.name}؛ النسخ السابقة محفوظة).`, display: keyed(msg("srv.general.skillFileSaved", { file: r.sub ?? "SKILL.md", skill: r.name })) };
     });
   },
 };
@@ -539,8 +540,8 @@ export const edit: AppTool<{ path: string; find: string; replace: string; all?: 
         if (fresh.length) return { content: "لإضافة معلومة جديدة استخدم write مع append: true؛ edit يصحّح سطراً أو يحذفه", failed: true };
         if (!change.length) return { content: "لم يتغيّر شيء في الذاكرة", failed: true };
         const res = await t.ctx.runMutation(internal.workspaceTree.editMemory, { userId: t.userId, scope: r.memoryScope!, ...(r.spaceId ? { spaceId: r.spaceId } : {}), change });
-        const msg = `الذاكرة: صُحّح ${res.changed} سطراً وحُذف ${res.removed}.`;
-        return { content: msg, display: msg, ...(r.spaceId ? { spaceIds: [r.spaceId] } : {}) };
+        const m = msg("srv.general.memoryEdited", { changed: res.changed, removed: res.removed });
+        return { content: arabic(m), display: keyed(m), ...(r.spaceId ? { spaceIds: [r.spaceId] } : {}) };
       }
       if (r.kind === "skillFile" && r.skillScope === "user") {
         const f = await t.ctx.runQuery(internal.workspaceTree.skillFile, { userId: t.userId, skillId: r.id!, sub: r.sub ?? "SKILL.md" });
@@ -548,7 +549,7 @@ export const edit: AppTool<{ path: string; find: string; replace: string; all?: 
         const next = replaceIn(f.content, String(a.find ?? ""), String(a.replace ?? ""), a.all, r.sub ?? "SKILL.md");
         if (typeof next === "object") return { content: next.refused, failed: true };
         const w = await t.ctx.runMutation(internal.workspaceTree.writeSkillFile, { userId: t.userId, name: r.name, sub: r.sub ?? "SKILL.md", content: next });
-        return { content: `عُدّل ${r.path} (النسخة ${w.version}).`, display: `عُدّل ${r.sub} في /${r.name}` };
+        return { content: `عُدّل ${r.path} (النسخة ${w.version}).`, display: keyed(msg("srv.general.skillFileEdited", { file: r.sub ?? "SKILL.md", skill: r.name })) };
       }
       return { content: refusalFor(r.kind === "folder" ? "file" : r.kind, "edit"), failed: true };
     });

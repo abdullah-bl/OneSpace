@@ -28,6 +28,7 @@ import { writeAudit } from "./audit";
 import { chat, primeAi } from "./ai";
 import { levelOf } from "./lib/levels";
 import { norm } from "./palette";
+import { keyed, msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 type Kind = "fact" | "preference" | "decision" | "term";
@@ -58,7 +59,7 @@ const SECRET_RES: RegExp[] = [
 
 /** Why this text can't be remembered (looks like a secret or an identity number), or null. */
 export function secretProblem(text: string): string | null {
-  return SECRET_RES.some((re) => re.test(text)) ? "لا أحفظ كلمات المرور أو المفاتيح أو أرقام الهوية والحسابات في الذاكرة." : null;
+  return SECRET_RES.some((re) => re.test(text)) ? keyed(msg("srv.memory.noSecrets")) : null;
 }
 
 export function cleanMemory(text: unknown): string {
@@ -66,8 +67,8 @@ export function cleanMemory(text: unknown): string {
     .replace(/[\u0000-\u001f]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (t.length < 3) throw new OneBaseError("اكتب ما يُتذكّر");
-  if (t.length > MAX_TEXT) throw new OneBaseError(`الذاكرة جمل قصيرة: ${MAX_TEXT} حرف على الأكثر`);
+  if (t.length < 3) throw new OneBaseError(keyed(msg("srv.memory.writeSomething")));
+  if (t.length > MAX_TEXT) throw new OneBaseError(keyed(msg("srv.memory.tooLong", { n: MAX_TEXT })));
   const bad = secretProblem(t);
   if (bad) throw new OneBaseError(bad);
   return t;
@@ -99,7 +100,7 @@ async function personalVisible(ctx: Ctx, m: Doc<"memories">, readable: Set<strin
 
 async function spaceName(ctx: Ctx, id: Id<"spaces"> | undefined) {
   const s = id ? await ctx.db.get(id) : null;
-  return s ? (s.kind === "personal" ? "مساحتي" : s.name) : null;
+  return s ? (s.kind === "personal" ? keyed(msg("space.mine")) : s.name) : null;
 }
 
 const line = (m: Doc<"memories">) => `- ${m.kind === "fact" ? "" : `[${KIND_LABEL[m.kind]}] `}${m.text}`;
@@ -218,19 +219,19 @@ async function saveItem(ctx: MutationCtx, a: SaveIn): Promise<{ id: Id<"memories
       if (same.state === "proposed" && state === "active") await ctx.db.patch(same._id, { state: "active", updatedAt: now });
       return { id: same._id, state: same.state === "active" || state === "active" ? "active" : "proposed", existed: true };
     }
-    if ((await countState(ctx, "user", a.userId, state)) >= (state === "active" ? MAX_USER_ITEMS : MAX_PENDING)) throw new OneBaseError("امتلأت الذاكرة: احذف ما لم يعد صحيحاً من «ذاكرتي»");
+    if ((await countState(ctx, "user", a.userId, state)) >= (state === "active" ? MAX_USER_ITEMS : MAX_PENDING)) throw new OneBaseError(keyed(msg("srv.memory.full")));
     const id = await ctx.db.insert("memories", { scope: "user", ownerId: a.userId, text, kind: a.kind, state, how: a.how, by: a.userId, threadId: a.threadId, originSpaceId, uses: 0, createdAt: now, updatedAt: now });
     await audit(ctx, a.userId, "memory.add", { _id: id, scope: "user", kind: a.kind });
     return { id, state, existed: false };
   }
   // Space memory: managers write; members with write access propose; nobody else.
   const { space, role } = await assertCan(ctx, a.userId, a.spaceId ?? "", "read");
-  if (space.kind !== "shared") throw new OneBaseError("ذاكرة المساحة للمساحات المشتركة. لما يخصك استخدم «ذاكرتي».");
+  if (space.kind !== "shared") throw new OneBaseError(keyed(msg("srv.memory.spaceSharedOnly")));
   if (role !== "manager" && role !== "member") throw new Denied();
   const state = role === "manager" ? "active" : "proposed";
   const same = await findSame(ctx, "space", space._id, text);
   if (same) return { id: same._id, state: same.state, existed: true };
-  if ((await countState(ctx, "space", space._id, state)) >= (state === "active" ? MAX_SPACE_ITEMS : MAX_PENDING)) throw new OneBaseError("امتلأت ذاكرة المساحة");
+  if ((await countState(ctx, "space", space._id, state)) >= (state === "active" ? MAX_SPACE_ITEMS : MAX_PENDING)) throw new OneBaseError(keyed(msg("srv.memory.spaceFull")));
   const id = await ctx.db.insert("memories", { scope: "space", spaceId: space._id, text, kind: a.kind, state, how: a.how, by: a.userId, threadId: a.threadId, uses: 0, createdAt: now, updatedAt: now });
   await audit(ctx, a.userId, state === "active" ? "memory.add" : "memory.propose", { _id: id, scope: "space", spaceId: space._id, kind: a.kind });
   return { id, state, existed: false };
@@ -471,7 +472,7 @@ export const review = mutation({
   handler: async (ctx, { memoryId, accept }) => {
     const me = await requireActive(ctx);
     const m = await editable(ctx, me.userId, memoryId);
-    if (m.state !== "proposed") throw new OneBaseError("ليس اقتراحاً");
+    if (m.state !== "proposed") throw new OneBaseError(keyed(msg("srv.memory.notProposal")));
     if (m.scope === "space") {
       const { role } = await assertCan(ctx, me.userId, m.spaceId!, "read");
       if (role !== "manager") throw new Denied(); // the proposer may withdraw (remove), not approve

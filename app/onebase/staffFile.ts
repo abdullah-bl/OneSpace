@@ -13,7 +13,8 @@ import { action, internalMutation, internalQuery, type MutationCtx, type QueryCt
 import { actorFor, requireUserId } from "./access";
 import { writeAudit } from "./audit";
 import { assignIdentifiers } from "./identifiers";
-import { excelSource, ImportError, inferColumns, normalizeRef, type RawTable } from "./recordSources";
+import { errorLines, excelSource, ImportError, inferColumns, normalizeRef, type RawTable } from "./recordSources";
+import { keyed, msg, type Msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 const ID_FIELDS = ["nationalId", "employeeNo"] as const;
@@ -31,7 +32,7 @@ export type PlanRow = StaffRow & {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_RE = /^[A-Za-z0-9]{1,32}$/;
-const LABEL: Record<IdField, string> = { nationalId: "رقم الهوية", employeeNo: "الرقم الوظيفي" };
+const LABEL: Record<IdField, Msg> = { nationalId: msg("srv.staff.nationalId"), employeeNo: msg("srv.staff.employeeNo") };
 
 /** Best guess of which header holds what. The admin can change each one on the page. */
 export function guessMapping(raw: RawTable): Mapping {
@@ -80,15 +81,15 @@ async function planFor(ctx: Ctx, teamId: Doc<"workspaces">["teamId"], rows: Staf
   for (const r of rows) {
     const base = { ...r, userId: null, name: null, current: null };
     const fail = (status: PlanRow["status"], reason: string): PlanRow => ({ ...base, status, reason });
-    if (!EMAIL_RE.test(r.email)) { out.push(fail("invalid", r.email ? "البريد غير صالح" : "البريد فارغ")); continue; }
-    if (seenEmail.has(r.email)) { out.push(fail("invalid", `البريد مكرر مع الصف ${seenEmail.get(r.email)}`)); continue; }
+    if (!EMAIL_RE.test(r.email)) { out.push(fail("invalid", keyed(msg(r.email ? "srv.staff.badEmail" : "srv.staff.noEmail")))); continue; }
+    if (seenEmail.has(r.email)) { out.push(fail("invalid", keyed(msg("srv.staff.dupEmail", { row: String(seenEmail.get(r.email)) })))); continue; }
     seenEmail.set(r.email, r.rowNo);
-    if (!r.nationalId && !r.employeeNo) { out.push(fail("invalid", "لا رقم في هذا الصف")); continue; }
+    if (!r.nationalId && !r.employeeNo) { out.push(fail("invalid", keyed(msg("srv.staff.noNumber")))); continue; }
     const bad = ID_FIELDS.find((f) => r[f] && !ID_RE.test(r[f]!));
-    if (bad) { out.push(fail("invalid", `${LABEL[bad]} غير صالح`)); continue; }
+    if (bad) { out.push(fail("invalid", keyed(msg("srv.staff.badId", { field: LABEL[bad] })))); continue; }
     const user = await userByEmail(ctx, r.email);
     const member = user ? (await (ctx as any).components.workspace.role({ teamId, userId: user._id })) !== null : false;
-    if (!user || !member) { out.push(fail("notFound", "لا يوجد حساب مفعّل بهذا البريد")); continue; }
+    if (!user || !member) { out.push(fail("notFound", keyed(msg("srv.staff.noAccount")))); continue; }
     const current = { nationalId: user.nationalId ? normalizeRef(user.nationalId) : null, employeeNo: user.employeeNo ? normalizeRef(user.employeeNo) : null };
     const found = { ...base, userId: user._id, name: user.name ?? null, current };
     let conflict: string | null = null;
@@ -96,9 +97,9 @@ async function planFor(ctx: Ctx, teamId: Doc<"workspaces">["teamId"], rows: Staf
       const value = r[f];
       if (!value) continue;
       // A number twice in the file is ambiguous, except for the account that already holds it: the other row is then "held by another account".
-      if (seenId[f].get(value) === "*" && current[f] !== value) { conflict = `${LABEL[f]} مكرر لأكثر من بريد في الملف`; break; }
+      if (seenId[f].get(value) === "*" && current[f] !== value) { conflict = keyed(msg("srv.staff.idTwice", { field: LABEL[f] })); break; }
       const taken = await ctx.db.query("users").withIndex(f === "nationalId" ? "by_nationalId" : "by_employeeNo", (q: any) => q.eq(f, value)).collect();
-      if (taken.some((u) => u._id !== user._id)) { conflict = `${LABEL[f]} مسجّل لحساب آخر`; break; }
+      if (taken.some((u) => u._id !== user._id)) { conflict = keyed(msg("srv.staff.idTaken", { field: LABEL[f] })); break; }
     }
     if (conflict) { out.push({ ...found, status: "conflict", reason: conflict }); continue; }
     const changes = ID_FIELDS.some((f) => r[f] && r[f] !== current[f]);
@@ -109,12 +110,12 @@ async function planFor(ctx: Ctx, teamId: Doc<"workspaces">["teamId"], rows: Staf
 
 async function requireAdminId(ctx: Ctx, userId: Id<"users">) {
   const actor = await actorFor(ctx, userId);
-  if (!actor || actor.role !== "admin") throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+  if (!actor || actor.role !== "admin") throw new OneBaseError(keyed(msg("refuse.adminOnly")));
   return actor;
 }
 
 function decode(base64: string) {
-  if (base64.length > 15 * 1024 * 1024) throw new OneBaseError("الملف أكبر من 10 م.ب");
+  if (base64.length > 15 * 1024 * 1024) throw new OneBaseError(keyed(msg("srv.records.tooBig")));
   return new Uint8Array(Buffer.from(base64, "base64"));
 }
 
@@ -125,16 +126,16 @@ type Analysis = { ok: boolean; errors: string[]; headers: string[]; mapping: Map
 
 async function readStaff(dataBase64: string): Promise<RawTable> {
   const raw = await excelSource.read({ bytes: decode(dataBase64) });
-  if (raw.rows.length === 0) throw new ImportError(["الملف لا يحوي أي صف بيانات"]);
+  if (raw.rows.length === 0) throw new ImportError([keyed(msg("srv.records.noRows"))]);
   return raw;
 }
 
 function checkMapping(raw: RawTable, m: Mapping) {
   const errors: string[] = [];
-  if (!m.email || !raw.headers.includes(m.email)) errors.push("اختر عمود البريد");
-  for (const f of ID_FIELDS) if (m[f] && !raw.headers.includes(m[f]!)) errors.push(`العمود "${m[f]}" غير موجود في الملف`);
-  if (!m.nationalId && !m.employeeNo) errors.push("اختر عمود رقم الهوية أو الرقم الوظيفي");
-  if (m.nationalId && m.nationalId === m.employeeNo) errors.push("اختر عمودين مختلفين للرقمين");
+  if (!m.email || !raw.headers.includes(m.email)) errors.push(keyed(msg("srv.staff.pickEmail")));
+  for (const f of ID_FIELDS) if (m[f] && !raw.headers.includes(m[f]!)) errors.push(keyed(msg("srv.staff.noSuchColumn", { name: m[f]! })));
+  if (!m.nationalId && !m.employeeNo) errors.push(keyed(msg("srv.records.pickOwner")));
+  if (m.nationalId && m.nationalId === m.employeeNo) errors.push(keyed(msg("srv.staff.twoColumns")));
   return errors;
 }
 
@@ -176,11 +177,11 @@ export const apply = action({
     try {
       raw = await readStaff(dataBase64);
     } catch (e) {
-      if (e instanceof ImportError) throw new OneBaseError(e.errors.join("\n"));
+      if (e instanceof ImportError) throw new OneBaseError(errorLines(e.errors));
       throw e;
     }
     const errors = checkMapping(raw, mapping);
-    if (errors.length) throw new OneBaseError(errors.join("\n"));
+    if (errors.length) throw new OneBaseError(errorLines(errors));
     return await ctx.runMutation(internal.staffFile.applyRows, { userId, rows: rowsOf(raw, mapping), fileName: fileName.slice(0, 255) });
   },
 });

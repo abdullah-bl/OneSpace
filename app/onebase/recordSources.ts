@@ -12,6 +12,7 @@
 // (validation, versioning, query_records/my_records) doesn't change.
 
 import ExcelJS from "exceljs";
+import { keyed, msg, textMsg, type Msg } from "./lib/say";
 
 export type ColumnType = "text" | "number" | "date" | "boolean";
 export type ColumnDef = { key: string; header: string; type: ColumnType; required: boolean };
@@ -57,15 +58,15 @@ export const excelSource: RecordSource<{ bytes: Uint8Array }> = {
   kind: "excel",
   label: "ملف Excel",
   async read({ bytes }) {
-    if (bytes.byteLength > MAX_IMPORT_BYTES) throw new ImportError(["الملف أكبر من 10 م.ب"]);
+    if (bytes.byteLength > MAX_IMPORT_BYTES) throw new ImportError([keyed(msg("srv.records.tooBig"))]);
     const wb = new ExcelJS.Workbook();
     try {
       await wb.xlsx.load(bytes as any);
     } catch {
-      throw new ImportError(["تعذّر قراءة الملف: يجب أن يكون ملف Excel بصيغة ‎.xlsx"]);
+      throw new ImportError([keyed(msg("srv.records.unreadable"))]);
     }
     const ws = wb.worksheets[0];
-    if (!ws) throw new ImportError(["الملف لا يحوي أي ورقة"]);
+    if (!ws) throw new ImportError([keyed(msg("srv.records.noSheet"))]);
     const headerRow = ws.getRow(1);
     const headers: string[] = [];
     const colByHeader = new Map<number, string>();
@@ -78,7 +79,7 @@ export const excelSource: RecordSource<{ bytes: Uint8Array }> = {
     });
     const rows: RawTable["rows"] = [];
     const last = ws.rowCount;
-    if (last - 1 > MAX_ROWS) throw new ImportError([`عدد الصفوف أكبر من الحد (${MAX_ROWS})`]);
+    if (last - 1 > MAX_ROWS) throw new ImportError([keyed(msg("srv.records.tooManyRows", { n: String(MAX_ROWS) }))]);
     for (let r = 2; r <= last; r++) {
       const row = ws.getRow(r);
       const cells: Record<string, unknown> = {};
@@ -98,8 +99,14 @@ export const SOURCES: Record<string, RecordSource<any>> = { excel: excelSource }
 
 export class ImportError extends Error {
   constructor(readonly errors: string[]) {
-    super(errors.join("\n"));
+    super(errorLines(errors));
   }
+}
+
+/** A list of (keyed) errors as one keyed text, a line each: for a thrown error the screen words. */
+export function errorLines(errors: string[]): string {
+  const [first, ...rest] = errors.map(textMsg);
+  return keyed(rest.reduce<Msg>((a, b) => msg("srv.records.lines", { a, b }), msg("srv.records.line", { a: first ?? "" })));
 }
 
 function toNumber(v: unknown): number | null {
@@ -145,7 +152,7 @@ function toText(v: unknown): string {
   return String(v).trim();
 }
 
-const TYPE_LABEL: Record<ColumnType, string> = { text: "نص", number: "رقم", date: "تاريخ (YYYY-MM-DD)", boolean: "نعم/لا" };
+const typeLabel = (t: ColumnType) => msg(`srv.records.type.${t}`);
 
 export type ValidRow = { rowNo: number; subjectRef: string; data: Record<string, Cell> };
 
@@ -160,11 +167,11 @@ export function validateRows(def: RecordSetDef, raw: RawTable): ValidRow[] {
   };
   const present = new Set(raw.headers);
   const missing = def.columns.filter((c) => !present.has(c.header)).map((c) => c.header);
-  if (missing.length) throw new ImportError([`أعمدة ناقصة: ${missing.join("، ")}`]);
+  if (missing.length) throw new ImportError([keyed(msg("srv.records.missingColumns", { columns: missing }))]);
   const dupHeaders = raw.headers.filter((h, i) => raw.headers.indexOf(h) !== i);
-  if (dupHeaders.length) throw new ImportError([`أعمدة مكررة في الملف: ${[...new Set(dupHeaders)].join("، ")}`]);
-  if (raw.rows.length === 0) throw new ImportError(["الملف لا يحوي أي صف بيانات"]);
-  if (raw.rows.length > MAX_ROWS) throw new ImportError([`عدد الصفوف أكبر من الحد (${MAX_ROWS})`]);
+  if (dupHeaders.length) throw new ImportError([keyed(msg("srv.records.dupHeaders", { columns: [...new Set(dupHeaders)] }))]);
+  if (raw.rows.length === 0) throw new ImportError([keyed(msg("srv.records.noRows"))]);
+  if (raw.rows.length > MAX_ROWS) throw new ImportError([keyed(msg("srv.records.tooManyRows", { n: String(MAX_ROWS) }))]);
 
   const out: ValidRow[] = [];
   const seen = new Map<string, number>();
@@ -175,7 +182,7 @@ export function validateRows(def: RecordSetDef, raw: RawTable): ValidRow[] {
       const v = cells[c.header];
       const empty = v === null || v === undefined || (typeof v === "string" && v.trim() === "");
       if (empty) {
-        if (c.required || c.key === def.subjectColumn) push(`الصف ${rowNo}: العمود "${c.header}" فارغ`);
+        if (c.required || c.key === def.subjectColumn) push(keyed(msg("srv.records.cellEmpty", { row: String(rowNo), column: c.header })));
         data[c.key] = null;
         continue;
       }
@@ -185,13 +192,13 @@ export function validateRows(def: RecordSetDef, raw: RawTable): ValidRow[] {
       else if (c.type === "date") val = toDate(v);
       else if (c.type === "boolean") val = toBool(v);
       else val = toText(v);
-      if (val === null) push(`الصف ${rowNo}: القيمة في العمود "${c.header}" ليست ${TYPE_LABEL[c.type]}`);
+      if (val === null) push(keyed(msg("srv.records.cellType", { row: String(rowNo), column: c.header, type: typeLabel(c.type) })));
       data[c.key] = val;
     }
     const subjectRef = typeof data[subjectCol.key] === "string" ? (data[subjectCol.key] as string) : "";
     const key = JSON.stringify(def.uniqueBy.map((k) => data[k] ?? null));
     const first = seen.get(key);
-    if (first !== undefined) push(`الصف ${rowNo}: مكرر مع الصف ${first} (${def.uniqueBy.map((k) => def.columns.find((c) => c.key === k)?.header ?? k).join(" + ")})`);
+    if (first !== undefined) push(keyed(msg("srv.records.dupRow", { row: String(rowNo), first: String(first), columns: def.uniqueBy.map((k) => def.columns.find((c) => c.key === k)?.header ?? k).join(" + ") })));
     else seen.set(key, rowNo);
     out.push({ rowNo, subjectRef, data });
   }

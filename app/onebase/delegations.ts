@@ -27,6 +27,7 @@ import { startOfToday } from "./lib/levels";
 import { decide as decideRule, normalizeRule, overLimit, stepsOf, type Call, type Rule, type Where } from "./lib/delegationRules";
 import { autoRunEnabled } from "./tiers";
 import { callOf } from "./tools/connect";
+import { keyed, msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -162,7 +163,7 @@ export const release = internalMutation({
 
 async function memberAgent(ctx: Ctx, agentId: string) {
   const agent = await loadAgent(ctx, agentId);
-  if (!agent.userId) throw new OneBaseError("هذا ليس وكيلاً عضواً");
+  if (!agent.userId) throw new OneBaseError(keyed(msg("connectorAuth.notAgent")));
   return agent as Doc<"agents"> & { userId: Id<"users"> };
 }
 
@@ -223,19 +224,19 @@ export const save = mutation({
     try {
       r = normalizeRule({ action: a.action, where: a.where as Where, mode: a.mode, ...(a.limit ? { limit: a.limit } : {}) });
     } catch (e) {
-      throw new OneBaseError(e instanceof Error ? e.message : "قاعدة غير صالحة");
+      throw new OneBaseError(e instanceof Error ? e.message : keyed(msg("srv.delegations.badRule")));
     }
     let where: Doc<"delegations">["where"];
     if (r.where.kind === "connector") {
       const cid = ctx.db.normalizeId("dataSources", r.where.connectorId);
-      if (!cid || !(await ctx.db.get(cid))) throw new OneBaseError("الموصّل غير موجود");
+      if (!cid || !(await ctx.db.get(cid))) throw new OneBaseError(keyed(msg("srv.delegations.noConnector")));
       where = { kind: "connector", connectorId: cid };
     } else {
       const spaceIds: Id<"spaces">[] = [];
       for (const raw of r.where.spaceIds ?? []) {
         const sid = ctx.db.normalizeId("spaces", raw);
         const sp = sid ? await ctx.db.get(sid) : null;
-        if (!sp || sp.kind !== "shared") throw new OneBaseError("مساحة غير موجودة");
+        if (!sp || sp.kind !== "shared") throw new OneBaseError(keyed(msg("srv.delegations.noSpace")));
         spaceIds.push(sp._id);
       }
       where = { kind: "spaces", spaceIds, things: r.where.things ?? [] };
@@ -245,7 +246,7 @@ export const save = mutation({
     if (a.ruleId) {
       const rid = ctx.db.normalizeId("delegations", a.ruleId);
       const old = rid ? await ctx.db.get(rid) : null;
-      if (!old || old.agentUserId !== agent.userId) throw new OneBaseError("القاعدة غير موجودة");
+      if (!old || old.agentUserId !== agent.userId) throw new OneBaseError(keyed(msg("srv.delegations.noRule")));
       await ctx.db.replace(old._id, row);
       id = old._id;
     } else id = await ctx.db.insert("delegations", row);
@@ -262,7 +263,7 @@ export const remove = mutation({
     const me = await requireAdmin(ctx);
     const id = ctx.db.normalizeId("delegations", ruleId);
     const row = id ? await ctx.db.get(id) : null;
-    if (!row) throw new OneBaseError("القاعدة غير موجودة");
+    if (!row) throw new OneBaseError(keyed(msg("srv.delegations.noRule")));
     const snap = await snapshotOf(ctx, row);
     await ctx.db.delete(row._id);
     await writeAudit(ctx, { userId: me.userId, action: "delegation.remove", resourceType: "delegation", resourceId: row._id, detail: { mode: row.mode, ruleText: ruleText(snap), agentUserId: row.agentUserId } });

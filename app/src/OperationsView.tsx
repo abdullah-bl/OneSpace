@@ -8,7 +8,7 @@ import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { relTime } from "./ChatView";
 import { ask, tell } from "./ui";
-import { t } from "./i18n";
+import { say, t } from "./i18n";
 
 type Ops = NonNullable<ReturnType<typeof useQuery<typeof api.lasting.operations>>>;
 type Row = Ops["rows"][number];
@@ -67,9 +67,9 @@ function AgentLine({ r }: { r: Row }) {
     <tr className="border-t border-rule">
       <td className="px-3 py-2.5">
         <a className="link font-medium" href={`#/agent/${r.agentId}`}>
-          {r.name}
+          {say(r.name)}
         </a>
-        <p className="text-xs text-muted">{r.responsibleName ? t("ops.responsible", { name: r.responsibleName }) : "—"}</p>
+        <p className="text-xs text-muted">{r.responsibleName ? t("ops.responsible", { name: say(r.responsibleName) }) : "—"}</p>
       </td>
       <Cells r={r} />
       <td className="whitespace-nowrap px-3 py-2.5 text-xs text-muted">{r.lastAt ? relTime(r.lastAt) : "—"}</td>

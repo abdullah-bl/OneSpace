@@ -10,6 +10,7 @@ import { assertCan, Denied, requireActive, type Actor } from "./access";
 import { writeAudit } from "./audit";
 import { moveIndex, scheduleIngest, unindexFile } from "./ingest";
 import { fileAdded } from "./triggers";
+import { keyed, msg } from "./lib/say";
 
 const TICKET_TTL_MS = 60_000;
 
@@ -25,7 +26,7 @@ function newToken(): string {
 async function personalSpaceId(ctx: MutationCtx, me: Actor): Promise<Id<"spaces">> {
   const own = await ctx.db.query("spaces").withIndex("by_owner", (q) => q.eq("ownerId", me.userId)).collect();
   const space = own.find((s) => s.kind === "personal" && s.workspaceId === me.workspace._id);
-  if (!space) throw new OneBaseError("لا توجد مساحة خاصة لحسابك");
+  if (!space) throw new OneBaseError(keyed(msg("srv.files.noPersonalSpace")));
   return space._id;
 }
 
@@ -39,7 +40,7 @@ async function loadFile(ctx: MutationCtx | any, fileId: string): Promise<Doc<"fi
 /** Throws unless a client-supplied storage id is a real upload that no file uses yet (no claiming other people's bytes). */
 async function claimStorage(ctx: MutationCtx, storageId: Id<"_storage">) {
   const meta = await ctx.storage.getMetadata(storageId);
-  if (!meta) throw new OneBaseError("لم يكتمل رفع الملف");
+  if (!meta) throw new OneBaseError(keyed(msg("srv.files.uploadIncomplete")));
   const usedByFile = await ctx.db.query("files").withIndex("by_storage", (q) => q.eq("storageId", storageId)).first();
   const usedByVersion = await ctx.db.query("fileVersions").withIndex("by_storage", (q) => q.eq("storageId", storageId)).first();
   if (usedByFile || usedByVersion) throw new Denied();
@@ -55,7 +56,7 @@ async function releaseStorage(ctx: MutationCtx, storageId: Id<"_storage">) {
 
 function cleanName(name: string) {
   const n = name.replace(/[\\/\u0000-\u001f]/g, "_").trim().slice(0, 255);
-  if (!n) throw new OneBaseError("اسم الملف فارغ");
+  if (!n) throw new OneBaseError(keyed(msg("srv.files.emptyName")));
   return n;
 }
 
@@ -239,7 +240,7 @@ export async function deleteFileRows(ctx: MutationCtx, userId: Id<"users">, file
 async function checkTransfer(ctx: MutationCtx, me: Actor, file: Doc<"files">, toSpaceId: Id<"spaces">, sourceAction: "read" | "write") {
   const src = await assertCan(ctx, me.userId, file.spaceId, sourceAction);
   const dst = await assertCan(ctx, me.userId, toSpaceId, "write");
-  if (src.space._id === dst.space._id) throw new OneBaseError("الملف في هذه المساحة أصلاً");
+  if (src.space._id === dst.space._id) throw new OneBaseError(keyed(msg("srv.files.alreadyHere")));
   if (src.space.sensitive) await assertCan(ctx, me.userId, file.spaceId, "manage");
   return { src: src.space, dst: dst.space };
 }

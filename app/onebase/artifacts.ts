@@ -25,6 +25,7 @@ import { sha256Hex } from "./recordSources";
 import { renderDocument, type DocFormat } from "./lib/docExport";
 import { applyFiles, serializeApp } from "./lib/appFiles";
 import { replaceOnce } from "./lib/replaceOnce";
+import { arabic, keyed, msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 export type ArtifactKind = "markdown" | "html" | "table" | "app" | "slides";
@@ -39,14 +40,14 @@ export const tableValue = v.object({ columns: v.array(v.string()), rows: v.array
 
 export async function requireActor(ctx: Ctx, userId: Id<"users">): Promise<Actor> {
   const actor = await actorFor(ctx, userId);
-  if (!actor) throw new OneBaseError("حسابك غير مفعّل في مساحة العمل");
+  if (!actor) throw new OneBaseError(keyed(msg("refuse.inactive")));
   return actor;
 }
 
 export async function personalSpaceOf(ctx: Ctx, actor: Actor): Promise<Doc<"spaces">> {
   const own = await ctx.db.query("spaces").withIndex("by_owner", (q) => q.eq("ownerId", actor.userId)).collect();
   const space = own.find((s) => s.kind === "personal" && s.workspaceId === actor.workspace._id);
-  if (!space) throw new OneBaseError("لا توجد مساحة خاصة لحسابك");
+  if (!space) throw new OneBaseError(keyed(msg("srv.artifacts.noPersonal")));
   return space;
 }
 
@@ -65,21 +66,21 @@ export function normalizeContent(kind: ArtifactKind, content: unknown): string {
     const missing = [!Array.isArray(t.columns) && "columns", !Array.isArray(t.rows) && "rows"].filter(Boolean);
     if (missing.length) throw new OneBaseError(`الجدول ناقص: ${missing.join(" و")} ${missing.length > 1 ? "مفقودان" : "مفقود أو ليس قائمة"}. الشكل: {columns: [أسماء الأعمدة], rows: [[قيم الصف]، …]}`);
     const columns = t.columns.map((c: unknown) => String(c ?? ""));
-    if (columns.length === 0 || columns.length > 200) throw new OneBaseError("عدد أعمدة الجدول غير صالح");
-    if (t.rows.length > MAX_TABLE_ROWS) throw new OneBaseError(`الجدول أكبر من ${MAX_TABLE_ROWS} صف`);
+    if (columns.length === 0 || columns.length > 200) throw new OneBaseError(keyed(msg("srv.artifacts.badColumns")));
+    if (t.rows.length > MAX_TABLE_ROWS) throw new OneBaseError(keyed(msg("srv.artifacts.tableTooBig", { n: String(MAX_TABLE_ROWS) })));
     const rows = t.rows.map((r: unknown) => {
-      if (!Array.isArray(r)) throw new OneBaseError("كل صف في الجدول مصفوفة قيم");
+      if (!Array.isArray(r)) throw new OneBaseError(keyed(msg("srv.artifacts.rowNotArray")));
       return columns.map((_: string, i: number) => {
         const c = r[i];
         return c === undefined || c === null ? null : typeof c === "number" || typeof c === "boolean" ? c : String(c);
       });
     });
     const s = JSON.stringify({ columns, rows });
-    if (s.length > MAX_CONTENT) throw new OneBaseError("المخرج أكبر من الحد المسموح");
+    if (s.length > MAX_CONTENT) throw new OneBaseError(keyed(msg("srv.artifacts.tooBig")));
     return s;
   }
-  if (typeof content !== "string") throw new OneBaseError("المحتوى يجب أن يكون نصاً");
-  if (content.length > MAX_CONTENT) throw new OneBaseError("المخرج أكبر من الحد المسموح");
+  if (typeof content !== "string") throw new OneBaseError(keyed(msg("srv.artifacts.notText")));
+  if (content.length > MAX_CONTENT) throw new OneBaseError(keyed(msg("srv.artifacts.tooBig")));
   if (kind === "app") {
     // An app's version is JSON { files, data } (plans/13); its files change through write_app.
     let j: any;
@@ -146,7 +147,7 @@ export async function place(
   const personalId = own.find((s) => s.kind === "personal" && s.workspaceId === actor.workspace._id)?._id ?? null;
   const personal = (): Id<"spaces"> => {
     if (personalId) return personalId;
-    throw new OneBaseError(isAgentUser(actor.user) ? "ليس للوكيل مساحة خاصة: احفظ المخرج في إحدى مساحاته (spaceId)" : "لا توجد مساحة خاصة لحسابك");
+    throw new OneBaseError(isAgentUser(actor.user) ? "ليس للوكيل مساحة خاصة: احفظ المخرج في إحدى مساحاته (spaceId)" : keyed(msg("srv.artifacts.noPersonal")));
   };
   // A shared chat's space (homeSpaceOf): where an output with no single source space goes, so the
   // team that reads the chat sees it, instead of the asker's personal space.
@@ -160,15 +161,15 @@ export async function place(
   let target: Id<"spaces">;
   let classification: "normal" | "sensitive" = "normal";
   let originSpaceId: Id<"spaces"> | undefined;
-  if (sensitive.size > 1) throw new OneBaseError("لا يمكن بناء مخرج واحد على أكثر من مساحة حسّاسة");
+  if (sensitive.size > 1) throw new OneBaseError(keyed(msg("srv.artifacts.twoSensitive")));
   if (sensitive.size === 1) {
     const S = [...sensitive][0]!;
-    if (spaceIds.some((id) => id !== S)) throw new OneBaseError("لا يُدمج محتوى مساحة حسّاسة مع مصادر من مساحات أخرى في مخرج واحد");
+    if (spaceIds.some((id) => id !== S)) throw new OneBaseError(keyed(msg("srv.artifacts.sensitiveMixed")));
     target = req ?? S;
     if (target !== S) {
       const origin = await ctx.db.get(S);
       const manages = opts.managerMayExport && origin ? roleAllows(await spaceRoleOf(ctx, actor.userId, origin, actor), "manage") : false;
-      if (!manages) throw new OneBaseError("المخرج المبني على مساحة حسّاسة يُحفظ فيها، ونقله يحتاج موافقة مديرها");
+      if (!manages) throw new OneBaseError(keyed(msg("srv.artifacts.sensitiveStays")));
     }
     classification = "sensitive";
     originSpaceId = S;
@@ -177,10 +178,10 @@ export async function place(
     const xSpace = spaces[0]!;
     const canWriteX = roleAllows(await spaceRoleOf(ctx, actor.userId, xSpace, actor), "write");
     target = req ?? (canWriteX ? X : personal());
-    if (target !== X && target !== personalId) throw new OneBaseError("المخرج يُحفظ في مساحة مصادره أو في مساحتك الخاصة");
+    if (target !== X && target !== personalId) throw new OneBaseError(keyed(msg("srv.artifacts.sourceOrPersonal")));
   } else if (spaceIds.length > 1) {
     target = req ?? personal();
-    if (target !== personalId) throw new OneBaseError("مخرج من مصادر في عدة مساحات يُحفظ في مساحتك الخاصة");
+    if (target !== personalId) throw new OneBaseError(keyed(msg("srv.artifacts.severalPersonal")));
   } else {
     target = req ?? fallback ?? personal();
   }
@@ -215,8 +216,8 @@ export type CreateInput = { title: string; kind: ArtifactKind; content: unknown;
 
 export async function createArtifact(ctx: MutationCtx, actor: Actor, input: CreateInput, opts: { scope: Set<string> | null; threadId?: string; via: string }) {
   const title = String(input.title ?? "").trim().slice(0, 200);
-  if (!title) throw new OneBaseError("اكتب عنواناً للمخرج");
-  if (!["markdown", "html", "table", "slides"].includes(input.kind)) throw new OneBaseError("نوع المخرج غير معروف");
+  if (!title) throw new OneBaseError(keyed(msg("srv.artifacts.writeTitle")));
+  if (!["markdown", "html", "table", "slides"].includes(input.kind)) throw new OneBaseError(keyed(msg("srv.artifacts.unknownKind")));
   const content = normalizeContent(input.kind, input.content);
   const { sources, sensitiveOrigins } = await resolveSources(ctx, actor, input.sources ?? [], opts.scope);
   const { space, classification, originSpaceId } = await place(ctx, actor, sources, sensitiveOrigins, input.spaceId, opts.scope, { home: await homeSpaceOf(ctx, actor.userId, opts.threadId) });
@@ -293,11 +294,13 @@ export type UpdateInput = { artifactId: string; content: unknown; tableEdit?: Ta
  */
 export function assertVersion(art: Doc<"artifacts">, expected: number | undefined) {
   if (expected === undefined || art.currentVersion === expected) return;
-  throw new OneBaseError(staleText(art));
+  throw new OneBaseError(keyed(staleMsg(art)));
 }
 
+export const staleMsg = (art: Doc<"artifacts">) => msg("srv.artifacts.stale", { title: art.title, version: String(art.currentVersion) });
+
 export function staleText(art: Doc<"artifacts">) {
-  return `لم يُحفظ شيء: تغيّر «${art.title}» بعد أن بدأ هذا التعديل (النسخة الحالية ${art.currentVersion}). راجع النسخة الحالية، ثم عدّل عليها أو اطلب التعديل من جديد.`;
+  return arabic(staleMsg(art));
 }
 
 export async function updateArtifact(ctx: MutationCtx, actor: Actor, input: UpdateInput, opts: { scope: Set<string> | null; via: string }) {
@@ -313,7 +316,7 @@ export async function updateArtifact(ctx: MutationCtx, actor: Actor, input: Upda
   if (empty && input.replace && art.kind !== "table" && art.kind !== "app") {
     // «عدّل بالمساعد» (plans/21 §7): one part changed over the pinned version, the rest byte for byte.
     const cur = await ctx.db.query("artifactVersions").withIndex("by_artifact_version", (q) => q.eq("artifactId", art._id).eq("version", art.currentVersion)).unique();
-    if (!cur) throw new OneBaseError("لم يُعثر على النسخة الحالية");
+    if (!cur) throw new OneBaseError(keyed(msg("srv.artifacts.noCurrent")));
     given = replaceOnce(cur.content, input.replace.find, input.replace.with, `«${art.title}»`);
   } else if (empty || (edit && art.kind === "table")) {
     const cur = await ctx.db.query("artifactVersions").withIndex("by_artifact_version", (q) => q.eq("artifactId", art._id).eq("version", art.currentVersion)).unique();
@@ -428,7 +431,7 @@ export const mine = query({
         let name = "";
         try {
           const { space } = await assertCan(ctx, me.userId, a.spaceId, "read");
-          name = space.kind === "personal" ? "مساحتي" : space.name;
+          name = space.kind === "personal" ? keyed(msg("space.mine")) : space.name;
         } catch {
           ok = false;
         }
@@ -453,7 +456,7 @@ export const mine = query({
       }
       if (a.sourceThreadId && !threads.has(a.sourceThreadId)) {
         const t = await ctx.db.query("threadMeta").withIndex("by_thread", (x) => x.eq("threadId", a.sourceThreadId!)).unique();
-        threads.set(a.sourceThreadId, t && t.userId === me.userId && !t.test ? t.title || "محادثة" : null);
+        threads.set(a.sourceThreadId, t && t.userId === me.userId && !t.test ? t.title || keyed(msg("note.aChat")) : null);
       }
       const threadTitle = a.sourceThreadId ? threads.get(a.sourceThreadId) : null;
       out.push({ ...shape(a), kind: k, spaceName: sp.name, thread: a.sourceThreadId && threadTitle ? { id: a.sourceThreadId, title: threadTitle } : null, snippet });
@@ -530,10 +533,10 @@ export const move = mutation({
     if (!art) throw new Denied();
     await assertCan(ctx, me.userId, art.spaceId, "write");
     const { space: dst } = await assertCan(ctx, me.userId, toSpaceId, "write");
-    if (dst._id === art.spaceId) throw new OneBaseError("المخرج في هذه المساحة أصلاً");
+    if (dst._id === art.spaceId) throw new OneBaseError(keyed(msg("srv.artifacts.alreadyHere")));
     if (art.classification === "sensitive" && art.originSpaceId && dst._id !== art.originSpaceId) {
       const role = await spaceRoleOf(ctx, me.userId, (await ctx.db.get(art.originSpaceId))!, me);
-      if (!roleAllows(role, "manage")) throw new OneBaseError("هذا المخرج مبني على مساحة حسّاسة: اطلب موافقة مديرها على النقل");
+      if (!roleAllows(role, "manage")) throw new OneBaseError(keyed(msg("srv.artifacts.askManager")));
     }
     await doMove(ctx, me.userId, art, dst._id, "direct");
   },
@@ -547,8 +550,8 @@ export const requestTransfer = mutation({
     if (!art) throw new Denied();
     await assertCan(ctx, me.userId, art.spaceId, "write");
     const { space: dst } = await assertCan(ctx, me.userId, toSpaceId, "write");
-    if (art.classification !== "sensitive" || !art.originSpaceId) throw new OneBaseError("هذا المخرج لا يحتاج موافقة: انقله مباشرة");
-    if (dst._id === art.spaceId) throw new OneBaseError("المخرج في هذه المساحة أصلاً");
+    if (art.classification !== "sensitive" || !art.originSpaceId) throw new OneBaseError(keyed(msg("srv.artifacts.noApprovalNeeded")));
+    if (dst._id === art.spaceId) throw new OneBaseError(keyed(msg("srv.artifacts.alreadyHere")));
     const id = await ctx.db.insert("artifactTransfers", { artifactId: art._id, fromSpaceId: art.originSpaceId, toSpaceId: dst._id, requestedBy: me.userId, requestedAt: Date.now(), status: "pending" });
     await writeAudit(ctx, { userId: me.userId, action: "artifact.transfer_request", resourceType: "artifact", resourceId: art._id, spaceId: art.originSpaceId, detail: { name: art.title, to: dst._id } });
     return id;
@@ -567,7 +570,7 @@ export const transfers = query({
       const art = await ctx.db.get(r.artifactId);
       const to = await ctx.db.get(r.toSpaceId);
       const who = await ctx.db.get(r.requestedBy);
-      out.push({ _id: r._id, artifactTitle: art?.title ?? "", toSpaceName: to?.kind === "personal" ? `المساحة الخاصة لـ ${who?.name ?? who?.email ?? ""}` : (to?.name ?? ""), requestedByName: who?.name ?? who?.email ?? "", requestedAt: r.requestedAt });
+      out.push({ _id: r._id, artifactTitle: art?.title ?? "", toSpaceName: to?.kind === "personal" ? keyed(msg("srv.artifacts.personalOf", { name: who?.name ?? who?.email ?? "" })) : (to?.name ?? ""), requestedByName: who?.name ?? who?.email ?? "", requestedAt: r.requestedAt });
     }
     return out;
   },
@@ -580,7 +583,7 @@ export const decideTransfer = mutation({
     const t = await ctx.db.get(transferId);
     if (!t) throw new Denied();
     await assertCan(ctx, me.userId, t.fromSpaceId, "manage");
-    if (t.status !== "pending") throw new OneBaseError("تم البت في هذا الطلب");
+    if (t.status !== "pending") throw new OneBaseError(keyed(msg("srv.artifacts.decided")));
     const art = await ctx.db.get(t.artifactId);
     if (!art) throw new Denied();
     await ctx.db.patch(t._id, { status: approve ? "approved" : "rejected", decidedBy: me.userId, decidedAt: Date.now() });
@@ -588,7 +591,7 @@ export const decideTransfer = mutation({
     if (approve) {
       // The requester must still be able to write there at the moment of the move.
       const requester = await actorFor(ctx, t.requestedBy);
-      if (!requester) throw new OneBaseError("صاحب الطلب لم يعد مفعّلاً");
+      if (!requester) throw new OneBaseError(keyed(msg("srv.artifacts.requesterInactive")));
       await assertCan(ctx, t.requestedBy, t.toSpaceId, "write");
       await doMove(ctx, me.userId, art, t.toSpaceId, "approved_transfer");
     }
@@ -607,7 +610,7 @@ export const exportTable = action({
   handler: async (ctx, { artifactId, version, format }): Promise<{ fileName: string; mime: string; base64: string }> => {
     const userId = await requireUserId(ctx);
     const art: any = await ctx.runMutation(internal.artifacts.openForExport, { userId, artifactId, version, format });
-    if (art.kind !== "table") throw new OneBaseError("التصدير للجداول فقط");
+    if (art.kind !== "table") throw new OneBaseError(keyed(msg("srv.artifacts.tablesOnly")));
     const t = JSON.parse(art.content) as { columns: string[]; rows: unknown[][] };
     const base = art.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 100) || "table";
     if (format === "csv") {
@@ -647,8 +650,8 @@ export const edit = mutation({
     const art = await ctx.db.get(artifactId);
     if (!art) throw new Denied();
     await assertCan(ctx, me.userId, art.spaceId, "write");
-    if (art.kind === "table") throw new OneBaseError("لا يُعدَّل الجدول نصياً؛ صدّره إلى Excel أو اطلب تعديله من الوكيل");
-    if (baseVersion === undefined) throw new OneBaseError("لم يُحفظ شيء: هذه الصفحة قديمة. انسخ نصك، ثم حدّث الصفحة واحفظ من جديد.");
+    if (art.kind === "table") throw new OneBaseError(keyed(msg("srv.artifacts.tableNoText")));
+    if (baseVersion === undefined) throw new OneBaseError(keyed(msg("srv.artifacts.pageOld")));
     return await updateArtifact(ctx, actor, { artifactId, content, note, expectVersion: baseVersion }, { scope: null, via: "user" });
   },
 });
@@ -692,7 +695,7 @@ export const saveRenderedFile = internalMutation({
       await assertCan(ctx, a.userId, art.spaceId, "write");
     } catch {
       await ctx.storage.delete(a.storageId);
-      throw new OneBaseError("لا تملك صلاحية حفظ ملف في مساحة هذا المخرج. نزّله من لوحة المخرج بدلاً من ذلك.");
+      throw new OneBaseError(keyed(msg("srv.artifacts.cantSaveFile")));
     }
     const now = Date.now();
     const fileId = await ctx.db.insert("files", {

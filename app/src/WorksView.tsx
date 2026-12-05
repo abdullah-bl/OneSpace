@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "onebase/react";
 import { ArtifactDock } from "./ArtifactPanel";
 import { api, type SpaceInfo } from "./lib";
-import { t, type Key } from "./i18n";
+import { say, t, type Key } from "./i18n";
 import { Icon, type IconName } from "./icons";
 import { relTime, startChatWith } from "./ChatView";
 import { EmptyState, PageHeader } from "./ui";
@@ -115,11 +115,11 @@ export function WorksView({ spaces }: { spaces: SpaceInfo[] }) {
                 </button>
                 {a.snippet && <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted">{a.snippet}</p>}
                 <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3 text-xs">
-                  <span className="badge">{a.spaceName}</span>
+                  <span className="badge">{say(a.spaceName)}</span>
                   {a.classification === "sensitive" && <span className="badge-warning">{t("artifact.sensitive")}</span>}
                   {a.thread && (
-                    <a href={`#/chat/${a.thread.id}`} className="ms-auto flex max-w-[60%] items-center gap-1 text-muted hover:text-ink" title={a.thread.title}>
-                      <Icon name="chat" size={13} /> <span className="truncate">{a.thread.title}</span>
+                    <a href={`#/chat/${a.thread.id}`} className="ms-auto flex max-w-[60%] items-center gap-1 text-muted hover:text-ink" title={say(a.thread.title)}>
+                      <Icon name="chat" size={13} /> <span className="truncate">{say(a.thread.title)}</span>
                     </a>
                   )}
                 </div>

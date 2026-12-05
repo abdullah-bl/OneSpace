@@ -15,6 +15,7 @@ import { defaultLayout, parseLayout, renderPdf } from "./pdf";
 import { pdfPageToPng } from "./lib/rasterize";
 import { DocxError, docxToPdf, fillDocx, missingFonts, RESERVED, sampleDocx, variablesOf } from "./lib/docxTemplate";
 import { sha256Hex } from "./recordSources";
+import { keyed, msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 const KEY_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,40}$/;
@@ -113,7 +114,7 @@ export const saveVersion = action({
     let fresh = false;
     if (checked.backgroundStorageId) {
       const blob = await ctx.storage.get(checked.backgroundStorageId);
-      if (!blob) throw new OneBaseError("تعذّر قراءة ملف الخلفية");
+      if (!blob) throw new OneBaseError(keyed(msg("srv.templates.bgUnreadable")));
       const bytes = await backgroundPdf(new Uint8Array(await blob.arrayBuffer()), checked.backgroundMime);
       // A private copy: the template must not change or disappear if the file is edited or deleted.
       const storageId = await ctx.storage.store(new Blob([bytes as BlobPart], { type: "application/pdf" }));
@@ -143,17 +144,17 @@ export async function backgroundPdf(bytes: Uint8Array, mime: string): Promise<Ui
       const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
       if (pdf.getPageCount() < 1) throw new Error();
     } catch {
-      throw new OneBaseError("ملف الخلفية يجب أن يكون PDF صالحاً");
+      throw new OneBaseError(keyed(msg("srv.templates.bgBadPdf")));
     }
     return bytes;
   }
-  if (mime !== "image/png" && mime !== "image/jpeg") throw new OneBaseError("الخلفية تكون PDF أو صورة PNG أو JPG");
+  if (mime !== "image/png" && mime !== "image/jpeg") throw new OneBaseError(keyed(msg("srv.templates.bgKind")));
   const doc = await PDFDocument.create({ updateMetadata: false });
   let img;
   try {
     img = mime === "image/png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
   } catch {
-    throw new OneBaseError("تعذّر قراءة صورة الخلفية");
+    throw new OneBaseError(keyed(msg("srv.templates.bgImage")));
   }
   const long = 842;
   const landscape = img.width >= img.height;
@@ -168,8 +169,8 @@ export async function backgroundPdf(bytes: Uint8Array, mime: string): Promise<Ui
 async function backgroundSource(ctx: Ctx, space: Doc<"spaces">, a: { templateId?: Id<"templates">; backgroundFileId?: Id<"files">; keepBackground?: boolean }) {
   if (a.backgroundFileId) {
     const file = await ctx.db.get(a.backgroundFileId);
-    if (!file || file.spaceId !== space._id) throw new OneBaseError("ملف الخلفية يجب أن يكون من ملفات هذه المساحة");
-    if (!BACKGROUND_MIMES.includes(file.mime)) throw new OneBaseError("الخلفية تكون PDF أو صورة PNG أو JPG");
+    if (!file || file.spaceId !== space._id) throw new OneBaseError(keyed(msg("srv.templates.bgSpace")));
+    if (!BACKGROUND_MIMES.includes(file.mime)) throw new OneBaseError(keyed(msg("srv.templates.bgKind")));
     return { backgroundStorageId: file.storageId, backgroundMime: file.mime, kept: null };
   }
   if (a.keepBackground && a.templateId) {
@@ -183,25 +184,25 @@ async function backgroundSource(ctx: Ctx, space: Doc<"spaces">, a: { templateId?
 async function validateVersion(ctx: Ctx, userId: Id<"users">, a: { spaceId: Id<"spaces">; templateId?: Id<"templates">; name: string; layout: string; fieldsSchema: { key: string; label: string }[]; dataBinding: { recordSetId: Id<"recordSets">; fields: Record<string, string> } }, docx = false) {
   await requireActor(ctx, userId);
   const { space } = await assertCan(ctx, userId, a.spaceId, "manage");
-  if (space.kind !== "shared") throw new OneBaseError("القوالب تكون في مساحة مشتركة");
+  if (space.kind !== "shared") throw new OneBaseError(keyed(msg("srv.templates.sharedOnly")));
   if (a.templateId) {
     const t = await loadTemplate(ctx, a.templateId);
     if (t.spaceId !== space._id) throw new Denied();
   }
-  if (!a.name.trim()) throw new OneBaseError("اكتب اسماً للقالب");
-  if (a.fieldsSchema.length === 0 || a.fieldsSchema.length > 30) throw new OneBaseError("عرّف حقلاً واحداً على الأقل");
+  if (!a.name.trim()) throw new OneBaseError(keyed(msg("srv.templates.writeName")));
+  if (a.fieldsSchema.length === 0 || a.fieldsSchema.length > 30) throw new OneBaseError(keyed(msg("srv.templates.oneField")));
   const keys = new Set<string>();
   for (const f of a.fieldsSchema) {
-    if (!KEY_RE.test(f.key) || keys.has(f.key)) throw new OneBaseError(`مفتاح حقل غير صالح أو مكرر: ${f.key}`);
+    if (!KEY_RE.test(f.key) || keys.has(f.key)) throw new OneBaseError(keyed(msg("srv.templates.badKey", { key: f.key })));
     keys.add(f.key);
   }
   const set = await ctx.db.get(a.dataBinding.recordSetId);
-  if (!set || set.spaceId !== space._id) throw new OneBaseError("مجموعة السجلات يجب أن تكون في مساحة القالب");
+  if (!set || set.spaceId !== space._id) throw new OneBaseError(keyed(msg("srv.templates.setSpace")));
   for (const f of a.fieldsSchema) {
     const col = a.dataBinding.fields[f.key];
-    if (!col || !set.columns.some((c) => c.key === col)) throw new OneBaseError(`الحقل "${f.label}" غير مربوط بعمود من السجلات`);
+    if (!col || !set.columns.some((c) => c.key === col)) throw new OneBaseError(keyed(msg("srv.templates.unbound", { label: f.label })));
   }
-  for (const k of Object.keys(a.dataBinding.fields)) if (!keys.has(k)) throw new OneBaseError(`ربط لحقل غير معرّف: ${k}`);
+  for (const k of Object.keys(a.dataBinding.fields)) if (!keys.has(k)) throw new OneBaseError(keyed(msg("srv.templates.unknownBinding", { key: k })));
   if (!docx) {
     try {
       parseLayout(a.layout, [...keys]);
@@ -286,7 +287,7 @@ export const preview = action({
       if (blob) background = new Uint8Array(await blob.arrayBuffer());
     } else if (inp.backgroundStorageId) {
       const blob = await ctx.storage.get(inp.backgroundStorageId);
-      if (!blob) throw new OneBaseError("تعذّر قراءة ملف الخلفية");
+      if (!blob) throw new OneBaseError(keyed(msg("srv.templates.bgUnreadable")));
       background = await backgroundPdf(new Uint8Array(await blob.arrayBuffer()), inp.backgroundMime);
     }
     let layout;
@@ -299,7 +300,7 @@ export const preview = action({
     const doc = await PDFDocument.load(bytes, { updateMetadata: false });
     const { width, height } = doc.getPage(0).getSize();
     const png = await pdfPageToPng(bytes);
-    return { image: png ? `data:image/png;base64,${Buffer.from(png).toString("base64")}` : null, page: { width, height }, sample: inp.sample, error: png ? null : "تعذّر عرض المعاينة على الخادم" };
+    return { image: png ? `data:image/png;base64,${Buffer.from(png).toString("base64")}` : null, page: { width, height }, sample: inp.sample, error: png ? null : keyed(msg("srv.templates.noPreview")) };
   },
 });
 
@@ -324,7 +325,7 @@ export const previewInputs = internalQuery({
     for (const f of fieldsSchema) sample[f.key] = f.label;
     if (dataBinding) {
       const set = await ctx.db.get(dataBinding.recordSetId);
-      if (!set || set.spaceId !== space._id) throw new OneBaseError("مجموعة السجلات يجب أن تكون في مساحة القالب");
+      if (!set || set.spaceId !== space._id) throw new OneBaseError(keyed(msg("srv.templates.setSpace")));
       const row = set.currentVersion
         ? await ctx.db.query("records").withIndex("by_set_version", (q) => q.eq("recordSetId", set._id).eq("version", set.currentVersion)).first()
         : null;
@@ -361,15 +362,15 @@ function matchVariables(variables: string[], columns: { key: string; header: str
 }
 
 function decodeDocx(b64: string) {
-  if (b64.length > 15 * 1024 * 1024) throw new OneBaseError("ملف وورد أكبر من 10 م.ب");
+  if (b64.length > 15 * 1024 * 1024) throw new OneBaseError(keyed(msg("srv.docx.tooBig")));
   return new Uint8Array(Buffer.from(b64, "base64"));
 }
 
 async function wordBytes(ctx: { storage: { get(id: Id<"_storage">): Promise<Blob | null> } }, inp: { dataBase64?: string; current: { storageId: Id<"_storage"> } | null }) {
   if (inp.dataBase64) return decodeDocx(inp.dataBase64);
-  if (!inp.current) throw new OneBaseError("ارفع ملف وورد");
+  if (!inp.current) throw new OneBaseError(keyed(msg("srv.templates.uploadWord")));
   const blob = await ctx.storage.get(inp.current.storageId);
-  if (!blob) throw new OneBaseError("تعذّر قراءة ملف القالب");
+  if (!blob) throw new OneBaseError(keyed(msg("srv.templates.tplUnreadable")));
   return new Uint8Array(await blob.arrayBuffer());
 }
 
@@ -377,7 +378,7 @@ async function readVariables(bytes: Uint8Array) {
   try {
     return await variablesOf(bytes);
   } catch (e) {
-    throw new OneBaseError(e instanceof DocxError ? e.message : "الملف ليس ملف وورد ‎.docx صالحاً");
+    throw new OneBaseError(e instanceof DocxError ? e.message : keyed(msg("srv.docx.notDocx")));
   }
 }
 
@@ -420,9 +421,9 @@ export const previewWord = action({
     try {
       const pdf = await docxToPdf(await fillDocx(bytes, values));
       const png = await pdfPageToPng(pdf);
-      return { image: png ? `data:image/png;base64,${Buffer.from(png).toString("base64")}` : null, error: png ? null : "تعذّر عرض المعاينة على الخادم" };
+      return { image: png ? `data:image/png;base64,${Buffer.from(png).toString("base64")}` : null, error: png ? null : keyed(msg("srv.templates.noPreview")) };
     } catch (e) {
-      return { image: null, error: e instanceof DocxError ? e.message : "تعذّر تحويل ملف وورد إلى PDF" };
+      return { image: null, error: e instanceof DocxError ? e.message : keyed(msg("srv.docx.toPdf")) };
     }
   },
 });
@@ -440,9 +441,9 @@ export const saveWord = action({
     const bytes = await wordBytes(ctx, { dataBase64: args.dataBase64, current: inp.current });
     const variables = matchVariables(await readVariables(bytes), inp.columns, args.mapping);
     const fields = variables.filter((x) => !x.reserved);
-    if (fields.length === 0) throw new OneBaseError("لا توجد متغيرات في الملف. اكتب مثلاً {{الاسم}} حيث يُكتب الاسم");
+    if (fields.length === 0) throw new OneBaseError(keyed(msg("srv.templates.noVariables")));
     const unmatched = fields.filter((x) => !x.column).map((x) => x.name);
-    if (unmatched.length) throw new OneBaseError(`اربط كل متغير بعمود: ${unmatched.map((n) => `{{${n}}}`).join("، ")}`);
+    if (unmatched.length) throw new OneBaseError(keyed(msg("srv.templates.mapAll", { vars: unmatched.map((n) => `{{${n}}}`) })));
     const fieldsSchema = fields.map((x, i) => ({ key: `v${i + 1}`, label: x.name }));
     const dataBinding = { recordSetId: args.recordSetId, fields: Object.fromEntries(fields.map((x, i) => [`v${i + 1}`, x.column!])) };
     const sha256 = sha256Hex(bytes);
@@ -475,7 +476,7 @@ export const downloadWord = action({
     const userId = await requireUserId(ctx);
     const r = await ctx.runQuery(internal.templates.wordFileFor, { userId, templateId, version });
     const blob = await ctx.storage.get(r.storageId);
-    if (!blob) throw new OneBaseError("تعذّر قراءة ملف القالب");
+    if (!blob) throw new OneBaseError(keyed(msg("srv.templates.tplUnreadable")));
     return { base64: Buffer.from(await blob.arrayBuffer()).toString("base64"), fileName: `${r.name.slice(0, 80)} ن${r.version}.docx` };
   },
 });
@@ -487,7 +488,7 @@ export const wordFileFor = internalQuery({
     const t = await loadTemplate(ctx, templateId);
     await assertCan(ctx, userId, t.spaceId, "read");
     const tv = await loadVersion(ctx, t._id, version ?? t.currentVersion);
-    if (!tv.docxStorageId) throw new OneBaseError("هذا القالب ليس ملف وورد");
+    if (!tv.docxStorageId) throw new OneBaseError(keyed(msg("srv.templates.notWord")));
     return { storageId: tv.docxStorageId, name: t.name, version: tv.version };
   },
 });
@@ -497,9 +498,9 @@ export const wordInputs = internalQuery({
   handler: async (ctx, { userId, spaceId, recordSetId, templateId }) => {
     await requireActor(ctx, userId);
     const { space } = await assertCan(ctx, userId, spaceId, "manage");
-    if (space.kind !== "shared") throw new OneBaseError("القوالب تكون في مساحة مشتركة");
+    if (space.kind !== "shared") throw new OneBaseError(keyed(msg("srv.templates.sharedOnly")));
     const set = await ctx.db.get(recordSetId);
-    if (!set || set.spaceId !== space._id) throw new OneBaseError("مجموعة السجلات يجب أن تكون في مساحة القالب");
+    if (!set || set.spaceId !== space._id) throw new OneBaseError(keyed(msg("srv.templates.setSpace")));
     let current: { storageId: Id<"_storage"> } | null = null;
     if (templateId) {
       const t = await loadTemplate(ctx, templateId);

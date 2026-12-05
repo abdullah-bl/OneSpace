@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import { BrowserUnavailable, runInBrowser, type BrowserReport, type Step } from "../lib/browserTest";
 import { publishOrigin } from "../publications";
 import { appWarnings } from "../lib/appFiles";
+import { keyed, msg } from "../lib/say";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = { appId: string; steps?: Step[] };
@@ -106,6 +107,6 @@ export const test_app: AppTool<Args> = {
     }
     const events = await t.ctx.runMutation(internal.apps.finishTest, { token: start.token });
     const { text, ok } = testReport(report, events, appWarnings({ files: start.files, data: {} }));
-    return { content: `تجربة «${start.title}» (النسخة ${start.version}):\n\n${text}`, display: ok ? `نجحت تجربة التطبيق (${report.steps.length} خطوات).` : "وجدت التجربة مشاكل؛ يصلحها المساعد." };
+    return { content: `تجربة «${start.title}» (النسخة ${start.version}):\n\n${text}`, display: keyed(ok ? msg("srv.test_app.passed", { n: String(report.steps.length) }) : msg("srv.test_app.problems")) };
   },
 };

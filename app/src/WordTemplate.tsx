@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { useAction, useQuery } from "onebase/react";
 import { api, errorText } from "./lib";
-import { joinList, t, tx, type Key } from "./i18n";
+import { joinList, say, t, tx, type Key } from "./i18n";
 
 type Variable = { name: string; reserved: string | null; column: string | null };
 type Analysis = { variables: Variable[]; unmatched: string[]; missingFonts: string[] };
@@ -72,7 +72,7 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
           const p = await previewWord(args());
           if (!live) return;
           setImage(p.image);
-          if (p.error) setError(p.error);
+          if (p.error) setError(say(p.error));
         } else setImage(null);
       })
       .catch((e) => live && (setA(null), setError(errorText(e))))

@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
-import { t, tn, tx, type Key } from "./i18n";
+import { say, t, tn, tx, type Key } from "./i18n";
 import { Icon } from "./icons";
 import { ask, EmptyState, PageHeader, tell } from "./ui";
 
@@ -55,7 +55,7 @@ export function AppGrants({ grants, rows }: { grants: string[]; rows?: number })
       {grants.length ? (
         <ul className="list-inside list-disc text-muted">
           {grants.map((g) => (
-            <li key={g}>{g}</li>
+            <li key={g}>{say(g)}</li>
           ))}
         </ul>
       ) : (
@@ -231,7 +231,7 @@ function PubRow({ p, showTitle }: { p: Pub; showTitle?: boolean }) {
         <span className={`rounded-full px-2 py-0.5 text-xs ${p.state === "live" ? "bg-positive-soft text-positive" : "bg-warning-soft text-warning"}`}>{p.state === "live" ? t("publish.live") : t("publish.pendingManager")}</span>
         <span className="text-xs text-muted">
           {p.personal && p.audience === "space" ? t("publish.onlyMe") : t(AUDIENCE[p.audience])}
-          {p.spaceName ? ` · ${p.spaceName}` : ""} · {t("artifact.version", { n: p.version })} · {tn("publish.views", p.views)}
+          {p.spaceName ? ` · ${say(p.spaceName)}` : ""} · {t("artifact.version", { n: p.version })} · {tn("publish.views", p.views)}
         </span>
       </div>
       {p.url && (
@@ -301,7 +301,7 @@ export function PublishBox({ artifactId, onClose }: { artifactId: string; onClos
                 {data.audiences.map((a) => (
                   <label key={a} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs ${audience === a ? "border-primary bg-primary-soft" : "border-line"}`}>
                     <input type="radio" name="audience" className="accent-[var(--color-primary)]" checked={audience === a} onChange={() => setAudience(a)} />
-                    {a === "space" ? (data.personal ? t("publish.onlyMe") : t("publish.membersOf", { space: data.spaceName })) : t(AUDIENCE[a])}
+                    {a === "space" ? (data.personal ? t("publish.onlyMe") : t("publish.membersOf", { space: say(data.spaceName) })) : t(AUDIENCE[a])}
                   </label>
                 ))}
               </div>
@@ -349,7 +349,7 @@ export function PublishedPage() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{p.title}</span>
                       <span className="text-xs text-muted">
-                        {p.by} · {p.spaceName} · {t(AUDIENCE[p.audience])} · {formatDate(p.createdAt)}
+                        {p.by} · {say(p.spaceName)} · {t(AUDIENCE[p.audience])} · {formatDate(p.createdAt)}
                       </span>
                     </span>
                     <button className="btn-primary h-8 text-xs" onClick={() => void run(review({ publicationId: p._id, approve: true }))}>

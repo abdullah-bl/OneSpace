@@ -3,11 +3,12 @@
 // the wrong place. Written over the version the request was pinned to (plans/18), like any edit.
 
 import { OneBaseError } from "onebase/values";
+import { keyed, msg, type MsgValue } from "./say";
 
-export function replaceOnce(text: string, find: string, replacement: string, where = "المخرج"): string {
-  if (!find) throw new OneBaseError("replace.find فارغ: أرسل نص الجزء المراد تغييره كما هو");
+export function replaceOnce(text: string, find: string, replacement: string, where: MsgValue = msg("srv.replaceOnce.theOutput")): string {
+  if (!find) throw new OneBaseError(keyed(msg("srv.replaceOnce.emptyFind")));
   const at = text.indexOf(find);
-  if (at < 0) throw new OneBaseError(`لم يُحفظ شيء: النص المراد تغييره غير موجود في ${where} كما أُرسل (تغيّر أو نُسخ بغير حروفه). أرسله كما هو حرفاً بحرف، أو أرسل المحتوى كاملاً.`);
-  if (text.indexOf(find, at + 1) >= 0) throw new OneBaseError(`لم يُحفظ شيء: النص المراد تغييره يتكرر في ${where}؛ أرسل جزءاً أطول يحدده.`);
+  if (at < 0) throw new OneBaseError(keyed(msg("srv.replaceOnce.notFound", { where })));
+  if (text.indexOf(find, at + 1) >= 0) throw new OneBaseError(keyed(msg("srv.replaceOnce.repeated", { where })));
   return text.slice(0, at) + replacement + text.slice(at + find.length);
 }

@@ -131,6 +131,7 @@ export const serverAr = {
 
   // Refusals people meet in the chat and the shell
   "refuse.signIn": "يجب تسجيل الدخول",
+  "refuse.notFound": "غير موجود أو لا تملك صلاحية الوصول إليه",
   "refuse.inactive": "حسابك غير مفعّل في مساحة العمل",
   "refuse.adminOnly": "هذا الإجراء لمدير مساحة العمل فقط",
   "refuse.agentStopped": "الوكيل متوقف",

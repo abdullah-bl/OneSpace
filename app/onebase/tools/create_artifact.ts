@@ -1,4 +1,5 @@
 import { internal } from "../_generated/api";
+import { keyed, msg } from "../lib/say";
 import type { AppTool } from "./types";
 
 type Args = {
@@ -67,7 +68,7 @@ export const create_artifact: AppTool<Args> = {
     });
     return {
       content: `أُنشئ المخرج "${args.title}" (النسخة 1)${r.classification === "sensitive" ? "، وهو مبني على مساحة حسّاسة فيبقى فيها" : ""}. artifactId=${r.artifactId}`,
-      display: `أُنشئ «${args.title}»${r.classification === "sensitive" ? "، ويبقى في المساحة الحسّاسة التي بُني عليها" : ""}.`,
+      display: keyed(msg(r.classification === "sensitive" ? "srv.create_artifact.createdSensitive" : "srv.create_artifact.created", { title: String(args.title) })),
       artifactIds: [r.artifactId],
       spaceIds: [r.spaceId],
       data: { artifactId: r.artifactId },

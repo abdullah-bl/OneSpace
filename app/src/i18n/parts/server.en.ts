@@ -120,6 +120,7 @@ export const serverEn = {
 
   // Refusals people meet in the chat and the shell
   "refuse.signIn": "Please sign in",
+  "refuse.notFound": "Not found, or you don't have access to it",
   "refuse.inactive": "Your account isn't active in this workspace",
   "refuse.adminOnly": "Only the workspace admin can do this",
   "refuse.agentStopped": "The agent is stopped",

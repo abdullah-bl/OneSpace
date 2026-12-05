@@ -12,6 +12,12 @@ import { agentsEn } from "./parts/agents.en";
 import { serverEn } from "./parts/server.en";
 import { connectorsEn } from "./parts/connectors.en";
 import { sandboxEn } from "./parts/sandbox.en";
+import { srvTasksEn } from "./parts/srvTasks.en";
+import { srvOutputsEn } from "./parts/srvOutputs.en";
+import { srvAgentsEn } from "./parts/srvAgents.en";
+import { srvSourcesEn } from "./parts/srvSources.en";
+import { srvToolsEn } from "./parts/srvTools.en";
+import { srvChatEn } from "./parts/srvChat.en";
 
 export const en = {
   // [decide] in plans/22: the English product name (OneSpace or Masaha).
@@ -721,4 +727,10 @@ export const en = {
   ...serverEn,
   ...connectorsEn,
   ...sandboxEn,
+  ...srvTasksEn,
+  ...srvOutputsEn,
+  ...srvAgentsEn,
+  ...srvSourcesEn,
+  ...srvToolsEn,
+  ...srvChatEn,
 } satisfies Partial<Record<Key, string>>;

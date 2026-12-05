@@ -5,6 +5,7 @@
 import { OneBaseError } from "onebase/values";
 import { callSandbox, SandboxUnavailable } from "./sandboxClient";
 import { slidesToMarkdown } from "../../src/slides";
+import { keyed, msg, type Msg } from "./say";
 
 export type DocFormat = "docx" | "pdf" | "pptx";
 export const DOC_FORMATS: DocFormat[] = ["docx", "pdf", "pptx"];
@@ -45,7 +46,7 @@ export function safeBaseName(title: string) {
 }
 
 export async function renderDocument(art: { title: string; kind: string; content: string }, format: DocFormat): Promise<{ fileName: string; mime: string; bytes: Uint8Array }> {
-  if (!formatsFor(art.kind).includes(format)) throw new OneBaseError(`لا يمكن تحويل هذا المخرج إلى ${DOC_LABEL[format] ?? format}`);
+  if (!formatsFor(art.kind).includes(format)) throw new OneBaseError(keyed(msg("srv.docExport.cantConvert", { format: DOC_LABEL[format] ?? format })));
   const kind = art.kind === "html" ? "html" : "markdown";
   const content = art.kind === "table" ? tableToMarkdown(art.content) : art.kind === "slides" ? slidesToMarkdown(art.content) : art.content;
   const doc = JSON.stringify({ title: art.title, kind, content, format });
@@ -53,13 +54,13 @@ export async function renderDocument(art: { title: string; kind: string; content
   try {
     r = await callSandbox({ code: RENDER_CODE, files: [{ name: "doc.json", b64: Buffer.from(doc, "utf8").toString("base64") }], limits: RENDER_LIMITS });
   } catch (e) {
-    if (e instanceof SandboxUnavailable) throw new OneBaseError(`تعذّر إنشاء الملف: ${e.message}`);
+    if (e instanceof SandboxUnavailable) throw new OneBaseError(keyed(msg("srv.docExport.notMade", { why: e.message })));
     throw e;
   }
   const out = r.files.find((f) => f.name === `out.${format}`);
   if (!r.ok || !out) {
-    const why = r.timedOut ? "استغرق وقتاً أطول من المسموح" : (r.stderr.trim().split("\n").at(-1) ?? r.error ?? "").slice(0, 200);
-    throw new OneBaseError(`تعذّر إنشاء ملف ${DOC_LABEL[format]}${why ? `: ${why}` : ""}`);
+    const why: Msg | string = r.timedOut ? msg("srv.docExport.tooLong") : (r.stderr.trim().split("\n").at(-1) ?? r.error ?? "").slice(0, 200);
+    throw new OneBaseError(keyed(why ? msg("srv.docExport.formatNotMadeWhy", { format: DOC_LABEL[format], why }) : msg("srv.docExport.formatNotMade", { format: DOC_LABEL[format] })));
   }
   return { fileName: `${safeBaseName(art.title)}.${format}`, mime: DOC_MIME[format], bytes: new Uint8Array(Buffer.from(out.b64, "base64")) };
 }

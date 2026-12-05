@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { analyzeBytes, createFromBytes } from "../records";
+import { keyed, msg, plainText } from "../lib/say";
 import type { AppTool, ToolContext } from "./types";
 
 type Summary = {
@@ -20,7 +21,7 @@ async function analyse(t: ToolContext, args: Args) {
   const f = await t.ctx.runQuery(internal.records.fileForRecordSet, { userId: t.userId, fileId: String(args?.fileId ?? ""), spaceId: args?.spaceId ? String(args.spaceId) : undefined, scopeSpaceIds: t.scopeSpaceIds, scopeFileIds: t.scopeFileIds });
   if ("error" in f) return { error: f.error as string };
   const blob = await t.ctx.storage.get(f.storageId);
-  if (!blob) return { error: "تعذّر قراءة الملف." };
+  if (!blob) return { error: keyed(msg("srv.records.cantRead")) };
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const a = await analyzeBytes(t.ctx, t.userId, f.spaceId as Id<"spaces">, bytes, f.fileName);
   return { f, a, bytes };
@@ -66,9 +67,9 @@ export const propose_record_set: AppTool<Args> = {
   async run(t, args) {
     // Everything is computed again from the file: nothing on the card is taken from the model.
     const r = await analyse(t, args);
-    if ("error" in r) return { content: r.error!, failed: true };
+    if ("error" in r) return { content: plainText(r.error!), failed: true };
     const { f, a, bytes } = r;
-    if (!a.ok) return { content: `رُفض الملف ولم يُنشأ شيء:\n${a.errors.join("\n")}`, failed: true };
+    if (!a.ok) return { content: `رُفض الملف ولم يُنشأ شيء:\n${a.errors.map(plainText).join("\n")}`, failed: true };
     if (!a.owner) return { content: "لم نجد في الملف عموداً لأرقام الهوية أو الأرقام الوظيفية، فلا يُعرف صاحب كل سطر. أنشئ السجل من تبويب «السجلات» واختر العمود بنفسك.", failed: true };
     const name = (args.name ?? "").trim() || a.name;
     const res = await createFromBytes(
@@ -77,11 +78,11 @@ export const propose_record_set: AppTool<Args> = {
       { spaceId: f.spaceId as Id<"spaces">, name, fileName: f.fileName, columns: a.columns.map((c) => ({ header: c.header, type: c.type, required: c.required })), ownerHeader: a.owner.header, ownerKind: a.owner.kind, uniqueBy: a.uniqueBy },
       bytes,
     );
-    if (!res.ok) return { content: `رُفض الملف ولم يُنشأ شيء. الأخطاء (اشرحها للمستخدم وما يصحّحه في الملف أو في نوع العمود):\n${res.errors.join("\n")}`, failed: true };
+    if (!res.ok) return { content: `رُفض الملف ولم يُنشأ شيء. الأخطاء (اشرحها للمستخدم وما يصحّحه في الملف أو في نوع العمود):\n${res.errors.map(plainText).join("\n")}`, failed: true };
     const cols = a.columns.map((c) => `${c.header} (${TYPE_AR[c.type]})`).join("، ");
     return {
       content: `أُنشئ السجل «${name}» في «${f.spaceName}» واستُورد ${res.rowCount} صف (النسخة 1). recordSetId=${res.recordSetId}. الأعمدة: ${cols}. صاحب السطر: ${a.owner.header}. يُعدَّل من تبويب «السجلات» في المساحة.`,
-      display: `أُنشئ السجل «${name}» في «${f.spaceName}»: ${res.rowCount} صف.`,
+      display: keyed(msg("srv.records.created", { name, space: f.spaceName, n: String(res.rowCount) })),
       spaceIds: [f.spaceId],
     };
   },

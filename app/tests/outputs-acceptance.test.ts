@@ -10,6 +10,7 @@ import { renderPdf, parseLayout } from "../onebase/pdf";
 import { tools } from "../onebase/tools/index";
 import { ARTIFACT_CSP, buildSrcDoc, frameAttributes, SANDBOX, TABLE_TOOLS, TABLE_TOOLS_HASH } from "../src/sandbox";
 import { pageScriptProblem } from "../onebase/chat";
+import { plainText } from "../src/i18n/msg";
 import { summarize } from "../onebase/tools/run_analysis";
 import { exportTarget } from "../onebase/tools/export_document";
 
@@ -126,7 +127,8 @@ describe("plans/17: a record set starts from the file, and the manager only choo
   });
 
   test("an empty or unreadable file comes back as errors, not a guess", async () => {
-    expect(must(await analyze(await xlsxBase64(COURSE_HEADERS, [])))).toMatchObject({ ok: false, errors: ["الملف لا يحوي أي صف بيانات"] });
+    const empty = must(await analyze(await xlsxBase64(COURSE_HEADERS, [])));
+    expect({ ok: empty.ok, errors: empty.errors.map(plainText) }).toEqual({ ok: false, errors: ["الملف لا يحوي أي صف بيانات"] });
     expect(must(await analyze(Buffer.from("hello").toString("base64"))).ok).toBe(false);
   });
 
@@ -759,7 +761,7 @@ describe("plans/17 §4: issue in batches, approval and issue in one act", () => 
     must(await s.call("mutation", "documents:reject", { documentId: a }, T("mgr")));
     const res = must(await s.call("action", "documents:approveAndIssue", { documentIds: [a, b] }, T("mgr")));
     expect(res.issued.map((x: any) => x.documentId)).toEqual([b]);
-    expect(res.failed).toEqual([{ documentId: a, error: "المستند مرفوض" }]);
+    expect(res.failed.map((x: any) => ({ ...x, error: plainText(x.error) }))).toEqual([{ documentId: a, error: "المستند مرفوض" }]);
   });
 });
 
@@ -789,7 +791,8 @@ describe("plans/17 §3: designing a certificate without JSON", () => {
     expect(r.sample).toEqual({ name: "موظف mem", course: "إدارة المشاريع", date: "2026-01-15" });
     expect(must(await s.call("query", "documents:list", { spaceId: f.spaces.S_plain }, T("mgr"))).length).toBe(docsBefore);
     const bad = must(await s.call("action", "templates:preview", { spaceId: f.spaces.S_plain, layout: "{", fieldsSchema: FIELDS, dataBinding: binding() }, T("mgr")));
-    expect(bad).toMatchObject({ image: null, error: "تخطيط القالب ليس JSON صالحاً" });
+    expect(bad).toMatchObject({ image: null });
+    expect(plainText(bad.error)).toBe("تخطيط القالب ليس JSON صالحاً");
   });
 
   test("an image design becomes the background; a new version keeps it; previews use it", async () => {
@@ -942,7 +945,7 @@ describe("plans/17 §5: what the assistant does with records and certificates", 
 
   test("propose_record_set: a file outside the turn's scope, or not Excel, is refused with a reason", async () => {
     const card = must(await s.adminRun("toolHarness:prepare", { userId: f.ids.mgr, name: "propose_record_set", args: { fileId: f.files.S_plain } }));
-    expect(card.summary.errors).toEqual(["السجلات تُنشأ من ملف Excel بصيغة ‎.xlsx"]);
+    expect(card.summary.errors.map(plainText)).toEqual(["السجلات تُنشأ من ملف Excel بصيغة ‎.xlsx"]);
     const out = must(await tool(s, f.ids.mgr!, "propose_record_set", { fileId: f.files.S_plain }, [f.spaces.S_every]));
     expect(out).toMatchObject({ failed: true, content: "الملف غير موجود أو لا تملك صلاحية الوصول إليه." });
   });

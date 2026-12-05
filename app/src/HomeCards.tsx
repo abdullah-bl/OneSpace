@@ -9,7 +9,7 @@ import { Icon, type IconName } from "./icons";
 import { api } from "./lib";
 import { relTime } from "./ChatView";
 import { STATUS } from "./TasksView";
-import { t as tr, tn, type Key } from "./i18n";
+import { say, t as tr, tn, type Key } from "./i18n";
 
 const SHOWN = 4;
 const DAY = 86_400_000;
@@ -102,7 +102,7 @@ export function HomeCards({ onOpenArtifact }: { onOpenArtifact: (id: string) => 
       {recentLists.length > 0 && (
         <Card icon="table" title={tr("home.myLists")} all={{ href: "#/lists", label: tr("home.allLists") }}>
           {recentLists.slice(0, SHOWN).map((l) => (
-            <Row key={l._id} href={`#/list/${l._id}`} icon="table" title={l.title} meta={`${rows(l.rowCount)} · ${l.spaceName} · ${relTime(l.updatedAt)}`} />
+            <Row key={l._id} href={`#/list/${l._id}`} icon="table" title={l.title} meta={`${rows(l.rowCount)} · ${say(l.spaceName)} · ${relTime(l.updatedAt)}`} />
           ))}
         </Card>
       )}

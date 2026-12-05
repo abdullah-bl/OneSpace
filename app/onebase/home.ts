@@ -7,6 +7,7 @@ import { v } from "onebase/values";
 import type { Id } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import { assertCan, readableSpaceIds, requireActive } from "./access";
+import { keyed, msg } from "./lib/say";
 
 export type HomeSuggestion =
   | { kind: "file"; title: string; text: string; file: { id: string; name: string; spaceId: string } }
@@ -17,10 +18,12 @@ const DAY = 24 * 3600 * 1000;
 
 function fileSuggestion(name: string): { title: string; text: string } {
   const ext = name.toLowerCase().split(".").pop() ?? "";
-  if (["csv", "xlsx", "xls"].includes(ext)) return { title: `حلّل ${name}`, text: "حلّل بيانات هذا الملف وأعطني أهم الملاحظات والأرقام" };
-  if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) return { title: `صِف ${name}`, text: "صِف محتوى هذه الصورة" };
-  if (["pptx", "ppt"].includes(ext)) return { title: `لخّص عرض ${name}`, text: "لخّص هذا العرض في نقاط" };
-  return { title: `لخّص ${name}`, text: "لخّص هذا الملف وأبرز أهم ما فيه" };
+  // plans/22: keyed, worded on the screen in the reader's language (the text too: it goes in the composer).
+  const s = (verb: "analyze" | "describe" | "summarizeDeck" | "summarize") => ({ title: keyed(msg(`srv.home.${verb}`, { name })), text: keyed(msg(`srv.home.${verb}Text`)) });
+  if (["csv", "xlsx", "xls"].includes(ext)) return s("analyze");
+  if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) return s("describe");
+  if (["pptx", "ppt"].includes(ext)) return s("summarizeDeck");
+  return s("summarize");
 }
 
 export const suggestions = query({
@@ -50,7 +53,7 @@ export const suggestions = query({
     if (!spaceId) {
       const recent = await ctx.db.query("threadMeta").withIndex("by_user", (q) => q.eq("userId", me.userId)).order("desc").take(10);
       const last = recent.find((t) => !t.test && !t.scheduleId && !t.taskId && !t.titlePending && t.title);
-      if (last && (last.lastAt ?? 0) > Date.now() - 7 * DAY) out.push({ kind: "thread", title: `تابِع «${last.title}»`, threadId: last.threadId });
+      if (last && (last.lastAt ?? 0) > Date.now() - 7 * DAY) out.push({ kind: "thread", title: keyed(msg("srv.home.continue", { title: last.title })), threadId: last.threadId });
     }
     return out;
   },

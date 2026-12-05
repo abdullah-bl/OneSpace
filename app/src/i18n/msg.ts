@@ -10,8 +10,11 @@ import { ar, type Key } from "./ar";
 import { en } from "./en";
 
 export type Lang = "ar" | "en";
-/** A value is data (a name, a number) or another message worded the same way («إجراء» / "an action"). */
-export type MsgValue = string | number | Msg;
+/**
+ * A value is data (a name, a number), another message worded the same way («إجراء» / "an action"),
+ * or a list of values, joined with the language's separator («أ، ب» / "A, B").
+ */
+export type MsgValue = string | number | Msg | MsgValue[];
 export type Msg = { key: string; values?: Record<string, MsgValue> };
 
 type Bases<K> = K extends `${infer B}.other` ? B : never;
@@ -39,8 +42,13 @@ export function fillIn(lang: Lang, s: string, values?: Record<string, MsgValue>)
   return s.replace(/\{(\w+)\}/g, (m, k: string) => {
     const v = values[k];
     if (v === undefined) return m;
-    return typeof v === "number" ? num(v, lang) : typeof v === "string" ? v : wordIn(lang, v);
+    return valueIn(lang, v);
   });
+}
+
+function valueIn(lang: Lang, v: MsgValue): string {
+  if (Array.isArray(v)) return v.map((x) => valueIn(lang, x)).join(lookupIn(lang, "common.sep"));
+  return typeof v === "number" ? num(v, lang) : typeof v === "string" ? v : wordIn(lang, v);
 }
 
 /** A counted key: the plural form for values.n by the language's rules. */
@@ -68,6 +76,17 @@ const MARK = "⁣⁣";
 
 /** The text of an Error whose message is keyed: `throw new Error(keyed(msg("…")))`. */
 export const keyed = (m: Msg): string => `${arabic(m)}${MARK}${JSON.stringify(m)}`;
+
+/**
+ * A text that may start with a keyed message, as plain Arabic: the message's Arabic, then any lines
+ * after it (a link the screen reads, e.g. `#/tasks/…`). What the model and the audit log get.
+ */
+export function plainText(text: string): string {
+  const i = text.indexOf(MARK);
+  if (i < 0) return text;
+  const nl = text.indexOf("\n", i);
+  return text.slice(0, i) + (nl < 0 ? "" : text.slice(nl));
+}
 
 /** Splits a (possibly) keyed text: what to show without a key, and the key when there is one. */
 export function unkey(text: string): { plain: string; msg: Msg | null } {

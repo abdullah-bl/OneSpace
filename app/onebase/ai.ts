@@ -20,6 +20,7 @@ import { OneBaseError, v } from "onebase/values";
 import { internal } from "./_generated/api";
 import { action, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { actorFor, requireUserId } from "./access";
+import { keyed, msg } from "./lib/say";
 import { cutText, fitJson, isTooLong, learnLimit, limitFor, MIN_INPUT_CHARS } from "./lib/inputLimit";
 
 export type Role = "main" | "fast" | "decide";
@@ -203,7 +204,7 @@ export async function chat(opts: ChatOptions): Promise<ChatResult> {
     try {
       await opts.track!.ctx.runMutation(internal.usage.record, {
         model: target.model,
-        provider: target.provider ?? "إعدادات الخادم",
+        provider: target.provider ?? keyed(msg("srv.ai.serverSettings")),
         role: opts.role ?? "main",
         purpose: opts.track!.purpose,
         ...(opts.track!.userId ? { userId: opts.track!.userId } : {}),
@@ -231,7 +232,7 @@ export async function chat(opts: ChatOptions): Promise<ChatResult> {
 async function chatOnce(opts: ChatOptions): Promise<ChatResult> {
   const cfg = aiConfig();
   const target = targetOf(cfg, opts.role);
-  if (!target.baseUrl) throw new OneBaseError("نموذج المحادثة غير مضبوط (LLM_BASE_URL)");
+  if (!target.baseUrl) throw new OneBaseError(keyed(msg("srv.ai.noChatModel")));
   const stream = !!opts.onDelta;
   const body: Record<string, unknown> = {
     model: target.model,
@@ -266,8 +267,8 @@ async function chatOnce(opts: ChatOptions): Promise<ChatResult> {
   }
   if (!res.ok) {
     const err = (await res.text()).slice(0, 300);
-    if (res.status === 500 && /Failed to parse tool call/i.test(err)) throw new ToolCallCutError("كان استدعاء الأداة أطول من المسموح فانقطع قبل أن يكتمل. جرّب طلباً أبسط أو قسّمه إلى خطوات.");
-    throw new Error(`النموذج رفض الطلب (HTTP ${res.status}): ${err}`);
+    if (res.status === 500 && /Failed to parse tool call/i.test(err)) throw new ToolCallCutError(keyed(msg("srv.ai.toolCallCut")));
+    throw new Error(keyed(msg("srv.ai.modelRefused", { status: String(res.status), error: err })));
   }
 
   if (!stream) {
@@ -501,7 +502,7 @@ async function askTyped<T>(t: Target, kind: DecisionKind, ask: TypedAsk<T>, sign
       try {
         await track.ctx.runMutation(internal.usage.record, {
           model: t.model,
-          provider: t.provider ?? "إعدادات الخادم",
+          provider: t.provider ?? keyed(msg("srv.ai.serverSettings")),
           role: "decide",
           purpose: `decide:${kind}`,
           ...(track.userId ? { userId: track.userId } : {}),
@@ -536,7 +537,7 @@ export function withPrefix(prefix: string, text: string, kind: "query" | "docume
 
 export async function embed(texts: string[], kind: "query" | "document"): Promise<number[][]> {
   const cfg = aiConfig().embed;
-  if (!cfg.baseUrl) throw new OneBaseError("خادم التضمين غير مضبوط (EMBED_BASE_URL)");
+  if (!cfg.baseUrl) throw new OneBaseError(keyed(msg("srv.ai.noEmbedServer")));
   const prefix = kind === "query" ? cfg.queryPrefix : cfg.docPrefix;
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += 64) {
@@ -572,10 +573,10 @@ async function embedBatch(cfg: EmbedTarget, batch: string[]): Promise<number[][]
   }
   const data: any = await res.json();
   const rows = [...(data.data ?? [])].sort((a: any, b: any) => a.index - b.index);
-  if (rows.length !== input.length) throw new Error(`خادم التضمين أعاد ${rows.length} متجهاً لـ${input.length} نصاً`);
+  if (rows.length !== input.length) throw new Error(keyed(msg("srv.ai.embedCount", { got: String(rows.length), want: String(input.length) })));
   return rows.map((r: any) => {
     if (!Array.isArray(r.embedding) || r.embedding.length !== cfg.dimensions) {
-      throw new Error(`بُعد التضمين ${r.embedding?.length} لا يطابق EMBED_DIMENSIONS=${cfg.dimensions}`);
+      throw new Error(keyed(msg("srv.ai.embedSize", { size: String(r.embedding?.length), dims: String(cfg.dimensions) })));
     }
     return r.embedding as number[];
   });
@@ -605,7 +606,7 @@ const OCR_PROMPT =
 
 export async function ocr(imageDataUrl: string): Promise<string> {
   const cfg = aiConfig().vision;
-  if (!cfg.baseUrl) throw new OneBaseError("نموذج الرؤية غير مضبوط");
+  if (!cfg.baseUrl) throw new OneBaseError(keyed(msg("srv.ai.noVisionModel")));
   const data = await postJson(
     `${cfg.baseUrl}/chat/completions`,
     {
@@ -652,7 +653,7 @@ export function embeddingSignature(e: EmbedTarget = aiConfig().embed) {
   return { model: e.model, dimensions: e.dimensions, queryPrefix: e.queryPrefix, docPrefix: e.docPrefix };
 }
 
-export const MISMATCH = "نموذج التضمين الحالي لا يطابق النموذج الذي بُني به الفهرس. يلزم إعادة الفهرسة الكاملة قبل التشغيل.";
+export const MISMATCH = keyed(msg("srv.ai.indexMismatch"));
 
 /** Registers the rag embedder and pins the embedding model on first use; throws if the model changed since. */
 export async function ensureEmbeddingIndex(ctx: MutationCtx) {
@@ -725,7 +726,7 @@ export const status = action({
   handler: async (ctx): Promise<Health & { rerankEnabled: boolean }> => {
     const userId = await requireUserId(ctx);
     await primeAi(ctx);
-    if (!(await ctx.runQuery(internal.ai.isActive, { userId }))) throw new OneBaseError("حسابك غير مفعّل في مساحة العمل");
+    if (!(await ctx.runQuery(internal.ai.isActive, { userId }))) throw new OneBaseError(keyed(msg("refuse.inactive")));
     return { ...(await health()), rerankEnabled: rerankEnabled() };
   },
 });

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Server, must } from "./harness";
 import { ACTORS, buildFixture, type Fixture } from "./fixture";
 import { buildOutputs, IDS, xlsxBase64 } from "./outputsFixture";
+import { plainText } from "../src/i18n/msg";
 
 let s: Server;
 let f: Fixture;
@@ -75,7 +76,7 @@ describe("staffFile: from the file the admin already has", () => {
       ["صاحب الرقم", f.emails.out, IDS.out, "E-400"],
     ]);
     const a = must(await s.call("action", "staffFile:analyze", { dataBase64: data }, T("admin")));
-    expect(a.rows.map((r: any) => [r.status, r.reason])).toEqual([
+    expect(a.rows.map((r: any) => [r.status, r.reason && plainText(r.reason)])).toEqual([
       ["conflict", "رقم الهوية مكرر لأكثر من بريد في الملف"],
       ["set", null],
     ]);
@@ -84,7 +85,7 @@ describe("staffFile: from the file the admin already has", () => {
   test("a mapping that misses the email or every number column is refused with a reason", async () => {
     const data = await xlsxBase64(HEAD, [["x", f.emails.mem, IDS.mem, ""]]);
     const a = must(await s.call("action", "staffFile:analyze", { dataBase64: data, mapping: { email: "البريد الإلكتروني", nationalId: null, employeeNo: null } }, T("admin")));
-    expect(a).toMatchObject({ ok: false, errors: ["اختر عمود رقم الهوية أو الرقم الوظيفي"] });
+    expect({ ok: a.ok, errors: a.errors.map(plainText) }).toEqual({ ok: false, errors: ["اختر عمود رقم الهوية أو الرقم الوظيفي"] });
     const r = await s.call("action", "staffFile:apply", { dataBase64: data, mapping: { email: "", nationalId: "رقم الهوية", employeeNo: null }, fileName: "x" }, T("admin"));
     expect(r.ok).toBe(false);
   });

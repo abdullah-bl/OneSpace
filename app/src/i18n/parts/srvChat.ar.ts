@@ -1,0 +1,53 @@
+// plans/22 step 3: server text people read (the chat and its turns), sent as a key and its values and worded in
+// the reader's language. English is in srvChat.en.ts.
+
+export const srvChatAr = {
+  "srv.chat.assistantName": "مساعد مساحة",
+  "srv.chat.sharedMentionsOnly": "في المحادثة المشتركة تشير إلى ملفات هذه المساحة فقط",
+  "srv.chat.teamSharedOnly": "الإرسال للزملاء متاح في المحادثات المشتركة فقط",
+  "srv.chat.cantWrite": "لا تملك الكتابة في هذه المحادثة",
+  "srv.chat.emptyMessage": "الرسالة فارغة",
+  "srv.chat.nameWho": "سمِّ من ترسل إليه",
+  "srv.chat.threeAtMost": "ثلاثة أشخاص على الأكثر في رسالة واحدة",
+  "srv.chat.noOneNamed": "لا أحد باسم «{name}» يرى هذه المحادثة",
+  "srv.chat.manyNamed": "«{name}» يطابق أكثر من شخص: {people}. اسأل الموظف من يقصد",
+  "srv.chat.agentCantTake": "{error}: لا يستطيع أخذ هذه الرسالة",
+  "srv.chat.askedBody": "{space}: {question}",
+  "srv.chat.theSpace": "المساحة",
+  "srv.chat.quoted": "«{title}»",
+  "srv.chat.canceled": "أُلغي",
+  "srv.chat.agentUnavailable": "الوكيل غير متاح",
+  "srv.chat.runGone": "لم يعد ناتج التشغيل متاحاً",
+  "srv.chat.parts": "{n} أجزاء",
+  "srv.chat.oneTask": "مهمة واحدة",
+
+  // Answers the server writes itself (no model words)
+  "srv.chat.ranSeeCard": "✅ نُفّذ: {label}. الناتج في بطاقة التشغيل أعلاه.",
+  "srv.chat.theFile": "الملف «{name}»",
+  "srv.chat.theFiles": "الملفات {names}",
+  "srv.chat.theSpaceMeant": "المساحة التي أشرت إليها",
+  "srv.chat.outsideData": "لأنها خارج نطاق بياناته",
+  "srv.chat.readsNoFiles": "لأنه لا يقرأ الملفات",
+  "srv.chat.pickAgent": " اختر «{name}» من قائمة الوكيل أسفل صندوق الكتابة ثم أعد السؤال.",
+  "srv.chat.agentCantRead": "وكيل «{agent}» لا يستطيع قراءة {what} {why}.{hint}",
+  "srv.chat.abstain": "لم أجد هذا في المستندات المتاحة لك.",
+  "srv.chat.abstainNear": "لم أجد هذا في المستندات المتاحة لك.\nأقرب المستندات التي قد تفيدك: {files}.",
+  "srv.chat.doneLine": "✅ {what}",
+  "srv.chat.lines": "{a}\n{b}",
+  "srv.chat.waitingApproval": "ينتظر موافقة المسؤول: {labels}.",
+  "srv.chat.proposed": "اقترحتُ ما يلي، ولن يُنفَّذ إلا إذا ضغطت «نفّذ»: {labels}.",
+  "srv.chat.ranMsg": "✅ نُفّذ: {label}\n{shown}",
+  "srv.chat.runFailedMsg": "⚠️ تعذّر التنفيذ: {label}\n{shown}",
+  "srv.chat.undoFailedMsg": "⚠️ تعذّر التراجع: {label}\n{reason}",
+
+  // Pressing «نفّذ» on a card that can no longer run
+  "srv.chat.agentNoLongerWrites": "لم يعد الوكيل يكتب في هذه المحادثة",
+  "srv.chat.alreadyRan": "نُفّذ هذا الإجراء من قبل",
+  "srv.chat.notRunnable": "لم يعد هذا الإجراء قابلاً للتنفيذ",
+  "srv.chat.expired": "انتهت صلاحية هذا الاقتراح. اطلبه من جديد.",
+  "srv.chat.agentChanged": "تغيّر وكيل المحادثة منذ الاقتراح",
+  "srv.chat.toolGone": "هذه الأداة لم تعد متاحة لهذا الوكيل",
+  "srv.chat.toolNotShared": "هذه الأداة لا تعمل في المحادثة المشتركة",
+  "srv.chat.outputGone": "المخرج لم يعد موجوداً أو لا تملك صلاحية الوصول إليه",
+  "srv.chat.noBaseVersion": "لم يُحفظ شيء: هذا الاقتراح لا يذكر النسخة التي بُني عليها. اطلبه من جديد.",
+} as const;

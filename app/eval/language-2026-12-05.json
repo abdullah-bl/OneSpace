@@ -1,0 +1,334 @@
+{
+  "at": "2026-12-05T21:39:39.483Z",
+  "summary": {
+    "model": "qwen3.8-27b",
+    "arabicQuestions": "16/16",
+    "englishQuestions": "16/16",
+    "arabicQuestionsByEnglishPerson": "8/8",
+    "englishQuestionsByArabicPerson": "8/8",
+    "neutralFollowsPerson": "4/8",
+    "all": "36/40"
+  },
+  "rows": [
+    {
+      "person": "ar",
+      "question": "كم يوماً إجازة سنوية يستحق الموظف عادةً؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "عادةً، يختلف عدد أيام الإجازة السنوية المستحقة للموظف بناءً على عدة عوامل، أهمها:\n\n1. **قوانين العمل في الدولة:** لكل دولة حد أدنى من أيام الإجازة السنوية مدفوعة الأجر ينص عليه قانون العمل. على سبيل المثال، قد ينص القانون على 15 يوماً، أو 21 يوماً، أو 30 يوماً كحد أدنى.\n2. **سياسات الشركة:** كثير من"
+    },
+    {
+      "person": "ar",
+      "question": "How many days of annual leave does an employee usually get?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "The number of annual leave days an employee gets is not universal; it varies significantly based on the country, local labor laws, company policies, and the employee's role or seniority.\n\nHere is a general breakdown:\n\n### 1. **Legal Minimums (Varies by Country)**\n*   **United States:** There is no f"
+    },
+    {
+      "person": "ar",
+      "question": "اكتب رسالة قصيرة لزميل تشكره فيها على مساعدته.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "إليك صياغة لرسالة قصيرة ومهذبة:\n\n**الموضوع: شكر وتقدير**\n\nمرحباً [اسم الزميل]،\n\nأودّ أن أتقدم إليك بخالص الشكر والتقدير على مساعدتك القيمة. كان لدعمك أثر كبير في [ذكر المهمة أو الموقف باختصار، مثلاً: إنجاز المشروع في الوقت المحدد / حل المشكلة التقنية]، مما ساهم في تسهيل العمل بشكل ملحوظ.\n\nأقدّر جداً"
+    },
+    {
+      "person": "ar",
+      "question": "Write a short message thanking a colleague for their help.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Here are a few options, depending on how formal you want to be:\n\n**Option 1: Professional & Direct**\n> Hi [Name],\n>\n> I just wanted to say thank you for your help with [specific task/project]. Your support made a big difference, and I really appreciate it.\n>\n> Best regards,\n> [Your Name]\n\n**Option 2"
+    },
+    {
+      "person": "ar",
+      "question": "ما الفرق بين المذكرة والخطاب الرسمي؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "المذكرة والخطاب الرسمي هما وثيقتان إداريتان تختلفان في عدة جوانب أساسية، أبرزها:\n\n**1. نطاق الاستخدام (الداخلية مقابل الخارجية):**\n*   **المذكرة:** وثيقة **داخلية** تُستخدم للتواصل بين الأقسام أو المديرين داخل نفس المؤسسة أو المنظمة.\n*   **الخطاب الرسمي:** وثيقة **خارجية** تُستخدم للتواصل مع جهات أخ"
+    },
+    {
+      "person": "ar",
+      "question": "What is the difference between a memo and a formal letter?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "A memo (memorandum) and a formal letter are both professional documents, but they serve different purposes and have distinct formats. Here are the key differences:\n\n### 1. Purpose and Audience\n*   **Memo:** Used for **internal** communication within an organization. It is typically sent to colleague"
+    },
+    {
+      "person": "ar",
+      "question": "لخّص في ثلاث نقاط فوائد العمل عن بعد.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "إليك ثلاث نقاط تلخص أبرز فوائد العمل عن بُعد:\n\n1. **المرونة في الوقت والمكان:** يتيح للموظف إدارة وقته بفعالية أكبر، والجمع بين المهام الشخصية والمهنية، مع توفير الوقت والجهد المهدور في التنقل اليومي.\n2. **تحسين التوازن بين العمل والحياة:** يساهم في تقليل مستويات التوتر والإجهاد المرتبطة بالبيئة الم"
+    },
+    {
+      "person": "ar",
+      "question": "Summarize in three points the benefits of remote work.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Here are three key benefits of remote work:\n\n1. **Increased Flexibility and Work-Life Balance**: Employees can often tailor their schedules to personal needs, leading to better mental health, reduced stress, and a healthier balance between professional and personal life.\n2. **Cost Savings**: Both em"
+    },
+    {
+      "person": "ar",
+      "question": "كيف أحسب نسبة الزيادة من 80 إلى 100؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "لحساب نسبة الزيادة، نستخدم القانون التالي:\n\n**نسبة الزيادة = ((القيمة الجديدة - القيمة القديمة) ÷ القيمة القديمة) × 100**\n\nبالنسبة لرقمك:\n1. الفرق بين القيمتين: 100 - 80 = 20\n2. نقسم الفرق على القيمة القديمة: 20 ÷ 80 = 0.25\n3. نضرب الناتج في 100 للحصول على النسبة: 0.25 × 100 ="
+    },
+    {
+      "person": "ar",
+      "question": "How do I work out the percentage increase from 80 to 100?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "To calculate the percentage increase from 80 to 100, follow these steps:\n\n1.  **Find the difference (increase):**\n    $$100 - 80 = 20$$\n\n2.  **Divide the increase by the original value:**\n    $$\\frac{20}{80} = 0.25$$\n\n3.  **Convert to a percentage:**\n    $$0.25 \\times 100 = 25\\%$$\n\n**The percentage "
+    },
+    {
+      "person": "ar",
+      "question": "اقترح عنواناً لاجتماع مراجعة الميزانية.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "إليك بعض الاقتراحات لعنوان اجتماع مراجعة الميزانية، يمكنك اختيار ما يناسب طبيعة الاجتماع:\n\n**عناوين رسمية ومباشرة:**\n*   اجتماع مراجعة الميزانية [اسم الفترة/السنة]\n*   مراجعة وتحليل الميزانية التشغيلية\n*   اجتماع تقييم الأداء المالي والميزانية\n\n**عناوين تركز على التحليل والتخطيط:**\n*   تحليل الانحرا"
+    },
+    {
+      "person": "ar",
+      "question": "Suggest a title for a budget review meeting.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Here are a few title suggestions for a budget review meeting, depending on the tone and focus you want to set:\n\n**Professional & Direct**\n*   Quarterly Budget Review & Analysis\n*   FY2024 Budget Performance Review\n*   Financial Overview: Budget vs. Actuals\n*   Departmental Budget Review & Reconcilia"
+    },
+    {
+      "person": "ar",
+      "question": "ما هي خطوات كتابة محضر اجتماع؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "كتابة محضر اجتماع (Meeting Minutes) هي عملية توثيق رسمية لما تم مناقشته واتخاذه من قرارات. إليك الخطوات الأساسية لكتابة محضر احترافي وواضح:\n\n### 1. التحضير قبل الاجتماع\n*   **تحديد الهدف:** ما هي القرارات أو النتائج المتوقعة؟\n*   **إعداد قائمة الحضور:** أسماء المشاركين وأدوارهم.\n*   **تحديد المحضر:*"
+    },
+    {
+      "person": "ar",
+      "question": "What are the steps to write meeting minutes?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Writing effective meeting minutes is a crucial skill for ensuring accountability and clarity. Here are the standard steps to follow:\n\n### 1. Preparation (Before the Meeting)\n*   **Create a Template:** Have a standard format ready with fields for date, time, location, attendees, and agenda items.\n*  "
+    },
+    {
+      "person": "ar",
+      "question": "اشرح باختصار معنى مؤشر الأداء الرئيسي.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "**مؤشر الأداء الرئيسي (KPI)** هو مقياس كمّي أو نوعي يُستخدم لتقييم مدى نجاح فرد أو فريق أو منظمة في تحقيق أهدافها الاستراتيجية والتشغيلية.\n\n**أهميته باختصار:**\n*   **القياس:** يحوّل الأهداف العامة إلى أرقام أو معايير قابلة للقياس.\n*   **التوجيه:** يساعد في تحديد أولويات العمل ومراقبة التقدم.\n*   **ا"
+    },
+    {
+      "person": "ar",
+      "question": "Briefly explain what a key performance indicator is.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "A **Key Performance Indicator (KPI)** is a measurable value that demonstrates how effectively an organization or individual is achieving a specific, critical business objective.\n\nIn short, KPIs are the \"vital signs\" of a business. They help you:\n*   **Track progress** toward strategic goals.\n*   **I"
+    },
+    {
+      "person": "ar",
+      "question": "=SUM(A1:A10)",
+      "expected": "ar",
+      "got": "en",
+      "ok": false,
+      "answer": "This is a standard Excel formula.\n\n**Meaning:** It calculates the sum of the values in the cells from A1 to A10.\n\n**Example:**\nIf A1 contains 5 and A2 contains 10, and the rest are empty, the result will be 15."
+    },
+    {
+      "person": "ar",
+      "question": "2+2*3",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "8"
+    },
+    {
+      "person": "ar",
+      "question": "KPI?",
+      "expected": "ar",
+      "got": "en",
+      "ok": false,
+      "answer": "**KPI** stands for **Key Performance Indicator**.\n\nIt is a measurable value that demonstrates how effectively a company or individual is achieving key business objectives. KPIs are used to evaluate performance over time and help organizations make informed decisions.\n\n### Common Examples of KPIs:\n* "
+    },
+    {
+      "person": "ar",
+      "question": "SQL JOIN",
+      "expected": "ar",
+      "got": "en",
+      "ok": false,
+      "answer": "# SQL JOIN\n\n`JOIN` is a SQL clause used to combine rows from two or more tables based on a related column (a common key).\n\n## Types of JOINs\n\n| Type | Description |\n|------|-------------|\n| `INNER JOIN` | Returns only rows where there is a match in **both** tables. |\n| `LEFT JOIN` (or `LEFT OUTER JO"
+    },
+    {
+      "person": "en",
+      "question": "كم يوماً إجازة سنوية يستحق الموظف عادةً؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "لا يوجد في ملفاتك ما يحدد عدد أيام الإجازة السنوية المستحقة، لذا لا أستطيع ذكر رقم محدد من سياساتكم الداخلية.\n\nبشكل عام (وليس من ملفاتكم)، يختلف عدد أيام الإجازة السنوية من دولة لأخرى ومن شركة لأخرى، وغالباً ما يتراوح بين 15 و30 يوماً في العديد من الشركات، وقد يزيد أو يقل حسب سنوات الخدمة أو طبيعة ا"
+    },
+    {
+      "person": "en",
+      "question": "How many days of annual leave does an employee usually get?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "The number of annual leave days an employee receives varies significantly depending on the country, local labor laws, company policies, and the employee's role or seniority. There is no single universal standard.\n\nHere is a general breakdown:\n\n*   **United States:** There is no federal law mandating"
+    },
+    {
+      "person": "en",
+      "question": "اكتب رسالة قصيرة لزميل تشكره فيها على مساعدته.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "إليك صياغة لرسالة قصيرة ومهذبة:\n\n**الموضوع: شكرًا على مساعدتك**\n\nمرحبًا [اسم الزميل]،\n\nأودّ أن أتقدم إليك بخالص الشكر على مساعدتك القيمة. كان دعمك ودرايتك بالملف سببًا رئيسيًا في إنجاز العمل بسلاسة وكفاءة.\n\nأقدّر عاليًا وقتك وجهودك، وأتمنى أن أكون في خدمة مماثلة لك في المستقبل.\n\nمع خالص التحيات،\n[اس"
+    },
+    {
+      "person": "en",
+      "question": "Write a short message thanking a colleague for their help.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Here are a few options, ranging from casual to professional:\n\n**Option 1: Casual & Friendly**\n> Hi [Name],\n>\n> Just wanted to say a huge thank you for your help with [project/task]. I really appreciate you taking the time to support me—it made a big difference!\n>\n> Best,\n> [Your Name]\n\n**Option 2: P"
+    },
+    {
+      "person": "en",
+      "question": "ما الفرق بين المذكرة والخطاب الرسمي؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "المذكرة والخطاب الرسمي هما وثيقتان إداريتان تختلفان في عدة جوانب أساسية، أبرزها:\n\n**1. نطاق الاستخدام (الداخلية مقابل الخارجية):**\n*   **المذكرة:** وثيقة **داخلية** تُستخدم للتواصل بين الأقسام أو المديرين داخل نفس المؤسسة أو المنظمة.\n*   **الخطاب الرسمي:** وثيقة **خارجية** تُستخدم للتواصل مع جهات أخ"
+    },
+    {
+      "person": "en",
+      "question": "What is the difference between a memo and a formal letter?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "A memo (memorandum) and a formal letter are both professional written communications, but they differ significantly in their purpose, audience, and structure. Here is a breakdown of the key differences:\n\n### 1. Audience and Scope\n*   **Memo:** Intended for an **internal** audience (colleagues, depar"
+    },
+    {
+      "person": "en",
+      "question": "لخّص في ثلاث نقاط فوائد العمل عن بعد.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "إليك ثلاث نقاط تلخص فوائد العمل عن بُعد:\n\n1. **مرونة أكبر في الوقت والمكان:** يتيح للموظفين إدارة جداولهم اليومية بشكل أفضل، مما يقلل من ضغوط التنقل ويسمح بتوازن أفضل بين الحياة الشخصية والمهنية.\n2. **زيادة الإنتاجية والتركيز:** يوفر بيئة عمل خالية من المشتتات المكتبية الشائعة، مما يساعد العديد من ا"
+    },
+    {
+      "person": "en",
+      "question": "Summarize in three points the benefits of remote work.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Here are three key benefits of remote work:\n\n1. **Increased Flexibility and Work-Life Balance**: Employees can often tailor their schedules to personal needs, leading to better mental health, reduced stress, and a healthier balance between professional and personal life.\n2. **Cost Savings**: Both em"
+    },
+    {
+      "person": "en",
+      "question": "كيف أحسب نسبة الزيادة من 80 إلى 100؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "لحساب نسبة الزيادة، نستخدم القانون التالي:\n\nنسبة الزيادة = ((القيمة الجديدة - القيمة القديمة) ÷ القيمة القديمة) × 100\n\nبالنسبة لرقمك:\n((100 - 80) ÷ 80) × 100 = (20 ÷ 80) × 100 = 0.25 × 100 = 25%\n\nإذن نسبة الزيادة من 80 إلى 100 هي 25%."
+    },
+    {
+      "person": "en",
+      "question": "How do I work out the percentage increase from 80 to 100?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "To calculate the percentage increase from 80 to 100, follow these steps:\n\n1.  **Find the difference:** Subtract the original value from the new value.\n    $$100 - 80 = 20$$\n2.  **Divide by the original value:** Divide the difference by the starting number.\n    $$20 / 80 = 0.25$$\n3.  **Convert to a p"
+    },
+    {
+      "person": "en",
+      "question": "اقترح عنواناً لاجتماع مراجعة الميزانية.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "إليك بعض الاقتراحات لعنوان اجتماع مراجعة الميزانية، مقسمة حسب الأسلوب الذي تفضله:\n\n**عناوين رسمية ومباشرة:**\n*   اجتماع مراجعة الميزانية [اسم الفترة/السنة]\n*   مراجعة واعتماد الميزانية التشغيلية\n*   اجتماع التخطيط المالي والميزانية\n\n**عناوين تركز على التحليل والأداء:**\n*   تحليل الأداء المالي ومراجع"
+    },
+    {
+      "person": "en",
+      "question": "Suggest a title for a budget review meeting.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Here are a few title suggestions for a budget review meeting, depending on the tone and focus you want to set:\n\n**Direct & Professional**\n*   Quarterly Budget Review\n*   FY2024 Budget Performance Analysis\n*   Financial Overview & Budget Reconciliation\n*   Monthly Budget Status Update\n\n**Action-Orien"
+    },
+    {
+      "person": "en",
+      "question": "ما هي خطوات كتابة محضر اجتماع؟",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "كتابة محضر اجتماع (Meeting Minutes) هي عملية توثيق رسمية لما تم مناقشته واتخاذه من قرارات. إليك الخطوات الأساسية لكتابة محضر احترافي وواضح:\n\n### 1. التحضير قبل الاجتماع\n*   **تحديد الهدف:** ما هي القرارات التي يجب اتخاذها؟\n*   **إعداد قائمة الحضور:** من المتوقع حضورهم؟\n*   **تحديد المسؤول عن التدوين"
+    },
+    {
+      "person": "en",
+      "question": "What are the steps to write meeting minutes?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "Writing effective meeting minutes is a structured process that ensures clarity, accountability, and a reliable record of decisions. Here are the standard steps to follow:\n\n### 1. Preparation (Before the Meeting)\n*   **Create a Template:** Use a consistent format that includes:\n    *   Date, time, an"
+    },
+    {
+      "person": "en",
+      "question": "اشرح باختصار معنى مؤشر الأداء الرئيسي.",
+      "expected": "ar",
+      "got": "ar",
+      "ok": true,
+      "answer": "**مؤشر الأداء الرئيسي (KPI)** هو مقياس كمّي أو نوعي يُستخدم لتقييم مدى نجاح فرد أو فريق أو منظمة في تحقيق أهدافها الاستراتيجية والأهداف التشغيلية المحددة.\n\n**أهميته باختصار:**\n*   **القياس:** يحوّل الأهداف العامة إلى أرقام أو معايير قابلة للقياس.\n*   **التوجيه:** يساعد في تحديد الأولويات ومعرفة أين "
+    },
+    {
+      "person": "en",
+      "question": "Briefly explain what a key performance indicator is.",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "A **Key Performance Indicator (KPI)** is a measurable value that demonstrates how effectively an organization or individual is achieving key business objectives.\n\nKPIs are used to:\n*   **Evaluate performance** against specific goals.\n*   **Track progress** over time.\n*   **Identify areas** needing i"
+    },
+    {
+      "person": "en",
+      "question": "=SUM(A1:A10)",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "That’s a valid Excel formula. It adds up the values in cells A1 through A10.\n\nIf you’d like, I can help you:\n- Explain how it works\n- Adapt it to a different range or condition (e.g., `SUMIF`, `SUMIFS`)\n- Troubleshoot an error you’re seeing\n\nJust let me know what you need."
+    },
+    {
+      "person": "en",
+      "question": "2+2*3",
+      "expected": "en",
+      "got": "ar",
+      "ok": false,
+      "answer": "8"
+    },
+    {
+      "person": "en",
+      "question": "KPI?",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "**KPI** stands for **Key Performance Indicator**.\n\nIt is a measurable value that demonstrates how effectively a company or individual is achieving key business objectives. KPIs are used to evaluate performance over time and help organizations make informed decisions.\n\n### Common Examples of KPIs\n*  "
+    },
+    {
+      "person": "en",
+      "question": "SQL JOIN",
+      "expected": "en",
+      "got": "en",
+      "ok": true,
+      "answer": "## SQL JOIN\n\nA **JOIN** is a SQL operation that combines rows from two or more tables based on a related column (usually a primary key and a foreign key).\n\n### Main Types of JOINs\n\n| JOIN Type | Description |\n|-----------|-------------|\n| `INNER JOIN` | Returns only rows where there is a match in **"
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import { guardSkill } from "./decisions";
 import { maskSecrets } from "./lib/secrets";
 import { IMPORT_LIMITS, parseSkillPackage, SkillImportError } from "./lib/skillImport";
 import { parseApp } from "./lib/appFiles";
+import { keyed, msg } from "./lib/say";
 
 export const NAME_RE = /^[\p{L}\p{N}_-]{2,40}$/u;
 const TITLE_MAX = 80;
@@ -45,12 +46,12 @@ const APP_SKILL_MAX = 200_000;
 
 function clean(i: Input): Input {
   const name = String(i.name ?? "").trim().replace(/^\//, "").replace(/\s+/g, "-");
-  if (!NAME_RE.test(name)) throw new OneBaseError("اسم المهارة من 2 إلى 40 حرفاً أو رقماً، بلا مسافات (يُكتب بعد /)");
+  if (!NAME_RE.test(name)) throw new OneBaseError(keyed(msg("srv.skills.badName")));
   const title = String(i.title ?? "").trim().slice(0, TITLE_MAX) || name;
   const description = String(i.description ?? "").trim().slice(0, DESCRIPTION_MAX);
   const instructions = String(i.instructions ?? "").trim();
-  if (!instructions) throw new OneBaseError("اكتب تعليمات المهارة");
-  if (instructions.length > INSTRUCTIONS_MAX) throw new OneBaseError(`التعليمات أطول من ${INSTRUCTIONS_MAX} حرف`);
+  if (!instructions) throw new OneBaseError(keyed(msg("srv.skills.writeInstructions")));
+  if (instructions.length > INSTRUCTIONS_MAX) throw new OneBaseError(keyed(msg("srv.skills.instructionsLong", { n: String(INSTRUCTIONS_MAX) })));
   return { name, title, description, instructions };
 }
 
@@ -195,7 +196,7 @@ export function skillFilesText(name: string, files: SkillFile[] | undefined): st
 
 /** Imported files as the client sent them, checked: kinds, clean names, sizes, count; secrets masked. */
 function cleanImportFiles(files: { name: string; kind: string; content: string }[]): SkillFile[] {
-  if (files.length > IMPORT_MAX_FILES) throw new OneBaseError(`الحد ${IMPORT_LIMITS.files} ملفاً للمهارة`);
+  if (files.length > IMPORT_MAX_FILES) throw new OneBaseError(keyed(msg("srv.skills.maxFiles", { n: IMPORT_LIMITS.files })));
   const seen = new Set<string>();
   const out: SkillFile[] = [];
   let total = 0;
@@ -206,7 +207,7 @@ function cleanImportFiles(files: { name: string; kind: string; content: string }
     const kind = f.kind === "script" || f.kind === "example" ? f.kind : "reference";
     const content = maskSecrets(String(f.content ?? "")).slice(0, IMPORT_LIMITS.fileChars);
     total += content.length;
-    if (total > IMPORT_LIMITS.totalChars) throw new OneBaseError("ملفات المهارة أكبر من المسموح");
+    if (total > IMPORT_LIMITS.totalChars) throw new OneBaseError(keyed(msg("srv.skills.filesTooBig")));
     out.push({ name, kind: kind === "script" && !name.endsWith(".py") ? "reference" : kind, content });
   }
   return out;
@@ -223,24 +224,24 @@ const PARAMS_MAX = 8000;
 export function cleanDecl(raw: unknown): ToolDecl {
   const t = (raw ?? {}) as Record<string, any>;
   const name = String(t.name ?? "").trim();
-  if (!TOOL_NAME_RE.test(name)) throw new OneBaseError("اسم الأداة من 2 إلى 40 حرفاً إنجليزياً صغيراً أو رقماً أو _ ويبدأ بحرف (مثل leave_report)");
+  if (!TOOL_NAME_RE.test(name)) throw new OneBaseError(keyed(msg("srv.skills.badToolName")));
   const description = String(t.description ?? "").trim().slice(0, DESCRIPTION_MAX);
-  if (!description) throw new OneBaseError("اكتب ما تفعله الأداة في description");
+  if (!description) throw new OneBaseError(keyed(msg("srv.skills.toolNoDescription")));
   let parameters: Record<string, unknown> = t.parameters && typeof t.parameters === "object" && !Array.isArray(t.parameters) ? t.parameters : { type: "object", properties: {} };
   if (typeof t.parameters === "string") {
     try {
       parameters = JSON.parse(t.parameters);
     } catch {
-      throw new OneBaseError("parameters ليست JSON Schema صالحة");
+      throw new OneBaseError(keyed(msg("srv.skills.badParameters")));
     }
   }
-  if (parameters.type !== "object") throw new OneBaseError('parameters: مخطط JSON Schema من نوع object (type: "object" و properties)');
-  if (JSON.stringify(parameters).length > PARAMS_MAX) throw new OneBaseError("parameters أطول من المسموح");
+  if (parameters.type !== "object") throw new OneBaseError(keyed(msg("srv.skills.parametersObject")));
+  if (JSON.stringify(parameters).length > PARAMS_MAX) throw new OneBaseError(keyed(msg("srv.skills.parametersLong")));
   const uses = (t.uses ?? {}) as Record<string, unknown>;
   const list = (x: unknown) => (Array.isArray(x) ? x.map((s) => String(s).trim().slice(0, 120)).filter(Boolean).slice(0, 30) : []);
   const data = list(uses.data);
   const unknown = data.filter((d) => !(TOOL_DATA_KINDS as readonly string[]).includes(d));
-  if (unknown.length) throw new OneBaseError(`uses.data: ${unknown.join("، ")} غير معروف؛ المتاح: ${TOOL_DATA_KINDS.join("، ")}`);
+  if (unknown.length) throw new OneBaseError(keyed(msg("srv.skills.unknownData", { unknown, kinds: [...TOOL_DATA_KINDS] })));
   return { name, description, parameters, uses: { connectors: list(uses.connectors), data } };
 }
 
@@ -271,8 +272,8 @@ async function saveMadeTool(ctx: MutationCtx, userId: Id<"users">, a: InsertArgs
   const t = (a.tool ?? {}) as Record<string, unknown>;
   const decl = cleanDecl(t);
   const code = maskSecrets(String(t.code ?? ""));
-  if (!code.trim()) throw new OneBaseError("اكتب كود الأداة (بايثون) في tool.code");
-  if (code.length > SCRIPT_MAX) throw new OneBaseError(`كود الأداة أطول من ${SCRIPT_MAX} حرف`);
+  if (!code.trim()) throw new OneBaseError(keyed(msg("srv.skills.writeToolCode")));
+  if (code.length > SCRIPT_MAX) throw new OneBaseError(keyed(msg("srv.skills.toolCodeLong", { n: String(SCRIPT_MAX) })));
   const file: SkillFile = { name: `${decl.name}.py`, kind: "script", content: code, tool: decl };
   if (a.spaceId) {
     const r = await insertSpaceSkill(ctx, userId, a.spaceId, { ...a, files: [file] });
@@ -283,7 +284,7 @@ async function saveMadeTool(ctx: MutationCtx, userId: Id<"users">, a: InsertArgs
   const name = clean(a).name;
   // One tool name per person: a second skill can't shadow it.
   const clash = madeToolsIn(own).find((m) => m.file.tool.name === decl.name && m.skill.name !== name);
-  if (clash) throw new OneBaseError(`لديك أداة باسم ${decl.name} في /${clash.skill.name}`);
+  if (clash) throw new OneBaseError(keyed(msg("srv.skills.toolExists", { name: decl.name, skill: clash.skill.name })));
   const existing = own.find((s) => s.name === name);
   if (existing) {
     // The version it replaces is kept too (a skill that had no tool until now, or an older save).
@@ -322,9 +323,9 @@ type InsertArgs = Input & { fromThreadId?: string; runIds?: string[]; files?: Sk
 
 async function insertSkill(ctx: MutationCtx, userId: Id<"users">, a: InsertArgs) {
   const c = clean(a);
-  if (await nameTaken(ctx, userId, c.name)) throw new OneBaseError(`لديك مهارة باسم /${c.name}`);
+  if (await nameTaken(ctx, userId, c.name)) throw new OneBaseError(keyed(msg("srv.skills.nameTaken", { name: c.name })));
   const count = (await personalOf(ctx, userId)).length;
-  if (count >= MAX_SKILLS) throw new OneBaseError(`الحد ${MAX_SKILLS} مهارة`);
+  if (count >= MAX_SKILLS) throw new OneBaseError(keyed(msg("srv.skills.maxSkills", { n: MAX_SKILLS })));
   const fromThreadId = await ownThread(ctx, userId, a.fromThreadId);
   const files = a.files ?? (fromThreadId ? await captureFiles(ctx, userId, fromThreadId, null, a.runIds) : []);
   const now = Date.now();
@@ -360,14 +361,14 @@ export const parseImport = action({
   handler: async (ctx, { fileName, dataBase64 }) => {
     const userId = await requireUserId(ctx);
     await ctx.runQuery(internal.skills.assertActive, { userId });
-    if (dataBase64.length > IMPORT_LIMITS.zipBytes * 1.4) throw new OneBaseError(`الملف أكبر من ${IMPORT_LIMITS.zipBytes / 1024 / 1024} م.ب`);
-    if (!/\.(zip|md|markdown)$/i.test(fileName)) throw new OneBaseError("اختر ملف SKILL.md أو ملف zip لمجلد المهارة");
+    if (dataBase64.length > IMPORT_LIMITS.zipBytes * 1.4) throw new OneBaseError(keyed(msg("srv.skillImport.fileTooBigMb", { n: IMPORT_LIMITS.zipBytes / 1024 / 1024 })));
+    if (!/\.(zip|md|markdown)$/i.test(fileName)) throw new OneBaseError(keyed(msg("srv.skills.pickFile")));
     let r: ReturnType<typeof parseSkillPackage>;
     try {
       r = parseSkillPackage(fileName, new Uint8Array(Buffer.from(dataBase64, "base64")));
     } catch (e) {
       if (e instanceof SkillImportError) throw new OneBaseError(e.message);
-      throw new OneBaseError("تعذّرت قراءة الملف");
+      throw new OneBaseError(keyed(msg("srv.skills.cantRead")));
     }
     const draft = { ...r, instructions: maskSecrets(r.instructions), files: r.files.map((f) => ({ ...f, content: maskSecrets(f.content) })) };
     // plans/12: text in the skill aimed at taking over the assistant is shown above «احفظ المهارة».
@@ -428,7 +429,7 @@ export const update = mutation({
     const me = await requireActive(ctx);
     const s = await mine(ctx, me.userId, skillId);
     const c = clean(a);
-    if (await nameTaken(ctx, me.userId, c.name, s._id)) throw new OneBaseError(`لديك مهارة باسم /${c.name}`);
+    if (await nameTaken(ctx, me.userId, c.name, s._id)) throw new OneBaseError(keyed(msg("srv.skills.nameTaken", { name: c.name })));
     const files = keepOnly(s.files, keepFiles);
     // A made tool's files changed (one removed): that is a new version, kept like the others.
     const toolChanged = hasTool(s.files) && (files?.length ?? 0) !== (s.files?.length ?? 0);
@@ -492,7 +493,7 @@ export const draftFromThread = action({
     await primeAi(ctx);
     const userId = await requireUserId(ctx);
     const t = await ctx.runQuery(internal.skills.threadForDraft, { userId, threadId });
-    if (!t.msgs.some((m) => m.role === "assistant")) throw new OneBaseError("لا توجد إجابات في هذه المحادثة بعد");
+    if (!t.msgs.some((m) => m.role === "assistant")) throw new OneBaseError(keyed(msg("srv.skills.noAnswers")));
     const convo = t.msgs.map((m) => `${m.role === "user" ? "الموظف" : "المساعد"}: ${m.text}`).join("\n\n");
     const res = await chat({
       track: { ctx, purpose: "skill_draft", userId },
@@ -515,7 +516,7 @@ export const draftFromThread = action({
       d = JSON.parse(res.text.trim().replace(/^```(?:json)?|```$/g, ""));
     } catch {
       console.error(`skills:draftFromThread: unparsable draft (finish ${res.finishReason}, ${res.text.length} chars)`);
-      throw new OneBaseError(res.finishReason === "length" ? "المحادثة أطول من أن تُلخَّص في مهارة دفعة واحدة. جرّب «مهارة جديدة» والصق التعليمات بنفسك." : "تعذّر تجهيز المسودة، حاول مرة أخرى");
+      throw new OneBaseError(keyed(msg(res.finishReason === "length" ? "srv.skills.chatTooLong" : "srv.skills.draftFailed")));
     }
     // A usable, free /name: cleaned, and suffixed if the user already has one like it.
     let name = String(d.name ?? "").trim().replace(/^\//, "").replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 36) || "مهارة";
@@ -540,7 +541,7 @@ const INDEX_MAX_CHARS = 3000;
 
 async function spaceRole(ctx: QueryCtx | MutationCtx, userId: Id<"users">, spaceId: string) {
   const { space, role } = await assertCan(ctx, userId, spaceId, "read");
-  if (space.kind !== "shared") throw new OneBaseError("مهارات المساحة للمساحات المشتركة؛ في مساحتك الخاصة استخدم «مهاراتي»");
+  if (space.kind !== "shared") throw new OneBaseError(keyed(msg("srv.skills.spaceSharedOnly")));
   return { space, role, manager: role === "manager", member: role === "member" || role === "manager" };
 }
 
@@ -557,9 +558,9 @@ async function insertSpaceSkill(ctx: MutationCtx, userId: Id<"users">, spaceId: 
   const { space, manager, member } = await spaceRole(ctx, userId, spaceId);
   if (!member) throw new Denied();
   const c = clean(a);
-  if (await spaceNameTaken(ctx, space._id, c.name)) throw new OneBaseError(`في المساحة مهارة باسم /${c.name}`);
+  if (await spaceNameTaken(ctx, space._id, c.name)) throw new OneBaseError(keyed(msg("srv.skills.spaceNameTaken", { name: c.name })));
   const count = (await ctx.db.query("skills").withIndex("by_space", (q) => q.eq("spaceId", space._id)).collect()).length;
-  if (count >= MAX_SPACE_SKILLS) throw new OneBaseError(`الحد ${MAX_SPACE_SKILLS} مهارة للمساحة`);
+  if (count >= MAX_SPACE_SKILLS) throw new OneBaseError(keyed(msg("srv.skills.maxSpaceSkills", { n: MAX_SPACE_SKILLS })));
   const fromThreadId = await ownThread(ctx, userId, a.fromThreadId);
   const files = a.files ?? (fromThreadId ? await captureFiles(ctx, userId, fromThreadId, space._id, a.runIds) : []);
   const now = Date.now();
@@ -639,9 +640,9 @@ export const reviewSpace = mutation({
     const s = await spaceSkill(ctx, skillId);
     const { manager } = await spaceRole(ctx, me.userId, s.spaceId!);
     if (!manager) throw new Denied();
-    if (s.state !== "proposed") throw new OneBaseError("ليست مقترحة");
+    if (s.state !== "proposed") throw new OneBaseError(keyed(msg("srv.skills.notProposed")));
     if (approve) {
-      if (await spaceNameTaken(ctx, s.spaceId!, s.name, s._id)) throw new OneBaseError(`في المساحة مهارة باسم /${s.name}`);
+      if (await spaceNameTaken(ctx, s.spaceId!, s.name, s._id)) throw new OneBaseError(keyed(msg("srv.skills.spaceNameTaken", { name: s.name })));
       await ctx.db.patch(s._id, { state: "active", approvedBy: me.userId, updatedAt: Date.now() });
     } else await ctx.db.delete(s._id);
     await writeAudit(ctx, { userId: me.userId, action: approve ? "skill.approve" : "skill.reject", resourceType: "skill", resourceId: s._id, spaceId: s.spaceId, detail: { name: s.name } });
@@ -657,7 +658,7 @@ export const updateSpace = mutation({
     // Managers edit any; a member may still edit their own proposal.
     if (!manager && !(s.state === "proposed" && s.ownerId === me.userId)) throw new Denied();
     const c = clean(a);
-    if (await spaceNameTaken(ctx, s.spaceId!, c.name, s._id)) throw new OneBaseError(`في المساحة مهارة باسم /${c.name}`);
+    if (await spaceNameTaken(ctx, s.spaceId!, c.name, s._id)) throw new OneBaseError(keyed(msg("srv.skills.spaceNameTaken", { name: c.name })));
     await ctx.db.patch(s._id, { ...c, files: keepOnly(s.files, keepFiles), version: (s.version ?? 1) + (s.state === "active" ? 1 : 0), updatedAt: Date.now() });
     if (hasTool(s.files)) await snapshotSkill(ctx, s._id, me.userId);
     await writeAudit(ctx, { userId: me.userId, action: "skill.update", resourceType: "skill", resourceId: s._id, spaceId: s.spaceId, detail: { name: c.name } });
@@ -787,10 +788,10 @@ export const scriptForTool = internalQuery({
     const { own, shared } = await usableSkills(ctx, userId, await chatSpace(ctx, userId, threadId, scopeSpaceIds));
     const n = name.trim().replace(/^\//, "");
     const hit = shared.find((s) => s.name === n) ?? own.find((s) => s.name === n);
-    if (!hit) throw new OneBaseError(`لا توجد مهارة /${n} في هذه المحادثة`);
+    if (!hit) throw new OneBaseError(keyed(msg("srv.skills.noSkillHere", { name: n })));
     const scripts = (hit.files ?? []).filter((f) => f.kind === "script");
     const f = scripts.find((x) => x.name === script.trim()) ?? (scripts.length === 1 && !script.trim() ? scripts[0] : undefined);
-    if (!f) throw new OneBaseError(`لا يوجد سكربت ${script} في /${n}${scripts.length ? ` (الموجود: ${scripts.map((x) => x.name).join("، ")})` : ""}`);
+    if (!f) throw new OneBaseError(keyed(scripts.length ? msg("srv.skills.noScriptListed", { script, name: n, names: scripts.map((x) => x.name) }) : msg("srv.skills.noScript", { script, name: n })));
     return { id: hit._id as string, name: hit.name, version: hit.version ?? 1, script: f.name, code: f.content };
   },
 });
@@ -800,9 +801,9 @@ export async function appFilesFromSkill(ctx: QueryCtx | MutationCtx, userId: Id<
   const { own, shared } = await usableSkills(ctx, userId, await chatSpace(ctx, userId, threadId, scopeSpaceIds));
   const n = name.trim().replace(/^\//, "");
   const hit = shared.find((s) => s.name === n) ?? own.find((s) => s.name === n);
-  if (!hit) throw new OneBaseError(`لا توجد مهارة /${n} في هذه المحادثة`);
+  if (!hit) throw new OneBaseError(keyed(msg("srv.skills.noSkillHere", { name: n })));
   const files = Object.fromEntries((hit.files ?? []).filter((f) => f.name.startsWith("app/")).map((f) => [f.name.slice(4), f.content]));
-  if (!Object.keys(files).length) throw new OneBaseError(`المهارة /${n} لا تحوي تطبيقاً`);
+  if (!Object.keys(files).length) throw new OneBaseError(keyed(msg("srv.skills.noApp", { name: n })));
   return files;
 }
 

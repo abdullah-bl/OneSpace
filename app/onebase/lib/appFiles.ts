@@ -6,6 +6,8 @@
 //   - grants in words, for the publish card.
 // `server/…` files are private: nothing here ever puts them into a page.
 
+import { keyed, msg, type Msg, type MsgValue } from "./say";
+
 export type WriteMode = "none" | "page" | "handler";
 export type ReadMode = "none" | "own" | "aggregate" | "viewer";
 /** A grant as stored: the list, the modes, and column KEYS (renaming a column keeps them). */
@@ -396,25 +398,26 @@ export function hostPage(files: Record<string, string>, cfg: PageConfig & { api:
 
 // ---------------------------------------------------------------- grants in words
 
-const WRITE_TEXT: Record<WriteMode, string> = { none: "", page: "يضيف صفوفاً من الصفحة", handler: "يضيف صفوفاً عبر منطق الخادم فقط" };
-const READ_TEXT: Record<ReadMode, string> = {
-  none: "",
-  own: "يقرأ ما أضافه الزائر نفسه فقط",
-  aggregate: "يقرأ إحصاءات مجمّعة (أعداد ومتوسطات، دون صفوف)",
-  viewer: "يقرأ صفوفها حيّة لمن يملك قراءتها، بصلاحياته هو",
+// plans/22: each line is keyed (the screen words it); the model's copies take plainText().
+const WRITE_TEXT: Record<WriteMode, Msg | null> = { none: null, page: msg("srv.appFiles.writePage"), handler: msg("srv.appFiles.writeHandler") };
+const READ_TEXT: Record<ReadMode, Msg | null> = {
+  none: null,
+  own: msg("srv.appFiles.readOwn"),
+  aggregate: msg("srv.appFiles.readAggregate"),
+  viewer: msg("srv.appFiles.readViewer"),
 };
 
 /**
  * The declaration in words, for the publish card and the panel, next to the grants. `connectors`:
  * id → name (a connector removed since shows as such); `spaceName`: where uploads go.
  */
-export function usesLines(uses: Uses | undefined, connectors: Map<string, string>, spaceName: string): string[] {
+export function usesLines(uses: Uses | undefined, connectors: Map<string, string>, spaceName: MsgValue): string[] {
   if (!uses) return [];
   const out: string[] = [];
-  if (uses.ask) out.push(`يسأل النموذج باسم من يفتح الصفحة، ويُحسب من حدّه اليومي${uses.ask === "anyone" ? "؛ ولمن يفتح الرابط العام دون تسجيل دخول إن سمح مدير المنصة (يُحسب من حد الناشر)" : ""}`);
-  for (const id of uses.connect ?? []) out.push(`يستخدم الموصّل «${connectors.get(id) ?? "موصّل محذوف"}» بحساب من يفتح الصفحة وصلاحياته، ويسأله قبل أول استخدام`);
-  if (uses.store) out.push("يحفظ بيانات صغيرة خاصة بكل من يفتح الصفحة، لا يراها غيره");
-  if (uses.upload) out.push(`يرفع ملفات إلى «${spaceName}» لمن يملك الكتابة فيها`);
+  if (uses.ask) out.push(keyed(msg(uses.ask === "anyone" ? "srv.appFiles.usesAskAnyone" : "srv.appFiles.usesAsk")));
+  for (const id of uses.connect ?? []) out.push(keyed(msg("srv.appFiles.usesConnect", { name: connectors.get(id) ?? msg("srv.appFiles.deletedConnector") })));
+  if (uses.store) out.push(keyed(msg("srv.appFiles.usesStore")));
+  if (uses.upload) out.push(keyed(msg("srv.appFiles.usesUpload", { space: spaceName })));
   return out;
 }
 
@@ -424,10 +427,18 @@ export function grantLines(data: Record<string, Grant>, lists: Map<string, { tit
   for (const g of Object.values(data)) {
     const list = lists.get(g.listId);
     const name = (k: string) => list?.columns.find((c) => c.key === k)?.name ?? k;
-    const parts = [WRITE_TEXT[g.write], READ_TEXT[g.read]].filter(Boolean);
+    const parts = [WRITE_TEXT[g.write], READ_TEXT[g.read]].filter((x): x is Msg => !!x);
     if (!parts.length) continue;
-    const cols = g.columns?.length ? ` (الأعمدة: ${g.columns.map(name).join("، ")})` : "";
-    out.push(`«${list?.title ?? "قائمة محذوفة"}»: ${parts.join("، و")}${cols}${g.sender ? ` · يسجّل في «${name(g.sender)}» من أرسل إن كان مسجّل الدخول` : ""}`);
+    out.push(
+      keyed(
+        msg("srv.appFiles.grantLine", {
+          list: list?.title ?? msg("srv.appFiles.deletedList"),
+          parts: parts.length > 1 ? msg("srv.appFiles.both", { a: parts[0]!, b: parts[1]! }) : parts[0]!,
+          cols: g.columns?.length ? msg("srv.appFiles.cols", { cols: g.columns.map(name) }) : "",
+          sender: g.sender ? msg("srv.appFiles.sender", { col: name(g.sender) }) : "",
+        }),
+      ),
+    );
   }
   return out;
 }

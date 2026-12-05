@@ -15,6 +15,7 @@ import { action, internalAction, internalMutation, internalQuery, query } from "
 import { actorFor, assertCan, Denied, readableSpaceIds, requireActive, requireUserId } from "./access";
 import { homeSpaceOf, insertArtifact, normalizeContent, place, type Source } from "./artifacts";
 import { writeAudit } from "./audit";
+import { keyed, msg } from "./lib/say";
 import { inputsPreamble } from "./skills";
 import { artifactKind } from "./outputsSchema";
 import { executeAnalysis, runAnalysisTool } from "./tools/run_analysis";
@@ -73,9 +74,9 @@ export const begin = internalMutation({
   handler: async (ctx, a) => {
     const actor = await actorFor(ctx, a.userId);
     if (!actor) throw new Denied();
-    if (!a.code.trim()) throw new OneBaseError("لا يوجد كود للتشغيل");
+    if (!a.code.trim()) throw new OneBaseError(keyed(msg("srv.analysis.noCode")));
     const ids = [...new Set(a.fileIds)];
-    if (ids.length > MAX_INPUT_FILES) throw new OneBaseError(`الحد ${MAX_INPUT_FILES} ملفاً لكل تشغيل`);
+    if (ids.length > MAX_INPUT_FILES) throw new OneBaseError(keyed(msg("srv.analysis.maxFiles", { n: String(MAX_INPUT_FILES) })));
     const scope = new Set(a.scopeSpaceIds);
     const files: { file: Doc<"files">; space: Doc<"spaces"> }[] = [];
     for (const id of ids) {
@@ -93,7 +94,7 @@ export const begin = internalMutation({
     const sources: Source[] = files.map(({ file, space }) => ({ type: "file", id: file._id, spaceId: space._id }));
     const { space: target } = await place(ctx, actor, sources, new Set(), a.targetSpaceId, scope, { managerMayExport: true, home: await homeSpaceOf(ctx, actor.userId, a.threadId) });
     const code = a.skill ? inputsPreamble(files.map(({ file }) => file.name)) + a.code : a.code;
-    if (code.length > MAX_CODE_CHARS) throw new OneBaseError("الكود طويل جداً");
+    if (code.length > MAX_CODE_CHARS) throw new OneBaseError(keyed(msg("srv.analysis.codeTooLong")));
     const codeHash = sha256(code);
     const runId = await ctx.db.insert("runs", {
       kind: "sandbox",
@@ -304,7 +305,7 @@ export const myRuns = query({
     for (const r of rows) {
       if (!r.threadId || titles.has(r.threadId)) continue;
       const t = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", r.threadId!)).unique();
-      if (t && t.userId === me.userId && !t.test) titles.set(r.threadId, t.title || "محادثة");
+      if (t && t.userId === me.userId && !t.test) titles.set(r.threadId, t.title || keyed(msg("note.aChat")));
     }
     return rows
       .filter((r) => r.kind === "sandbox")

@@ -7,7 +7,7 @@ import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, statusLabel, useSignInMethods } from "./lib";
 import { Icon } from "./icons";
 import { ask, EmptyState, Menu, PageHeader, type MenuItem } from "./ui";
-import { joinList, t, tn, type Key } from "./i18n";
+import { joinList, say, t, tn, type Key } from "./i18n";
 
 function useRun() {
   const [error, setError] = useState("");
@@ -450,7 +450,7 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
         {!done && a && !a.ok && (
           <ul className="alert-negative list-disc ps-5">
             {a.errors.map((e, i) => (
-              <li key={i}>{e}</li>
+              <li key={i}>{say(e)}</li>
             ))}
           </ul>
         )}
@@ -506,7 +506,7 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
                         </td>
                         <td className={`td ${STAFF_STATUS[r.status].tone}`}>
                           {t(STAFF_STATUS[r.status].label)}
-                          {r.reason && <div className="text-faint">{r.reason}</div>}
+                          {r.reason && <div className="text-faint">{say(r.reason)}</div>}
                         </td>
                       </tr>
                     );

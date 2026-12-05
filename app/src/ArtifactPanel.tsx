@@ -10,7 +10,7 @@ import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type C
 import { marked } from "marked";
 import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
-import { joinList, t, tn, type Key } from "./i18n";
+import { joinList, say, t, tn, type Key } from "./i18n";
 import { frameAttributes } from "./sandbox";
 import { PublishBox } from "./PublishView";
 import { SlidesView } from "./SlidesView";
@@ -112,7 +112,7 @@ function AppView({ artifactId, version, content, canTest, onAskEdit }: { artifac
           )}
                     {info?.handlers.length ? <span className="text-muted">{t("artifact.serverHandlers", { list: joinList(info.handlers) })}</span> : null}
         </div>
-        {info && (info.grants.length ? <ul className="list-inside list-disc text-muted">{info.grants.map((g) => <li key={g}>{g}</li>)}</ul> : <p className="text-muted">{t("artifact.noGrants")}</p>)}
+        {info && (info.grants.length ? <ul className="list-inside list-disc text-muted">{info.grants.map((g) => <li key={g}>{say(g)}</li>)}</ul> : <p className="text-muted">{t("artifact.noGrants")}</p>)}
         {err && <p className="text-negative">{err}</p>}
       </div>
       <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-2 py-1.5" role="tablist" aria-label={t("artifact.appFiles")}>
@@ -800,7 +800,7 @@ export function OutputsTab({ space, spaces }: { space: SpaceInfo; spaces: SpaceI
             {transfers.map((tr) => (
               <div key={tr._id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="flex-1">
-                  {t("artifact.transferLine", { title: tr.artifactTitle, space: tr.toSpaceName, by: tr.requestedByName })}
+                  {t("artifact.transferLine", { title: tr.artifactTitle, space: say(tr.toSpaceName), by: tr.requestedByName })}
                 </span>
                 <button className="btn-primary" onClick={() => decide({ transferId: tr._id as any, approve: true }).catch((e) => setError(errorText(e)))}>
                   {t("artifact.approve")}

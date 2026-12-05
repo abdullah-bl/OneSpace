@@ -12,6 +12,12 @@ import { agentsAr } from "./parts/agents.ar";
 import { serverAr } from "./parts/server.ar";
 import { connectorsAr } from "./parts/connectors.ar";
 import { sandboxAr } from "./parts/sandbox.ar";
+import { srvTasksAr } from "./parts/srvTasks.ar";
+import { srvOutputsAr } from "./parts/srvOutputs.ar";
+import { srvAgentsAr } from "./parts/srvAgents.ar";
+import { srvSourcesAr } from "./parts/srvSources.ar";
+import { srvToolsAr } from "./parts/srvTools.ar";
+import { srvChatAr } from "./parts/srvChat.ar";
 
 export const ar = {
   "app.name": "مساحة",
@@ -765,6 +771,12 @@ export const ar = {
   ...serverAr,
   ...connectorsAr,
   ...sandboxAr,
+  ...srvTasksAr,
+  ...srvOutputsAr,
+  ...srvAgentsAr,
+  ...srvSourcesAr,
+  ...srvToolsAr,
+  ...srvChatAr,
 } as const;
 
 export type Key = keyof typeof ar;

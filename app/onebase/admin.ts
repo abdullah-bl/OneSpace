@@ -9,6 +9,7 @@ import { actorFor, Denied, getWorkspace, isAgentUser, requireAdmin, statusOf } f
 import { writeAudit } from "./audit";
 import { assignIdentifiers } from "./identifiers";
 import { seedStarters } from "./agents";
+import { keyed, msg } from "./lib/say";
 
 const wsRole = v.union(v.literal("admin"), v.literal("member"));
 
@@ -34,12 +35,12 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function cleanEmail(raw: string) {
   const email = raw.trim().toLowerCase();
-  if (email.length > 254 || !EMAIL.test(email)) throw new OneBaseError("البريد الإلكتروني غير صالح");
+  if (email.length > 254 || !EMAIL.test(email)) throw new OneBaseError(keyed(msg("srv.admin.badEmail")));
   return email;
 }
 
 /** plans/21: a member agent is run from its own page, never as an employee account (and never an admin). */
-const AGENT_ACCOUNT = "هذا وكيل، لا موظف: يُدار من صفحته في «الوكلاء»";
+const AGENT_ACCOUNT = keyed(msg("srv.admin.agentAccount"));
 async function refuseAgent(ctx: MutationCtx, userId: Id<"users">) {
   if (isAgentUser(await ctx.db.get(userId))) throw new OneBaseError(AGENT_ACCOUNT);
 }
@@ -95,8 +96,8 @@ export const addAccount = mutation({
   handler: async (ctx, { email: rawEmail, name, role, employeeNo }) => {
     const me = await requireAdmin(ctx);
     const email = cleanEmail(rawEmail);
-    if (!name.trim()) throw new OneBaseError("اكتب اسم الموظف");
-    if (await userByEmail(ctx, email)) throw new OneBaseError("يوجد حساب بهذا البريد. ابحث عنه في القائمة.");
+    if (!name.trim()) throw new OneBaseError(keyed(msg("srv.admin.writeName")));
+    if (await userByEmail(ctx, email)) throw new OneBaseError(keyed(msg("srv.admin.emailTaken")));
     const userId = await insertAccount(ctx, email, name);
     await ctx.components.workspace.addMember({ teamId: me.workspace.teamId, userId, role: role ?? "member", by: me.userId });
     if (employeeNo?.trim()) await assignIdentifiers(ctx, userId, { employeeNo: employeeNo.trim() });
@@ -181,7 +182,7 @@ export const disable = mutation({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }) => {
     const me = await requireAdmin(ctx);
-    if (userId === me.userId) throw new OneBaseError("لا يمكنك تعطيل حسابك");
+    if (userId === me.userId) throw new OneBaseError(keyed(msg("srv.admin.notYourself")));
     const user = await ctx.db.get(userId);
     if (!user) throw new Denied();
     await refuseAgent(ctx, userId);
@@ -195,7 +196,7 @@ export const setRole = mutation({
   args: { userId: v.id("users"), role: wsRole },
   handler: async (ctx, { userId, role }) => {
     const me = await requireAdmin(ctx);
-    if (!(await actorFor(ctx, userId))) throw new OneBaseError("الحساب غير مفعّل");
+    if (!(await actorFor(ctx, userId))) throw new OneBaseError(keyed(msg("srv.admin.accountInactive")));
     await refuseAgent(ctx, userId);
     await ctx.components.workspace.setRole({ teamId: me.workspace.teamId, userId, role, by: me.userId });
     await writeAudit(ctx, { userId: me.userId, action: "user.role", resourceType: "user", resourceId: userId, detail: { role } });
@@ -235,9 +236,9 @@ export const spaces = query({
 
 async function requireActiveEmployee(ctx: MutationCtx, userId: Id<"users">) {
   const target = await actorFor(ctx, userId);
-  if (!target) throw new OneBaseError("الموظف غير مفعّل في مساحة العمل");
+  if (!target) throw new OneBaseError(keyed(msg("srv.admin.employeeInactive")));
   // Only managers are made here: an agent is never a space manager (plans/21 rule 6).
-  if (isAgentUser(target.user)) throw new OneBaseError("الوكيل لا يكون مدير مساحة");
+  if (isAgentUser(target.user)) throw new OneBaseError(keyed(msg("srv.admin.agentNotManager")));
   return target;
 }
 
@@ -246,7 +247,7 @@ export const createSharedSpace = mutation({
   handler: async (ctx, { name, managerId, everyone, sensitive }) => {
     const me = await requireAdmin(ctx);
     const clean = name.trim();
-    if (!clean) throw new OneBaseError("اكتب اسماً للمساحة");
+    if (!clean) throw new OneBaseError(keyed(msg("srv.admin.writeSpaceName")));
     await requireActiveEmployee(ctx, managerId);
     const spaceId = await ctx.db.insert("spaces", {
       workspaceId: me.workspace._id,

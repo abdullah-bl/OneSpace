@@ -6,7 +6,7 @@ import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
 import { Icon } from "./icons";
 import { ask, EmptyState, Menu, PageHeader, tell } from "./ui";
-import { joinList, t, tn, tx, type Key } from "./i18n";
+import { joinList, say, t, tn, tx, type Key } from "./i18n";
 
 type Role = "main" | "fast" | "vision" | "decide";
 const ROLES: { key: Role; title: Key; detail: Key; short: Key }[] = [
@@ -300,7 +300,7 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
         <p className="truncate text-xs text-muted" dir="ltr">
           {p.baseUrl}
           {p.hasKey ? " · 🔑" : ""}
-          {p.flavorLabel ? ` · ${p.flavorLabel}` : ""}
+          {p.flavorLabel ? ` · ${say(p.flavorLabel)}` : ""}
         </p>
         <p className="mt-0.5 text-xs">
           {!p.lastCheck ? (
@@ -311,7 +311,7 @@ function ProviderRow({ p, roles: roles_, data: data_, onEdit, onError }: { p: Pr
             </span>
           ) : (
             <span className="text-negative">
-              {p.lastCheck.error} · {formatDate(p.lastCheck.at)}
+              {say(p.lastCheck.error)} · {formatDate(p.lastCheck.at)}
             </span>
           )}
         </p>
@@ -419,7 +419,7 @@ function ProviderForm({ provider, onDone }: { provider: Provider | null; onDone:
       const id = (await save({ providerId: provider?._id, name: form.name, baseUrl: form.baseUrl, apiKey: form.apiKey || undefined, clearKey: form.clearKey, enabled: provider?.enabled ?? true })) as string;
       const r = await check({ providerId: id });
       if (!r.ok) {
-        setError(t("providers.savedCheckFailed", { error: r.error ?? "" }));
+        setError(t("providers.savedCheckFailed", { error: say(r.error) }));
         setSavedButFailed(true);
       }
       else onDone();

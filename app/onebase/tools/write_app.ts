@@ -3,6 +3,7 @@
 // like create_artifact/update_artifact: in my personal space it runs at once with «تراجع».
 
 import { internal } from "../_generated/api";
+import { keyed, msg, plainText } from "../lib/say";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = {
@@ -119,14 +120,14 @@ export const write_app: AppTool<Args> = {
       head,
       "الملفات:",
       ...r.files,
-      r.grants.length ? `صلاحياته: ${r.grants.join("؛ ")}` : "لا يكتب في أي قائمة ولا يقرأ منها، ولا يسأل النموذج ولا يستخدم موصّلاً.",
+      r.grants.length ? `صلاحياته: ${r.grants.map(plainText).join("؛ ")}` : "لا يكتب في أي قائمة ولا يقرأ منها، ولا يسأل النموذج ولا يستخدم موصّلاً.",
       r.handlers.length ? `معالجات الخادم: ${r.handlers.join("، ")}` : "",
       r.warnings.length ? `تنبيهات أصلحها:\n- ${r.warnings.join("\n- ")}` : "",
       "التالي: test_app بخطوات واقعية، ثم أصلح ما يظهر.",
     ].filter(Boolean);
     return {
       content: lines.join("\n"),
-      display: r.created ? `أُنشئ التطبيق «${a?.title ?? ""}» (${r.files.length} ملفات).` : `حُدّث التطبيق (النسخة ${r.version}، ${Object.keys(files).length} ملفات).`,
+      display: keyed(r.created ? msg("srv.write_app.created", { title: a?.title ?? "", n: String(r.files.length) }) : msg("srv.write_app.updated", { version: String(r.version), n: String(Object.keys(files).length) })),
       artifactIds: [r.artifactId],
       spaceIds: [r.spaceId],
       version: r.version,

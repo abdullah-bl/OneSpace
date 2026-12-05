@@ -120,7 +120,7 @@ export function SchedulesPanel({ spaces }: { spaces: SpaceInfo[] }) {
                       </span>
                       <span className="flex items-center gap-1">
                         <Icon name="folder" size={12} />
-                        {s.spaceName ?? (s.spaceId === null && !s.stoppedReason ? tr("schedules.everything") : "—")}
+                        {say(s.spaceName) || (s.spaceId === null && !s.stoppedReason ? tr("schedules.everything") : "—")}
                       </span>
                       {s.enabled && (
                         <span className="flex items-center gap-1 text-ink">
@@ -211,7 +211,7 @@ function ScheduleForm({ draft, spaces, onDone }: { draft: Draft; spaces: SpaceIn
             <option value="">{t("schedules.runAsMe")}</option>
             {members.map((a: any) => (
               <option key={a.userId} value={a.userId}>
-                {a.name}
+                {say(a.name)}
               </option>
             ))}
           </select>

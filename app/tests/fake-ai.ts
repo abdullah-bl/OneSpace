@@ -83,7 +83,7 @@ function answerFor(body: any): { text: string; toolCalls: { name: string; args: 
   const question = contentText(messages.at(-1)?.role === "user" ? messages.at(-1).content : messages.findLast((m: any) => m.role === "user")?.content);
   // A general ("open") assistant answers from general knowledge when no file passage was given
   // (UX redesign); a document-only agent abstains. The general answer never echoes the question.
-  const openMode = messages.some((m) => m.role === "system" && contentText(m.content).includes("تجيب عن أي سؤال"));
+  const openMode = messages.some((m) => m.role === "system" && contentText(m.content).includes("You answer any question"));
   // A model that copies an internal id into its answer: "ECHO-ID[<id>]" is written back as "[<id>]".
   const echo = /ECHO-ID\[([a-z0-9]+)\]/.exec(question);
   if (echo) return { text: `هذا هو الملف [${echo[1]}].`, toolCalls: [] };

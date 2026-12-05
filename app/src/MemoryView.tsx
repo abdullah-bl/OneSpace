@@ -7,7 +7,7 @@ import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { relTime } from "./ChatView";
 import { ask, askText, EmptyState, Menu, PageHeader, tell } from "./ui";
-import { t, tx, type Key } from "./i18n";
+import { say, t, tx, type Key } from "./i18n";
 
 type Kind = "fact" | "preference" | "decision" | "term";
 export const MEMORY_KINDS: { key: Kind; label: Key }[] = [
@@ -137,7 +137,7 @@ export function MemoryView() {
                   </p>
                   <p className="mt-0.5 text-xs text-faint">
                     {t(m.how === "manual" ? "memory.how.manual" : m.how === "auto" ? "memory.how.auto" : "memory.how.asked")} · {relTime(m.updatedAt)}
-                    {m.origin && ` · ${t("memory.origin", { origin: m.origin })}`}
+                    {m.origin && ` · ${t("memory.origin", { origin: say(m.origin) })}`}
                     {m.uses > 0 && <span className="num"> · {t("memory.uses", { n: m.uses })}</span>}
                   </p>
                 </div>

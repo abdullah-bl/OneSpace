@@ -786,7 +786,7 @@ function IngestBadge({ fileId, ingest, canWrite }: { fileId: string; ingest?: { 
     <span className="inline-flex items-center gap-1 align-middle text-[11px] font-normal">
       {/* "Ready" is the normal state: only the other states are worth a badge. */}
       {ingest.state !== "ready" && (
-        <span className={`rounded px-1.5 ${color}`} title={ingest.error ?? ingest.note ?? ""}>
+        <span className={`rounded px-1.5 ${color}`} title={say(ingest.error ?? ingest.note)}>
           {say(ingest.label)}
         </span>
       )}

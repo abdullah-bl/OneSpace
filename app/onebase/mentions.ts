@@ -24,7 +24,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertCan, assertTaskCan, currentSpaceRole, Denied, isSharedThread, namedReader, readableSpaceIds, requireActive, taskRoleAllows, threadAllows, type Actor } from "./access";
 import { notify } from "./notifications";
-import { msg } from "./lib/say";
+import { keyed, msg } from "./lib/say";
 
 const norm = (s: string) => s.toLowerCase().replace(/[ً-ْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
 const matches = (name: string, q: string) => !q || norm(name).includes(q);
@@ -41,7 +41,7 @@ async function spacePeople(ctx: QueryCtx, me: Id<"users">, space: Doc<"spaces">,
   return out;
 }
 
-const ROLE_LABEL: Record<string, string> = { manager: "مدير", member: "عضو", reader: "قارئ" };
+const ROLE_LABEL: Record<string, string> = { manager: keyed(msg("srv.mentions.role.manager")), member: keyed(msg("srv.mentions.role.member")), reader: keyed(msg("srv.mentions.role.reader")) };
 
 /** What "@" offers in the chat composer: files and spaces I can read (in the space, for a space chat), and the space's people in a shared space's chat. */
 export const suggest = query({
@@ -57,10 +57,12 @@ export const suggest = query({
     for (const id of spaceIds) {
       const s = await ctx.db.get(id);
       if (!s) continue;
+      // Matched as typed (Arabic); shown keyed, in the reader's language.
       const name = s.kind === "personal" ? "مساحتي" : s.name;
-      if (!spaceId && matches(name, needle)) spaces.push({ kind: "space", id: s._id, name, detail: s.kind === "personal" ? "مساحتك الخاصة" : "مساحة مشتركة" });
+      const shown = s.kind === "personal" ? keyed(msg("space.mine")) : s.name;
+      if (!spaceId && matches(name, needle)) spaces.push({ kind: "space", id: s._id, name: shown, detail: keyed(msg(s.kind === "personal" ? "srv.mentions.yourSpace" : "srv.mentions.sharedSpace")) });
       for (const f of await ctx.db.query("files").withIndex("by_space", (q) => q.eq("spaceId", id)).collect()) {
-        if (f.status === "active" && matches(f.name, needle)) files.push({ kind: "file", id: f._id, name: f.name, detail: name, updatedAt: f.updatedAt });
+        if (f.status === "active" && matches(f.name, needle)) files.push({ kind: "file", id: f._id, name: f.name, detail: shown, updatedAt: f.updatedAt });
       }
     }
     // Agents are not offered here: they're picked in the composer's agent picker. Mixing them with
@@ -90,7 +92,7 @@ const EXCERPT_MAX = 1_000;
  */
 export async function mentionInChat(ctx: MutationCtx, me: Actor, meta: Doc<"threadMeta">, people: string[], text: string) {
   if (!people.length) return;
-  if (people.length > PEOPLE_MAX) throw new OneBaseError("إشارات كثيرة في رسالة واحدة");
+  if (people.length > PEOPLE_MAX) throw new OneBaseError(keyed(msg("refuse.tooManyMentions")));
   const space = meta.spaceId ? await ctx.db.get(meta.spaceId) : null;
   if (!space || !(await namedReader(ctx, me.userId, space))) return;
   const excerpt = text.length > EXCERPT_MAX ? text.slice(0, EXCERPT_MAX) + "…" : text;

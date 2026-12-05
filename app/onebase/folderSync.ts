@@ -20,6 +20,7 @@ import { actorFor, assertCan, requireAdmin, requireUserId } from "./access";
 import { writeAudit } from "./audit";
 import { scheduleIngest } from "./ingest";
 import { fileAdded } from "./triggers";
+import { keyed, msg } from "./lib/say";
 
 const DEFAULT_EXT = ["pdf", "docx", "doc", "xlsx", "xls", "csv", "pptx", "txt", "md", "html", "png", "jpg", "jpeg"];
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -46,18 +47,18 @@ export const syncRoot = () => process.env.SYNC_ROOT?.trim() || null;
 /** The absolute folder for a relative path, or an error if it leaves SYNC_ROOT. */
 export async function resolveFolder(rel: string): Promise<string> {
   const root = syncRoot();
-  if (!root) throw new OneBaseError("مزامنة المجلدات غير مفعّلة: اضبط SYNC_ROOT في إعدادات الخادم");
+  if (!root) throw new OneBaseError(keyed(msg("srv.folderSync.off")));
   const realRoot = await realpath(root);
   const clean = String(rel).replace(/^[\\/]+/, "");
-  if (clean.split(/[\\/]/).includes("..")) throw new OneBaseError("مسار غير مسموح");
+  if (clean.split(/[\\/]/).includes("..")) throw new OneBaseError(keyed(msg("srv.sourceQuery.pathNotAllowed")));
   let full: string;
   try {
     full = await realpath(join(realRoot, clean));
   } catch {
-    throw new OneBaseError("المجلد غير موجود");
+    throw new OneBaseError(keyed(msg("srv.folderSync.noFolder")));
   }
-  if (full !== realRoot && !full.startsWith(realRoot + sep)) throw new OneBaseError("المسار خارج مجلد المزامنة");
-  if (!(await stat(full)).isDirectory()) throw new OneBaseError("المسار ليس مجلداً");
+  if (full !== realRoot && !full.startsWith(realRoot + sep)) throw new OneBaseError(keyed(msg("srv.folderSync.outside")));
+  if (!(await stat(full)).isDirectory()) throw new OneBaseError(keyed(msg("srv.folderSync.notAFolder")));
   return full;
 }
 
@@ -82,11 +83,11 @@ export const save = mutation({
   args: { syncId: v.optional(v.string()), spaceId: v.string(), path: v.string(), extensions: v.array(v.string()), recursive: v.boolean(), intervalMinutes: v.number(), enabled: v.boolean() },
   handler: async (ctx, a) => {
     const me = await requireAdmin(ctx);
-    if (!syncRoot()) throw new OneBaseError("مزامنة المجلدات غير مفعّلة: اضبط SYNC_ROOT في إعدادات الخادم");
+    if (!syncRoot()) throw new OneBaseError(keyed(msg("srv.folderSync.off")));
     const { space } = await assertCan(ctx, me.userId, a.spaceId, "write");
-    if (space.kind !== "shared") throw new OneBaseError("اختر مساحة مشتركة");
+    if (space.kind !== "shared") throw new OneBaseError(keyed(msg("srv.folderSync.pickShared")));
     const path = a.path.trim().replace(/^[\\/]+/, "");
-    if (path.split(/[\\/]/).includes("..")) throw new OneBaseError("مسار غير مسموح");
+    if (path.split(/[\\/]/).includes("..")) throw new OneBaseError(keyed(msg("srv.sourceQuery.pathNotAllowed")));
     const extensions = [...new Set(a.extensions.map((e) => e.trim().toLowerCase().replace(/^\./, "")).filter((e) => /^[a-z0-9]{1,8}$/.test(e)))];
     const row = {
       spaceId: space._id,
@@ -99,7 +100,7 @@ export const save = mutation({
     if (a.syncId) {
       const id = ctx.db.normalizeId("folderSyncs", a.syncId);
       const cur = id ? await ctx.db.get(id) : null;
-      if (!cur) throw new OneBaseError("المزامنة غير موجودة");
+      if (!cur) throw new OneBaseError(keyed(msg("srv.folderSync.notFound")));
       await ctx.db.patch(cur._id, { ...row, createdBy: me.userId, nextRunAt: Date.now() });
       await writeAudit(ctx, { userId: me.userId, action: "sync.update", resourceType: "folderSync", resourceId: cur._id, spaceId: space._id, detail: { path, enabled: a.enabled } });
       return cur._id;
@@ -129,7 +130,7 @@ export const runNow = action({
   args: { syncId: v.string() },
   handler: async (ctx, { syncId }) => {
     const userId = await requireUserId(ctx);
-    if (!(await ctx.runQuery(internal.folderSync.isAdmin, { userId }))) throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+    if (!(await ctx.runQuery(internal.folderSync.isAdmin, { userId }))) throw new OneBaseError(keyed(msg("refuse.adminOnly")));
     return await runSync(ctx, syncId as Id<"folderSyncs">);
   },
 });
@@ -139,7 +140,7 @@ export const browse = action({
   args: { path: v.string() },
   handler: async (ctx, { path }) => {
     const userId = await requireUserId(ctx);
-    if (!(await ctx.runQuery(internal.folderSync.isAdmin, { userId }))) throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+    if (!(await ctx.runQuery(internal.folderSync.isAdmin, { userId }))) throw new OneBaseError(keyed(msg("refuse.adminOnly")));
     const full = await resolveFolder(path);
     const entries = await readdir(full, { withFileTypes: true });
     return {
@@ -180,7 +181,7 @@ export const begin = internalMutation({
     try {
       await assertCan(ctx, s.createdBy, s.spaceId, "write");
     } catch {
-      await ctx.db.patch(syncId, { nextRunAt: Date.now() + s.intervalMinutes * 60_000, lastRun: { at: Date.now(), added: 0, updated: 0, unchanged: 0, skipped: 0, error: "من أعدّ المزامنة لم يعد يملك الكتابة في المساحة" } });
+      await ctx.db.patch(syncId, { nextRunAt: Date.now() + s.intervalMinutes * 60_000, lastRun: { at: Date.now(), added: 0, updated: 0, unchanged: 0, skipped: 0, error: keyed(msg("srv.folderSync.ownerCantWrite")) } });
       return null;
     }
     await ctx.db.patch(syncId, { running: true });
@@ -291,7 +292,7 @@ async function runSync(ctx: { runQuery: any; runMutation: any; storage: any }, s
     };
     await walk(root);
   } catch (e) {
-    error = e instanceof OneBaseError ? e.message : "تعذّرت قراءة المجلد";
+    error = e instanceof OneBaseError ? e.message : keyed(msg("srv.folderSync.readFailed"));
   }
   await ctx.runMutation(internal.folderSync.finish, { syncId, ...counts, ...(error ? { error } : {}) });
   return { started: true, ...counts, error };
