@@ -16,8 +16,8 @@
 // in its own transaction, so a trigger can never fail or slow the write that caused it.
 //
 // The event's content enters the turn as data, never instructions: it is fenced and labelled, and
-// the task and turn are marked `fromOutside` (the delegation step narrows what such a turn may do
-// without asking). Only the trigger's own instructions or skill, written by a space manager or the
+// the task and turn are marked `fromOutside`, so the agent's delegation (delegations.decide) asks
+// for anything without «تراجع» even under an allow (unless the admin turned that off). Only the trigger's own instructions or skill, written by a space manager or the
 // admin, say what to do.
 //
 // Guards, each audited as trigger.skip with its reason:

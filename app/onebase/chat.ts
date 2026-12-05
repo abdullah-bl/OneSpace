@@ -1512,7 +1512,8 @@ export const finishTurn = internalMutation({
     abstained: v.boolean(),
     usage: v.optional(v.object({ prompt: v.number(), completion: v.number() })),
     touched: v.array(v.object({ spaceId: v.string(), files: v.array(v.string()) })),
-    proposals: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.optional(v.number()), baseVersion: v.optional(v.number()), approvalSpaceId: v.optional(v.string()) }))),
+    // `asked: "outside"`: a member agent's delegation allowed it, but the turn started from outside content (plans/21 §2).
+    proposals: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.optional(v.number()), baseVersion: v.optional(v.number()), approvalSpaceId: v.optional(v.string()), asked: v.optional(v.literal("outside")) }))),
     /** Tier-1 actions that already ran in this turn (my personal space only): recorded with their undo. */
     autoRuns: v.optional(
       v.array(
@@ -1592,7 +1593,11 @@ export const finishTurn = internalMutation({
         expiresAt: a.expiresAt ?? now + proposalTtl(),
         ...(p.tier ? { tier: p.tier } : {}),
         ...(p.baseVersion !== undefined ? { baseVersion: p.baseVersion } : {}),
+        ...(turn.asAgent && p.asked ? { asked: p.asked } : {}),
       });
+      // plans/21 §2: an allowed action that asks only because the work came from outside content.
+      if (turn.asAgent && p.asked === "outside")
+        await writeAudit(ctx, { userId: turn.userId, action: "delegation.ask", resourceType: "thread", resourceId: turn.threadId, spaceId: approvalSpaceId, detail: { tool: p.tool, why: "outside" } });
     }
     for (const r of a.autoRuns ?? []) {
       // plans/21 §2: a member agent's delegated action: its responsible person or the space's manager can take it back.
@@ -1847,7 +1852,7 @@ export const runTurn = internalAction({
       readSoFar: () => ({ spaceIds: [...readSpaceIds], fileIds: [...new Set(sources.map((s) => s.fileId))] }),
     };
     const toolRuns: { name: string; label: string; args: unknown; ok: boolean; summary: string }[] = [];
-    const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number; approvalSpaceId?: string }[] = [];
+    const proposals: { tool: string; label: string; args: unknown; tier?: Tier; baseVersion?: number; approvalSpaceId?: string; asked?: "outside" }[] = [];
     // plans/21 §2: what to tell the model when a member agent's write waits for a person.
     const agentWaits = (why?: string) =>
       "عُرض هذا الإجراء على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولم يُنفَّذ بعد" +
@@ -2294,7 +2299,7 @@ export const runTurn = internalAction({
             }
           } else if (p.kind === "proposal") {
             // Write tools that touch shared or sensitive places never run from the model's say-so.
-            proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) });
+            proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}), ...(p.askWhy === "outside" ? { asked: "outside" } : {}) });
             content = c.asAgent
               ? agentWaits(p.askWhy === "outside" ? "بدأ هذا العمل من محتوى خارجي، وما لا يمكن التراجع عنه ينتظر موافقة" : undefined)
               : "عُرض هذا الإجراء على المستخدم ليؤكده بزر «نفّذ»، ولم يُنفَّذ بعد. أخبره بجملة أو جملتين بما سيحدث إن أكّده، بصيغة المستقبل. لا تصف ناتجه ولا محتواه كأنه موجود (لا «الملف يحتوي…» ولا «أنشأت…»)، فقد لا يُنفَّذ أو يفشل.";
