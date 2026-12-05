@@ -2,6 +2,7 @@
 // search. Each is checked per actor in platform.test.ts; permissions.test.ts includes this list.
 export const PLATFORM_COVERED = [
   "admin:overview",
+  "sandbox:status", // plans/23: «بيئة التحليل»; logic in sandbox-health.unit.test.ts
   "usage:summary", // checked in usage.test.ts
   "palette:find",
   "providers:list",

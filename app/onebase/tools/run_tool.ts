@@ -10,6 +10,8 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { bridgeUrl, callSandbox, SandboxUnavailable } from "../lib/sandboxClient";
+import { bridgeReady, UPDATE_COMMAND } from "../lib/sandboxHealth";
+import { arabic, msg } from "../lib/say";
 import { RUN_LIMITS } from "./run_analysis";
 import type { AppTool, AutoRun, PendingWrite, ToolContext, ToolResult } from "./types";
 import { checkToolArgs } from "./validate";
@@ -55,6 +57,8 @@ export const run_tool: AppTool<Args> = {
     const decl = f.tool!;
     const check = checkToolArgs({ name: decl.name, description: "", label: "", parameters: decl.parameters as Record<string, unknown>, run: async () => ({ content: "" }) }, a?.arguments ?? {});
     if (check.problems.length) return { content: `لم تُشغَّل ${decl.name}: ${check.problems.slice(0, 5).join("؛ ")}. صحّح arguments وأعد المحاولة.`, failed: true };
+    // plans/23: a runner or image too old for the bridge would fail inside the script; say so up front.
+    if (!(await bridgeReady())) return { content: `لم تُشغَّل ${decl.name}: ${arabic(msg("sandbox.outOfDate", { command: UPDATE_COMMAND }))} أبلغ مدير المنصة.`, failed: true };
     const timeoutMs = Math.min(Math.max(Math.round((Number(a?.timeoutSeconds) || RUN_LIMITS.timeoutMs / 1000) * 1000), 1000), RUN_LIMITS.timeoutMs);
     const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
     const sha = (x: string) => new Bun.CryptoHasher("sha256").update(x).digest("hex");

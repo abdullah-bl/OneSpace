@@ -48,9 +48,8 @@ The `LLM_*` and `EMBED_*` lines in `.env.example` are optional defaults, used on
 ## 4. Build and start
 
 ```bash
-docker compose --profile setup build sandbox-image   # the analysis image, once (~3 GB)
-docker compose up -d --build
-docker compose ps                                     # app and sandbox: running / healthy
+docker compose up -d --build   # builds everything, the analysis image included (~3 GB the first time)
+docker compose ps              # app and sandbox: running / healthy; sandbox-image: exited (0)
 ```
 
 Open `http://<server>:8090`.
@@ -174,9 +173,13 @@ Everything is in the `onespace-data` volume.
 
 ```bash
 git pull
-docker compose --profile setup build sandbox-image   # only if sandbox-runner/image changed
-docker compose up -d --build
+docker compose up -d --build   # rebuilds what changed: the app, the runner and the analysis image
 ```
+
+**إدارة المنصة ← نظرة عامة ← بيئة التحليل** says whether the analysis environment works. When it says
+«قديمة» (out of date), the runner or the analysis image is older than the app needs (plain analysis
+still runs; tools made in skills don't): run the command above in `deploy/`. It also shows the
+isolation runtime: `runc` is plain Docker, weaker than gVisor (`runsc`, see Security notes).
 
 ## 12. Security notes
 
@@ -191,7 +194,7 @@ docker compose up -d --build
 | Symptom | Check |
 |---|---|
 | Answers fail with «نموذج المحادثة غير مضبوط» or time out | **مزوّدو النماذج ← افحص**. From the container: `docker compose exec app bun -e "console.log((await fetch(process.env.LLM_BASE_URL+'/models')).status)"`. A model server bound to 127.0.0.1 on the host is the usual cause (step 3A). |
-| Analysis says the sandbox is unavailable | `docker compose logs sandbox`. Check that `docker image ls onespace-sandbox` shows tag `5`, and that `SANDBOX_SECRET` is set. |
+| Analysis says the sandbox is unavailable or out of date | **بيئة التحليل** on the admin overview says which. Out of date: `docker compose up -d --build` in `deploy/`. Not reachable: `docker compose ps` and `docker compose logs sandbox`, and check that `SANDBOX_SECRET` is set. |
 | Uploaded files never become searchable (stuck processing) | The embedding server isn't reachable (`EMBED_BASE_URL`). |
 | Live updates don't arrive behind a proxy | The proxy must pass WebSocket upgrades on `/api/sync`. |
 | «مزامنة المجلدات غير مفعّلة» | The `SHARES_DIR` mount. `SYNC_ROOT=/shares` is set by Compose. |

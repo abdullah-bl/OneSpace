@@ -1,15 +1,21 @@
 # OneSpace on one server with Docker Compose. See deploy/SETUP.md.
 #
 #   cp .env.example .env            # then edit it
-#   docker compose --profile setup build sandbox-image   # the analysis image (once, needs internet)
-#   docker compose up -d --build
+#   docker compose up -d --build    # builds and starts everything, the analysis image included
+#
+# After an update, the same command rebuilds what changed (the app, the runner and the image they run).
 #
 # Services:
 #   app      the web app + API (OneBase), the only published port
 #   sandbox  runs analysis code in throwaway containers; internal only (it controls Docker)
+#   sandbox-image  builds the image each analysis run starts from, then exits
 #   models   optional (profile "models"): llama.cpp servers on this machine's GPU
 
 name: onespace
+
+# The run image's tag, in one place: the image sandbox-image builds and the one the runner starts.
+# (The runner reads the image's real version from its labels; the admin console says when it's old.)
+x-sandbox-image: &sandbox-image onespace-sandbox:6
 
 services:
   app:
@@ -42,21 +48,26 @@ services:
     environment:
       SANDBOX_SECRET: ${SANDBOX_SECRET:?set SANDBOX_SECRET in .env}
       SANDBOX_HOST: 0.0.0.0
-      SANDBOX_IMAGE: onespace-sandbox:5
+      SANDBOX_IMAGE: *sandbox-image
       # Run inputs are written here and bind-mounted into each run's container by the host's
       # Docker, so the path must be the same inside this container and on the host.
       SANDBOX_WORKDIR: /var/lib/onespace-sandbox
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/onespace-sandbox:/var/lib/onespace-sandbox
+    depends_on:
+      sandbox-image:
+        condition: service_completed_successfully
     # No "ports": reachable only by the app, on the compose network.
 
-  # The image each analysis run starts from. Build it once: docker compose --profile setup build sandbox-image
+  # The image each analysis run starts from. Built by `docker compose up -d --build` like the rest;
+  # its container does nothing and exits at once (it shows as "exited (0)" in `docker compose ps`).
   sandbox-image:
-    profiles: ["setup"]
     build: ../sandbox-runner/image
-    image: onespace-sandbox:5
+    image: *sandbox-image
     entrypoint: ["true"]
+    network_mode: none
+    restart: "no"
 
   # Optional local models (docker compose --profile models up -d). Put GGUF files in ${MODELS_DIR}
   # and point LLM_BASE_URL / LLM_FAST_BASE_URL / EMBED_BASE_URL in .env at these services.

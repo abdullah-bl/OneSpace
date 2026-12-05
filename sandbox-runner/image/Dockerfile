@@ -54,6 +54,13 @@ COPY sitecustomize.py /opt/sandbox/lib/sitecustomize.py
 COPY render_doc.py /opt/sandbox/lib/onespace_doc.py
 RUN chmod -R a+rX /opt/sandbox
 
+# What this image is, read by the runner from the image itself (`docker image inspect`), not from its
+# tag: the version (bump it when the image's contract with the runner changes) and what it can do
+# ("checks": entry.py's isolation check; "bridge": the /bridge socket for made tools). /health reports
+# both, and the app says "out of date" when they are older than it needs.
+LABEL onespace.sandbox.version="6" \
+      onespace.sandbox.features="checks bridge"
+
 USER 10001:10001
 WORKDIR /tmp
 ENTRYPOINT ["python", "-I", "-B", "/opt/sandbox/entry.py"]

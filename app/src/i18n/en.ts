@@ -11,6 +11,7 @@ import { adminEn } from "./parts/admin.en";
 import { agentsEn } from "./parts/agents.en";
 import { serverEn } from "./parts/server.en";
 import { connectorsEn } from "./parts/connectors.en";
+import { sandboxEn } from "./parts/sandbox.en";
 
 export const en = {
   // [decide] in plans/22: the English product name (OneSpace or Masaha).
@@ -719,4 +720,5 @@ export const en = {
   ...agentsEn,
   ...serverEn,
   ...connectorsEn,
+  ...sandboxEn,
 } satisfies Partial<Record<Key, string>>;

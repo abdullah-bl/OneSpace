@@ -327,6 +327,9 @@ describe("permission matrix: providers, data sources, overview, palette", () => 
       const admin = a === "admin";
       expect((await s.call("query", "palette:find", { q: "مساحة" }, tok(a))).ok).toBe(ACTIVE.includes(a));
       expect((await s.call("query", "admin:overview", {}, tok(a))).ok).toBe(admin);
+      const sb = await s.call("action", "sandbox:status", {}, tok(a));
+      expect(sb.ok).toBe(admin);
+      if (admin) expect(["working", "outOfDate", "unreachable", "unconfigured"]).toContain((sb as any).value.state);
       expect((await s.call("query", "providers:list", {}, tok(a))).ok).toBe(admin);
       expect((await s.call("query", "dataSources:list", {}, tok(a))).ok).toBe(admin);
       if (admin) continue;

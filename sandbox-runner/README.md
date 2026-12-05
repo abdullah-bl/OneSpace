@@ -10,7 +10,7 @@ database (plans/02 rule 7).
 ```bash
 cd sandbox-runner
 bun install
-bun run build-image                       # docker build -t onespace-sandbox:5 image  (needs internet once)
+bun run build-image                       # docker build -t onespace-sandbox:6 image  (needs internet once)
 export SANDBOX_SECRET="$(openssl rand -hex 32)"
 bun run start                             # http://127.0.0.1:8787
 ```
@@ -31,7 +31,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 |---|---|---|
 | `SANDBOX_SECRET` | — (required, ≥16 chars) | shared secret, `Authorization: Bearer …` |
 | `SANDBOX_HOST` / `SANDBOX_PORT` | `127.0.0.1` / `8787` | keep it on loopback |
-| `SANDBOX_IMAGE` | `onespace-sandbox:5` | |
+| `SANDBOX_IMAGE` | `onespace-sandbox:6` | the run image; its real version is read from its labels |
 | `SANDBOX_DOCKER_HOST` | — (the docker CLI's default) | engine API socket, e.g. `unix:///run/kiri/docker.sock` (see *Other engines*) |
 | `SANDBOX_RUNTIME` | `auto` | `auto` uses gVisor (`runsc`) when the engine lists it, else the engine's default; `runc`/`runsc` are refused (503, `/health` `ok: false`) if the engine doesn't list them |
 | `SANDBOX_MAX_CONCURRENCY` | `2` | containers at once; extra runs wait |
@@ -68,7 +68,14 @@ The runner must reach the app at that `url`: OneBase uses `SANDBOX_BRIDGE_URL`, 
 
 ## API
 
-- `GET /health` → `{ ok, docker, image, runtime }` (no secret needed).
+- `GET /health` → `{ ok, docker, image, runtime, runner, imageVersion, features, checks }` (no secret needed,
+  nothing secret in it). `runner` is this runner's API version (`RUNNER_PROTOCOL` in `src/server.ts`;
+  bump it when the API changes). `imageVersion` and `features` are read from the run image's own labels
+  (`onespace.sandbox.version`, `onespace.sandbox.features` in `image/Dockerfile`), not from its tag:
+  `null` / `[]` for an image built before them. `checks`: the image runs the isolation check. The app
+  holds the versions it needs (`app/onebase/lib/sandboxHealth.ts`) and shows «بيئة التحليل» in the
+  admin console as working, out of date (what is old, and the command that fixes it), not reachable or
+  not set up; a made tool (`run_tool`) on a runner or image without the bridge is refused up front.
 - `POST /run` with `Authorization: Bearer $SANDBOX_SECRET`, body
   `{ code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb }, bridge?: { url, token } }` →
   `{ ok, exitCode, timedOut, oomKilled, durationMs, stdout, stderr, stdoutTruncated, files: [{ name, size, sha256, b64 }], outputBytes, outputTruncated, error?, limits, runtime, image, inputs: [{ name, size, sha256 }] }`.
@@ -109,7 +116,7 @@ Not installed on the development machine (runs used `runc`); the tests pass with
 ## Other engines (kiri)
 
 Any engine with Docker's API works through `SANDBOX_DOCKER_HOST`; the image has to be in that engine
-(`docker save onespace-sandbox:5 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
+(`docker save onespace-sandbox:6 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
 tests against it before using it: `SANDBOX_DOCKER_HOST=unix:///run/kiri/docker.sock bun test tests`.
 
 [kiri](https://runkiri.com) 0.2.2 on Linux runs containers on the host kernel (no VM): the same
@@ -151,3 +158,5 @@ openpyxl, matplotlib with an Arabic font).
 `tests/runner.test.ts` checks the hook.
 
 Image `onespace-sandbox:4` also adds these libraries: scipy, seaborn, scikit-learn, statsmodels, xlsxwriter, pypdf, tabulate and hijridate.
+
+Image `onespace-sandbox:6` adds nothing to run; it carries its own version and features as labels (`onespace.sandbox.version`, `onespace.sandbox.features`), which `/health` reports. Bump the version label (and the tag in `deploy/docker-compose.yml`, `src/config.ts`, `package.json`, and `EXPECTED_IMAGE` in the app) when the image changes.

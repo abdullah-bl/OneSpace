@@ -3,8 +3,8 @@
 // oversight (the audit log). A side list on wide screens, a scrolling row of tabs on narrow ones.
 // Space managers who aren't admins see only the audit log of their spaces.
 
-import { useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "onebase/react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, type SpaceInfo } from "./lib";
 import { Icon, type IconName } from "./icons";
 import { ask, tell } from "./ui";
@@ -400,10 +400,92 @@ function ToolSet() {
   );
 }
 
+// ---------------------------------------------------------------- «بيئة التحليل» (plans/23 step 1)
+
+type SandboxStatus = import("../onebase/lib/sandboxHealth").SandboxStatus;
+
+function useSandboxStatus() {
+  const check = useAction(api.sandbox.status);
+  const [s, setS] = useState<SandboxStatus | null>(null);
+  const run = (fresh: boolean) => void check({ fresh }).then(setS, () => setS(null));
+  useEffect(() => run(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return { s, again: () => run(true) };
+}
+
+const SANDBOX_TONE = { working: undefined, outOfDate: "warning", unreachable: "negative", unconfigured: "warning" } as const;
+
+/** The stat beside «مزوّدو النماذج»: the state and the runtime. */
+function SandboxStat({ s }: { s: SandboxStatus | null }) {
+  return (
+    <Stat
+      label={tt("sandbox.title")}
+      value={s ? tt(`sandbox.state.${s.state}`) : "…"}
+      sub={
+        s?.runtime ? (
+          <span className={s.weak ? "text-warning" : undefined}>
+            {tt("sandbox.runtime", { runtime: s.runtime })}
+            {s.weak && s.runtime === "runc" ? ` · ${tt("sandbox.runtimeWeak")}` : ""}
+          </span>
+        ) : undefined
+      }
+      href="#/admin/overview"
+      tone={s ? SANDBOX_TONE[s.state] : undefined}
+    />
+  );
+}
+
+/** A command inside a sentence keeps its left-to-right order in Arabic text (Unicode isolates). */
+const ltr = (s: string) => `\u2066${s}\u2069`;
+
+function Command({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="mt-2 flex items-center gap-2">
+      <code dir="ltr" className="min-w-0 flex-1 rounded bg-sunken px-2 py-1 font-mono text-xs">
+        cd deploy && {text}
+      </code>
+      <button className="btn-secondary h-7 text-xs" onClick={() => void navigator.clipboard?.writeText(`cd deploy && ${text}`).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>
+        {copied ? tt("sandbox.copied") : tt("sandbox.copy")}
+      </button>
+    </span>
+  );
+}
+
+/** What to do when it isn't working: what is old and the command that fixes it. Nothing when it works. */
+function SandboxNotice({ s, again }: { s: SandboxStatus | null; again: () => void }) {
+  if (!s || s.state === "working") return null;
+  return (
+    <section className="card flex items-start gap-3 p-4 text-sm">
+      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${s.state === "unreachable" ? "bg-negative" : "bg-warning"}`} />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">
+          {tt("sandbox.title")}: {tt(`sandbox.state.${s.state}`)}
+        </p>
+        {s.state === "outOfDate" && (
+          <>
+            <p className="mt-1 text-muted">{tt("sandbox.outOfDate", { command: ltr(s.command) })}</p>
+            <p className="mt-1 text-muted">
+              {tt("sandbox.oldList", { list: s.old.map((o) => tt(`sandbox.old.${o}`)).join(tt("common.sep")) })} {!s.bridge && tt("sandbox.plainStillWork")}
+            </p>
+            <Command text={s.command} />
+          </>
+        )}
+        {s.state === "unreachable" && <p className="mt-1 text-muted">{tt("sandbox.unreachableBody", { command: ltr("docker compose ps") })}</p>}
+        {s.state === "unconfigured" && <p className="mt-1 text-muted">{tt("sandbox.unconfiguredBody")}</p>}
+        {s.weak && <p className="mt-1 text-xs text-muted">{tt("sandbox.runtime", { runtime: s.runtime ?? "" })} · {tt("sandbox.runtimeWeak")}</p>}
+      </div>
+      <button className="btn-secondary h-8 text-xs" onClick={again}>
+        {tt("adminConsole.overview.check")}
+      </button>
+    </section>
+  );
+}
+
 function Overview({ go }: { go: (p: string) => void }) {
   const o = useQuery(api.admin.overview);
   const [days, setDays] = useState(7);
   const u = useQuery(api.usage.summary, { days }) as Usage | undefined;
+  const sandbox = useSandboxStatus();
   if (!o) return <p className="text-muted">{tt("common.loading")}</p>;
   const todo: { text: string; action: string; to: string; tone: "warning" | "negative" }[] = [];
   if (o.users.pending) todo.push({ text: tn("adminUsers.pending", o.users.pending), action: tt("adminConsole.overview.review"), to: "/admin/users", tone: "warning" });
@@ -432,6 +514,7 @@ function Overview({ go }: { go: (p: string) => void }) {
         <Stat label={tt("adminConsole.overview.sharedSpaces")} value={o.spaces.total} sub={o.spaces.sensitive ? tt("adminConsole.overview.sensitiveN", { n: o.spaces.sensitive }) : undefined} href="#/admin/spaces" />
         <Stat label={tt("adminConsole.page.sources")} value={o.sources.total} sub={o.sources.failing.length ? <span className="text-negative">{tt("adminConsole.overview.notConnecting", { n: o.sources.failing.length })}</span> : undefined} href="#/admin/sources" />
         <Stat label={tt("adminConsole.page.providers")} value={o.providers.total || tt("adminConsole.overview.server")} sub={o.providers.total ? undefined : tt("adminConsole.overview.fromServer")} href="#/admin/providers" />
+        <SandboxStat s={sandbox.s} />
         <Stat label={tt("adminConsole.overview.levels")} value={o.levels.total} sub={o.levels.defaultName ? tt("adminConsole.overview.defaultLevel", { name: o.levels.defaultName }) : tt("adminConsole.overview.noLimits")} href="#/admin/levels" />
         <Stat label={tt("adminConsole.overview.tokensToday")} value={u ? compact(tokensOf(u.today)) : "…"} sub={u ? tn("adminConsole.calls", u.today.calls) : undefined} href="#/admin/overview" />
         <Stat
@@ -442,6 +525,7 @@ function Overview({ go }: { go: (p: string) => void }) {
           tone={o.citeDoubts.doubted ? "warning" : undefined}
         />
       </section>
+      <SandboxNotice s={sandbox.s} again={sandbox.again} />
       {o.citeDoubts.byAgent.length > 0 && (
         <section>
           <h2 className="section-title mb-1">{tt("adminConsole.overview.citeDoubts")}</h2>
