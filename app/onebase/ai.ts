@@ -174,7 +174,7 @@ export type ChatOptions = {
   track?: UsageTrack;
 };
 
-export type UsagePurpose = "answer" | "part" | "route" | "plan" | "rewrite" | "summary" | "title" | "memory" | "skill_draft" | "agent_draft" | DecisionKindPurpose;
+export type UsagePurpose = "answer" | "part" | "route" | "plan" | "rewrite" | "summary" | "title" | "memory" | "skill_draft" | "agent_draft" | "page_ask" | DecisionKindPurpose;
 export type DecisionKind = "route" | "cite" | "guard";
 type DecisionKindPurpose = `decide:${DecisionKind}`;
 export type UsageTrack = { ctx: { runMutation: any }; purpose: UsagePurpose; userId?: string; turnId?: string };

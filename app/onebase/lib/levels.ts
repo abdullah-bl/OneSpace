@@ -61,13 +61,20 @@ export const startOfToday = () => {
   return d.getTime();
 };
 
-/** Questions asked today (scheduled runs and «نفّذ» follow-ups don't count). */
+/**
+ * Questions asked today (scheduled runs and «نفّذ» follow-ups don't count), and the questions pages
+ * asked the model for this person (onespace.ask, plans/21 §7): the same daily limit holds for both.
+ */
 export async function usedToday(ctx: QueryCtx | MutationCtx, userId: Id<"users">): Promise<number> {
   const rows = await ctx.db
     .query("turns")
     .withIndex("by_user", (q) => q.eq("userId", userId).gte("queuedAt", startOfToday()))
     .collect();
-  return rows.filter((t) => !t.scheduleId && !t.afterProposal).length;
+  const asks = await ctx.db
+    .query("pageAsks")
+    .withIndex("by_user", (q) => q.eq("userId", userId).gte("at", startOfToday()))
+    .collect();
+  return rows.filter((t) => !t.scheduleId && !t.afterProposal).length + asks.length;
 }
 
 /** Tools this level allows out of an agent's list. */

@@ -16,7 +16,7 @@ import { internalMutation, internalQuery, mutation, query, type MutationCtx, typ
 import { actorFor, assertCan, Denied, getWorkspace, requireActive, requireAdmin, roleAllows, spaceRoleOf } from "./access";
 import { writeAudit } from "./audit";
 import { appendFromForm, cleanListCells, ensureColumn, listPeople } from "./lists";
-import { appPageFor, appVersion, checkGrantsForPublish, grantText, previewTest, publicAppToken } from "./apps";
+import { appPageFor, appVersion, cardLines, checkGrantsForPublish, previewTest, publicAppToken } from "./apps";
 
 type Ctx = QueryCtx | MutationCtx;
 type Audience = "space" | "workspace" | "public";
@@ -148,7 +148,7 @@ function shape(p: Doc<"publications">, current: number | null, origin: string | 
 
 /** The form's list title, for the publish box («يرسل الردود إلى …»); an app's grants in words. */
 async function withListTitle<T extends { form: { listId: string } | null }>(ctx: Ctx, row: T, p?: Doc<"publications">) {
-  const appGrants = p?.app ? await grantText(ctx, p.app.grants) : null;
+  const appGrants = p?.app ? await cardLines(ctx, { data: p.app.grants, uses: p.app.uses }, p.spaceId) : null;
   if (!row.form) return { ...row, listTitle: null as string | null, appGrants };
   const list = await ctx.db.get(row.form.listId as Id<"lists">);
   return { ...row, listTitle: list?.title ?? null, appGrants };
@@ -176,7 +176,7 @@ export const forArtifact = query({
       personal: space.kind === "personal",
       publications: out,
       // An app (plans/13): what publishing its current version lets it do with lists.
-      appGrants: art.kind === "app" ? await grantText(ctx, (await appVersion(ctx, art._id, art.currentVersion))?.data ?? {}) : null,
+      appGrants: art.kind === "app" ? await cardLines(ctx, (await appVersion(ctx, art._id, art.currentVersion)) ?? { data: {} }, art.spaceId) : null,
     };
   },
 });
@@ -203,7 +203,7 @@ export const mine = query({
       for (const p of rows) {
         if (p.state !== "pending" || p.createdBy === me.userId) continue;
         const by = await ctx.db.get(p.createdBy);
-        pending.push({ ...shape(p, await current(p), origin), spaceName: await spaceName(p), by: by?.name ?? by?.email ?? "", appGrants: p.app ? await grantText(ctx, p.app.grants) : null });
+        pending.push({ ...shape(p, await current(p), origin), spaceName: await spaceName(p), by: by?.name ?? by?.email ?? "", appGrants: p.app ? await cardLines(ctx, { data: p.app.grants, uses: p.app.uses }, p.spaceId) : null });
       }
     }
     return { enabled: !!origin && !!appOrigin(), mine: mineOut, pending };
@@ -229,7 +229,8 @@ async function appGrantsFor(ctx: MutationCtx, userId: Id<"users">, art: Doc<"art
   if (!app) throw new OneBaseError("نسخة التطبيق غير موجودة");
   if (!app.files["index.html"]) throw new OneBaseError("التطبيق بلا index.html");
   await checkGrantsForPublish(ctx, userId, art.spaceId, app.data);
-  return app.data;
+  // plans/21 §7: the declaration (ask, connectors, store, uploads) is pinned with the version, as the card showed it.
+  return { data: app.data, uses: app.uses };
 }
 
 async function publishArtifact(ctx: MutationCtx, userId: Id<"users">, artifactId: string, audience: Audience, scopeSpaceIds?: string[], pinned?: number) {
@@ -263,9 +264,9 @@ async function publishArtifact(ctx: MutationCtx, userId: Id<"users">, artifactId
       createdAt: now,
       updatedAt: now,
       ...(audience === "public" ? { formSecret: newToken() } : {}),
-      ...(grants ? { app: { grants, rows: 0 } } : {}),
+      ...(grants ? { app: { grants: grants.data, rows: 0, ...(grants.uses ? { uses: grants.uses } : {}) } } : {}),
     });
-    await writeAudit(ctx, { userId: me.userId, action: live ? "publish.create" : "publish.propose", resourceType: "publication", resourceId: id, spaceId: space._id, detail: { artifactId: art._id, version, audience, ...(grants ? { grants: Object.keys(grants).join(",") } : {}) } });
+    await writeAudit(ctx, { userId: me.userId, action: live ? "publish.create" : "publish.propose", resourceType: "publication", resourceId: id, spaceId: space._id, detail: { artifactId: art._id, version, audience, ...(grants ? { grants: Object.keys(grants.data).join(","), uses: grants.uses ? Object.keys(grants.uses).join(",") : "" } : {}) } });
     return { id, state: live ? ("live" as const) : ("pending" as const), url: `${publishOrigin()}/p/${slug}`, spaceId: space._id as string };
   }
 }
@@ -282,7 +283,7 @@ export const update = mutation({
     const { space, role } = await assertCan(ctx, me.userId, art.spaceId, "write");
     const live = space.kind === "personal" || role === "manager";
     const grants = art.kind === "app" ? await appGrantsFor(ctx, me.userId, art, art.currentVersion) : null;
-    await ctx.db.patch(p._id, { version: art.currentVersion, title: art.title, state: live ? p.state : "pending", updatedAt: Date.now(), ...(grants ? { app: { grants, rows: p.app?.rows ?? 0 } } : {}) });
+    await ctx.db.patch(p._id, { version: art.currentVersion, title: art.title, state: live ? p.state : "pending", updatedAt: Date.now(), ...(grants ? { app: { grants: grants.data, rows: p.app?.rows ?? 0, ...(grants.uses ? { uses: grants.uses } : {}) } } : {}) });
     await writeAudit(ctx, { userId: me.userId, action: "publish.update", resourceType: "publication", resourceId: p._id, spaceId: p.spaceId, detail: { version: art.currentVersion } });
   },
 });
@@ -643,7 +644,7 @@ export const publishFromTool = internalMutation({
     let note = "";
     if (p.app) {
       if (a.form) throw new OneBaseError("التطبيق يكتب في قوائمه بنفسه (data في write_app)؛ لا تُرفق له form");
-      const lines = await grantText(ctx, p.app.grants);
+      const lines = await cardLines(ctx, { data: p.app.grants, uses: p.app.uses }, p.spaceId);
       note = lines.length ? ` صلاحيات التطبيق: ${lines.join("؛ ")}.` : " التطبيق لا يكتب في أي قائمة.";
     } else if (a.form) {
       const lid = ctx.db.normalizeId("lists", a.form.listId);
@@ -678,7 +679,7 @@ export const publishPreview = internalQuery({
       return null;
     }
     const app = art.kind === "app" ? await appVersion(ctx, art._id, art.currentVersion) : null;
-    return { version: art.currentVersion, title: art.title, kind: art.kind, grants: app ? await grantText(ctx, app.data) : null };
+    return { version: art.currentVersion, title: art.title, kind: art.kind, grants: app ? await cardLines(ctx, app, art.spaceId) : null };
   },
 });
 
@@ -690,16 +691,21 @@ export const publicPolicy = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
     const live = (await ctx.db.query("publications").collect()).filter((p) => p.audience === "public" && p.state === "live").length;
-    return { allowed: await publicAllowed(ctx), live };
+    return { allowed: await publicAllowed(ctx), live, pageAsk: await publicPageAskAllowed(ctx) };
   },
 });
 
+/** plans/21 §7: whether a public page that declares it may ask the model for visitors who aren't signed in. Off by default. */
+export async function publicPageAskAllowed(ctx: Ctx) {
+  return (await getWorkspace(ctx))?.publicPageAsk === true;
+}
+
 export const setPublicPolicy = mutation({
-  args: { allowed: v.boolean() },
-  handler: async (ctx, { allowed }) => {
+  args: { allowed: v.boolean(), pageAsk: v.optional(v.boolean()) },
+  handler: async (ctx, { allowed, pageAsk }) => {
     const me = await requireAdmin(ctx);
-    await ctx.db.patch(me.workspace._id, { publicPublishing: allowed });
-    await writeAudit(ctx, { userId: me.userId, action: "publish.policy", resourceType: "workspace", resourceId: me.workspace._id, detail: { publicPublishing: allowed } });
+    await ctx.db.patch(me.workspace._id, { publicPublishing: allowed, ...(pageAsk !== undefined ? { publicPageAsk: pageAsk } : {}) });
+    await writeAudit(ctx, { userId: me.userId, action: "publish.policy", resourceType: "workspace", resourceId: me.workspace._id, detail: { publicPublishing: allowed, ...(pageAsk !== undefined ? { publicPageAsk: pageAsk } : {}) } });
   },
 });
 

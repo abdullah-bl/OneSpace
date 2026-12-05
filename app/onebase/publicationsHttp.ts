@@ -16,8 +16,9 @@ import { tableToMarkdown } from "./lib/docExport";
 import { renderAnswer } from "../src/markdown";
 import { slidesToMarkdown } from "../src/slides";
 import { ARTIFACT_CSP, BASE_STYLE, TABLE_TOOLS, stripMeta } from "../src/sandbox";
-import { bundlePage, type PageConfig } from "./lib/appFiles";
+import { bundlePage, hostPage, UPLOAD_MAX_BYTES, type PageConfig } from "./lib/appFiles";
 import { runHandler } from "./lib/appHandler";
+import { runAsk, runConnect } from "./pageLive";
 
 const SLUG = /^[A-Za-z0-9_-]{12,40}$/;
 const COOKIE = "os_pub";
@@ -105,8 +106,11 @@ export function pageHtml(p: { title: string; kind: string; content: string; spac
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${esc(p.title)}</title><style>${BASE_STYLE}${PAGE_STYLE}</style></head><body>${body}${formHtml(slug, p.form ?? null, note, previewed)}<p class="os-pub-foot">نُشر من مساحة${p.spaceName ? ` · ${esc(p.spaceName)}` : ""}</p><script>${TABLE_TOOLS}</script></body></html>`;
 }
 
-function appResponse(origin: string, files: Record<string, string>, cfg: PageConfig, title: string, spaceName: string, isPublic: boolean) {
-  const { html, csp } = bundlePage(files, cfg, { title, footer: `${cfg.test ? "تجربة: ما يُرسل هنا لا يُحفظ · " : ""}نُشر من مساحة${spaceName ? ` · ${spaceName}` : ""}`, origin });
+function appResponse(origin: string, files: Record<string, string>, cfg: PageConfig & { api: string; token: string }, title: string, spaceName: string, isPublic: boolean) {
+  const footer = `${cfg.test ? "تجربة: ما يُرسل هنا لا يُحفظ · " : ""}نُشر من مساحة${spaceName ? ` · ${spaceName}` : ""}`;
+  // A published page (plans/21 §7): our host frame around the app, which holds the token and asks the
+  // viewer where a call needs their yes. A test (test_app, «جرّبه») is the app alone, every write dry-run.
+  const { html, csp } = cfg.test ? bundlePage(files, cfg, { title, footer, origin }) : hostPage(files, cfg, { title, footer });
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
@@ -136,7 +140,7 @@ export function registerPublicationRoutes(http: HttpRouter) {
       if (!/^[A-Za-z0-9_-]{20,80}$/.test(token)) return notFound();
       const t = await ctx.runQuery(internal.apps.testPage, { token });
       if (!t) return new Response("انتهت صلاحية رابط التجربة.", { status: 410, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-      return appResponse(origin, t.files, { api: `${origin}/a/test`, token, visitor: t.visitor, lists: t.lists, test: true }, t.title, "", false);
+      return appResponse(origin, t.files, { api: `${origin}/a/test`, token, visitor: t.visitor, lists: t.lists, can: t.can, test: true }, t.title, "", false);
     }),
   });
 
@@ -149,18 +153,70 @@ export function registerPublicationRoutes(http: HttpRouter) {
       if (!origin || requestHost(request) !== new URL(origin).host) return notFound();
       const target = new URL(request.url).pathname.slice(3).replace(/\/+$/, "");
       if (target !== "test" && !SLUG.test(target)) return notFound();
-      if (Number(request.headers.get("content-length") ?? 0) > 64 * 1024) return apiJson({ ok: false, error: "الطلب أكبر من المسموح" }, 413);
+      // An upload (plans/21 §7) carries the file as base64; everything else stays small.
+      const UPLOAD_BODY = Math.ceil((UPLOAD_MAX_BYTES * 4) / 3) + 4096;
+      if (Number(request.headers.get("content-length") ?? 0) > UPLOAD_BODY) return apiJson({ ok: false, error: "الطلب أكبر من المسموح" }, 413);
       let body: any;
       try {
         const text = await request.text();
-        if (text.length > 64 * 1024) return apiJson({ ok: false, error: "الطلب أكبر من المسموح" }, 413);
+        if (text.length > UPLOAD_BODY) return apiJson({ ok: false, error: "الطلب أكبر من المسموح" }, 413);
         body = JSON.parse(text);
+        if (text.length > 64 * 1024 && body?.op !== "upload") return apiJson({ ok: false, error: "الطلب أكبر من المسموح" }, 413);
       } catch {
         return apiJson({ ok: false, error: "طلب غير صالح" }, 400);
       }
       const token = String(body?.t ?? "").slice(0, 200);
       const op = String(body?.op ?? "");
       const ip = clientIp(request);
+      const who = { target, token };
+      // ---- plans/21 §7: the page asks the model, uses a connector, keeps data, takes a file, as the viewer.
+      if (op === "ask") {
+        const prompt = String(body?.prompt ?? "");
+        const files = Array.isArray(body?.files) ? body.files.map((x: unknown) => String(x).slice(0, 64)).slice(0, 10) : [];
+        const start = await ctx.runMutation(internal.pageLive.askStart, { ...who, ip, files, search: body?.search === true, promptChars: prompt.length });
+        if (!start.ok) return apiJson({ ok: false, error: start.error }, start.status);
+        if (!prompt.trim()) return apiJson({ ok: false, error: "السؤال فارغ" }, 400);
+        const r = await runAsk(ctx, start, prompt);
+        return r.ok ? apiJson({ ok: true, value: { text: r.text } }) : apiJson({ ok: false, error: r.error }, 502);
+      }
+      if (op === "connect") {
+        const args = body?.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args : {};
+        const r = await ctx.runMutation(internal.pageLive.connectStart, { ...who, ip, connector: String(body?.connector ?? "").slice(0, 120), tool: String(body?.tool ?? "").slice(0, 200), args: JSON.stringify(args) });
+        if ("approval" in r) return apiJson({ ok: false, approval: r.approval, error: "يحتاج موافقة من يفتح الصفحة" }, 409);
+        if (!r.ok) return apiJson({ ok: false, error: r.error }, r.status);
+        if ("dry" in r) return apiJson({ ok: true, value: { dry: r.dry } });
+        const out = await runConnect(ctx, who, r.run, false);
+        return out.ok ? apiJson({ ok: true, value: out.value, live: out.live }) : apiJson({ ok: false, error: out.error }, out.status);
+      }
+      if (op === "approve" || op === "decline") {
+        const r = await ctx.runMutation(internal.pageLive.approve, { ...who, ip, id: String(body?.id ?? "").slice(0, 64), yes: op === "approve" });
+        if (!r.ok) return apiJson({ ok: false, error: r.error }, r.status);
+        if ("declined" in r) return apiJson({ ok: true, value: null });
+        const out = await runConnect(ctx, who, r.run, true);
+        return out.ok ? apiJson({ ok: true, value: out.value, live: out.live }) : apiJson({ ok: false, error: out.error }, out.status);
+      }
+      if (op === "store_get" || op === "store_set") {
+        const r = await ctx.runMutation(internal.pageLive.store, { ...who, ip, op: op === "store_get" ? "get" : "set", key: String(body?.key ?? "").slice(0, 100), ...(op === "store_set" ? { value: JSON.stringify(body?.value ?? null) } : {}) });
+        return r.ok ? apiJson({ ok: true, value: r.value }) : apiJson({ ok: false, error: r.error }, r.status);
+      }
+      if (op === "upload") {
+        const name = String(body?.name ?? "ملف").slice(0, 200) || "ملف";
+        const mime = /^[\w.+-]+\/[\w.+-]+$/.test(String(body?.mime ?? "")) ? String(body.mime) : "application/octet-stream";
+        let bytes: Buffer;
+        try {
+          bytes = Buffer.from(String(body?.b64 ?? ""), "base64");
+        } catch {
+          return apiJson({ ok: false, error: "ملف غير صالح" }, 400);
+        }
+        if (!bytes.length) return apiJson({ ok: false, error: "الملف فارغ" }, 400);
+        if (bytes.length > UPLOAD_MAX_BYTES) return apiJson({ ok: false, error: `الملف أكبر من ${Math.round(UPLOAD_MAX_BYTES / 1048576)} م.ب` }, 413);
+        const check = await ctx.runMutation(internal.pageLive.uploadCheck, { ...who, ip, name, size: bytes.length });
+        if (!check.ok) return apiJson({ ok: false, error: check.error }, check.status);
+        if (check.test) return apiJson({ ok: true, value: { id: "test", name, test: true } });
+        const storageId = await ctx.storage.store(new Blob([bytes as BlobPart], { type: mime }));
+        const r = await ctx.runMutation(internal.pageLive.uploadFinish, { ...who, storageId, name });
+        return r.ok ? apiJson({ ok: true, value: r.value }) : apiJson({ ok: false, error: r.error }, r.status);
+      }
       if (op === "call") {
         const handler = String(body?.handler ?? "").slice(0, 40);
         if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(handler)) return apiJson({ ok: false, error: "اسم معالج غير صالح" }, 400);
@@ -170,9 +226,9 @@ export function registerPublicationRoutes(http: HttpRouter) {
         const r = await ctx.runMutation(internal.apps.handlerFinish, { target, token, handler, payload: body?.payload ?? null, outcome });
         return r.ok ? apiJson({ ok: true, value: r.value }) : apiJson({ ok: false, error: r.error }, r.status);
       }
-      if (op !== "append" && op !== "mine" && op !== "stats") return apiJson({ ok: false, error: `عملية غير معروفة: ${op}` }, 400);
+      if (op !== "append" && op !== "mine" && op !== "stats" && op !== "rows") return apiJson({ ok: false, error: `عملية غير معروفة: ${op}` }, 400);
       const r = await ctx.runMutation(internal.apps.apiData, { target, token, ip, op, list: String(body?.list ?? "").slice(0, 40), ...(op === "append" ? { row: body?.row && typeof body.row === "object" ? body.row : {} } : {}) });
-      return r.ok ? apiJson({ ok: true, value: r.value }) : apiJson({ ok: false, error: r.error }, r.status);
+      return r.ok ? apiJson({ ok: true, value: r.value, ...(r.live ? { live: true } : {}) }) : apiJson({ ok: false, error: r.error }, r.status);
     }),
   });
 
@@ -222,7 +278,7 @@ export function registerPublicationRoutes(http: HttpRouter) {
       if ("app" in page && page.app) {
         // An app (plans/13): one bundled document, its scripts by hash, its only connection its own API.
         const a = page.app;
-        return appResponse(origin, a.files, { api: `${origin}/a/${a.test ? "test" : slug}`, token: a.token, visitor: a.visitor, lists: a.lists, test: a.test }, page.title, page.spaceName, isPublic);
+        return appResponse(origin, a.files, { api: `${origin}/a/${a.test ? "test" : slug}`, token: a.token, visitor: a.visitor, lists: a.lists, can: a.can, test: a.test }, page.title, page.spaceName, isPublic);
       }
       const note = url.searchParams.get("sent") ? "sent" : url.searchParams.get("err");
       const previewed: PreviewResult = url.searchParams.get("ps") === "none" ? "none" : null;

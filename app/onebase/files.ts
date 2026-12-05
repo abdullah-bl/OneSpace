@@ -75,7 +75,13 @@ export const generateUploadUrl = mutation({
  */
 async function addFile(ctx: MutationCtx, me: Awaited<ReturnType<typeof requireActive>>, { storageId, name, spaceId }: { storageId: Id<"_storage">; name: string; spaceId?: Id<"spaces"> }) {
   const target = spaceId ?? (await personalSpaceId(ctx, me));
-  const { space } = await assertCan(ctx, me.userId, target, "write");
+  return addFileTo(ctx, me.userId, { storageId, name, spaceId: target });
+}
+
+/** The same, for a given person and space (a page's upload as its viewer, plans/21 §7): the space's write rule holds. */
+export async function addFileTo(ctx: MutationCtx, userId: Id<"users">, { storageId, name, spaceId }: { storageId: Id<"_storage">; name: string; spaceId: Id<"spaces"> }) {
+  const me = { userId };
+  const { space } = await assertCan(ctx, me.userId, spaceId, "write");
   const meta = await claimStorage(ctx, storageId);
   const fileName = cleanName(name);
   if (meta.sha256) {

@@ -154,6 +154,24 @@ export const ar = {
 
   "admin.lang.title": "لغة مساحة العمل",
   "admin.lang.body": "لمن لم يختر لغة لنفسه. يغيّر كل شخص لغته من قائمته.",
+  "admin.pageAsk.on": "الصفحات العامة تسأل النموذج لمن لم يسجّل الدخول",
+  "admin.pageAsk.off": "الصفحات العامة لا تسأل النموذج إلا لمن سجّل الدخول",
+  "admin.pageAsk.body": "يسري على الصفحات التي يسمح لها ناشرها بذلك، ويُحسب من حدّ الناشر اليومي.",
+  "admin.pageAsk.allow": "اسمح",
+  "admin.pageAsk.stop": "أوقف",
+  "admin.pageAsk.confirm": "تسمح للصفحات العامة بسؤال النموذج لأي زائر؟ يُحسب ذلك من حدّ ناشر الصفحة.",
+  "admin.usage.pageAsk": "أسئلة الصفحات",
+
+  // «عدّل بالمساعد» (plans/21 §7)
+  "editAsk.button": "عدّل بالمساعد",
+  "editAsk.hint": "حدّد جزءاً ثم اطلب من المساعد تعديله وحده",
+  "editAsk.pickFirst": "حدّد الجزء الذي تريد تعديله أولاً.",
+  "editAsk.saveFirst": "احفظ تعديلاتك أولاً، ثم اطلب من المساعد.",
+  "editAsk.question": "ماذا تريد أن يتغيّر في الجزء المحدد؟",
+  "editAsk.send": "أرسل للمساعد",
+  "editAsk.sent": "أُرسل الطلب إلى المساعد في المحادثة.",
+  "editAsk.message": "عدّل في «{title}» هذا الجزء فقط، واترك الباقي كما هو تماماً.\n\nالجزء:\n{part}\n\nالمطلوب: {instruction}\n\n(artifactId={id}{file}؛ استخدم replace بالنص الحالي للجزء كما هو)",
+  "editAsk.file": "، الملف {path}",
 
   // The chat
   "chat.morning": "صباح الخير",
@@ -335,6 +353,8 @@ export const ar = {
   "prop.f.audience": "لمن",
   "prop.f.version": "النسخة",
   "prop.f.appCan": "يستطيع التطبيق",
+  "prop.f.replacePart": "الجزء",
+  "prop.f.replaceWith": "يصبح",
   "prop.f.failed": "تعذّر",
   "prop.f.record": "السجل",
   "prop.f.inSpace": "في المساحة",

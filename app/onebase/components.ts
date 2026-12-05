@@ -55,6 +55,8 @@ export default defineComponents({
       // Apps (plans/13): data-API calls from a public page per address, and from a signed-in reader (or a test).
       appCall: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 20 },
       appCallUser: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 40 },
+      // plans/21 §7: a page's questions to the model (onespace.ask), per person (or per address when not signed in).
+      pageAsk: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 6 },
     },
   }),
 });

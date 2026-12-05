@@ -15,9 +15,17 @@ export const taskLinkType = v.union(v.literal("file"), v.literal("artifact"));
 export const appGrant = v.object({
   listId: v.string(),
   write: v.union(v.literal("none"), v.literal("page"), v.literal("handler")),
-  read: v.union(v.literal("none"), v.literal("own"), v.literal("aggregate")),
+  // plans/21 §7: "viewer" reads the list's rows as whoever opens the page (their own read access).
+  read: v.union(v.literal("none"), v.literal("own"), v.literal("aggregate"), v.literal("viewer")),
   columns: v.optional(v.array(v.string())),
   sender: v.optional(v.string()),
+});
+/** plans/21 §7: what an app page may do beyond lists, declared per version and pinned when published. */
+export const appUses = v.object({
+  ask: v.optional(v.union(v.literal("signedIn"), v.literal("anyone"))),
+  connect: v.optional(v.array(v.string())),
+  store: v.optional(v.boolean()),
+  upload: v.optional(v.boolean()),
 });
 export const listColumnType = v.union(v.literal("text"), v.literal("number"), v.literal("date"), v.literal("status"), v.literal("select"), v.literal("person"), v.literal("check"));
 export const listCell = v.union(v.string(), v.number(), v.boolean(), v.null());
@@ -52,6 +60,9 @@ export default defineSchema({
     createdAt: v.number(),
     // plans/11 step 3: whether outputs may be published for anyone with the link (admin; off by default).
     publicPublishing: v.optional(v.boolean()),
+    // plans/21 §7: whether a public page that declares it may ask the model for visitors who are not
+    // signed in (admin; off by default). Counted against the publisher's level.
+    publicPageAsk: v.optional(v.boolean()),
     // plans/22: the language for people who haven't chosen one (admin; unset = Arabic).
     defaultLang: v.optional(uiLang),
   }).index("by_team", ["teamId"]),
@@ -237,7 +248,7 @@ export default defineSchema({
       }),
     ),
     // plans/13: an app publication. Its grants, copied from the published version (what the card showed).
-    app: v.optional(v.object({ grants: v.record(v.string(), appGrant), rows: v.number() })),
+    app: v.optional(v.object({ grants: v.record(v.string(), appGrant), rows: v.number(), uses: v.optional(appUses) })),
   })
     .index("by_slug", ["slug"])
     .index("by_artifact", ["artifactId"])
@@ -289,11 +300,49 @@ export default defineSchema({
     userId: v.id("users"),
     publicationId: v.optional(v.id("publications")), // a publication's «جرّبها»: its pinned version and grants
     grants: v.record(v.string(), appGrant),
+    uses: v.optional(appUses),
     events: v.array(v.any()),
     expiresAt: v.number(),
   })
     .index("by_hash", ["tokenHash"])
     .index("by_expiry", ["expiresAt"]),
+
+  // plans/21 §7, live pages. A small key/value store private to each viewer of a page ("p:<publicationId>",
+  // or "t:<testId>" for a test link); never read by another viewer.
+  pageStore: defineTable({
+    scope: v.string(),
+    userId: v.id("users"),
+    key: v.string(),
+    value: v.string(),
+    updatedAt: v.number(),
+  }).index("by_scope_user_key", ["scope", "userId", "key"]),
+  // A viewer's yes to a page using a connector as them: once per page version and connector.
+  pageConsents: defineTable({
+    publicationId: v.id("publications"),
+    version: v.number(),
+    userId: v.id("users"),
+    connector: v.string(),
+    at: v.number(),
+  }).index("by_pub_user", ["publicationId", "userId", "version", "connector"]),
+  // A connector call a page asked for that waits for the viewer's yes in the page's host frame. It
+  // runs exactly as shown (connector, tool, arguments), once, as that viewer.
+  pageApprovals: defineTable({
+    publicationId: v.id("publications"),
+    version: v.number(),
+    userId: v.id("users"),
+    connector: v.string(),
+    tool: v.string(),
+    args: v.string(),
+    firstUse: v.boolean(),
+    expiresAt: v.number(),
+  }).index("by_expiry", ["expiresAt"]),
+  // Each question a page asked the model (onespace.ask), counted against the level of whom it ran for.
+  pageAsks: defineTable({
+    userId: v.id("users"),
+    publicationId: v.optional(v.id("publications")),
+    anonymous: v.optional(v.boolean()),
+    at: v.number(),
+  }).index("by_user", ["userId", "at"]),
 
   // ---- Phase 5: sandbox runs ----
 
