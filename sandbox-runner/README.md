@@ -35,6 +35,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 | `SANDBOX_DOCKER_HOST` | — (the docker CLI's default) | engine API socket, e.g. `unix:///run/kiri/docker.sock` (see *Other engines*) |
 | `SANDBOX_RUNTIME` | `auto` | `auto` uses gVisor (`runsc`) when the engine lists it, else the engine's default; `runc`/`runsc` are refused (503, `/health` `ok: false`) if the engine doesn't list them |
 | `SANDBOX_MAX_CONCURRENCY` | `2` | containers at once; extra runs wait |
+| `SANDBOX_INSTANCE` | `1` | this runner's container label; give each runner on one Docker host its own |
 | `SANDBOX_MAX_TIMEOUT_MS` / `_MEMORY_MB` / `_CPUS` / `_PIDS` / `_OUTPUT_MB` | 120000 / 2048 / 2 / 256 / 50 | ceilings; request limits are clamped to them |
 | `SANDBOX_MAX_INPUT_MB` | `100` | total input bytes per run |
 | `SANDBOX_WORKDIR` | `$TMPDIR/onespace-sandbox` | per-run input/code dirs, deleted after each run |
@@ -95,7 +96,7 @@ file-size rlimit and `oom_score_adj=1000` (the OOM killer takes the user code, n
 captures stdout/stderr (64 KB each), kills every leftover process, and prints one JSON result
 with the files from `/output`. The runner kills the container if it outlives the limit + 8 s,
 caps what it reads from the container, removes the container and the run directory, and on start
-removes containers left by a crashed runner (label `onespace.sandbox=1`).
+removes containers left by a crashed runner (label `onespace.sandbox=<SANDBOX_INSTANCE>`, so only its own).
 
 ### gVisor (optional hardening)
 

@@ -18,7 +18,10 @@ import { effectiveLimits, type Config, type Limits } from "./config";
 
 export const MARKER = "@@ONESPACE_RESULT@@";
 const CONTAINER_UID = "10001:10001";
-const LABEL = "onespace.sandbox=1";
+// Containers carry this runner's label, and start-up cleanup removes only containers with it. Each
+// runner process on one Docker host needs its own SANDBOX_INSTANCE (tests start several at once);
+// otherwise a starting runner would remove the containers another one is running.
+const LABEL = `onespace.sandbox=${(process.env.SANDBOX_INSTANCE ?? "1").replace(/[^\w.-]/g, "_")}`;
 /** Time Docker needs to create/start/stop a container, on top of the code's own limit. */
 const STARTUP_GRACE_MS = 8_000;
 

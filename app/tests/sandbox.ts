@@ -25,7 +25,7 @@ export async function startRunner(): Promise<Runner> {
   const port = 30000 + Math.floor(Math.random() * 20000);
   const proc = Bun.spawn(["bun", "src/server.ts"], {
     cwd: RUNNER,
-    env: { ...process.env, SANDBOX_SECRET: secret, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_MAX_CONCURRENCY: "4" },
+    env: { ...process.env, SANDBOX_SECRET: secret, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_MAX_CONCURRENCY: "4", SANDBOX_INSTANCE: `test-${port}` },
     stdout: "ignore",
     stderr: "pipe",
   });
