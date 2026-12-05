@@ -600,6 +600,7 @@ export default defineSchema({
       scopeSpaceIds: v.array(v.string()),
       allowedTools: v.array(v.string()),
       asAgent: v.boolean(),
+      fromOutside: v.optional(v.boolean()),
       agentId: v.optional(v.string()),
       sharedSpaceId: v.optional(v.string()),
       read: v.object({ spaceIds: v.array(v.string()), fileIds: v.array(v.string()) }),

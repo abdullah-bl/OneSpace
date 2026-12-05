@@ -21,7 +21,8 @@ import { actorFor, assertCan, Denied, requireActive } from "./access";
 import { writeAudit } from "./audit";
 import { resolveMemberAgent } from "./agentMembers";
 import { chatSpace, madeToolsIn, usableSkills, type SkillFile, type ToolDecl } from "./skills";
-import { autoRunEnabled, type Resolution } from "./tiers";
+import { routeWrite } from "./delegations";
+import type { Resolution } from "./tiers";
 import { getTool } from "./tools/index";
 import type { AppTool, ToolContext } from "./tools/types";
 import { checkToolArgs } from "./tools/validate";
@@ -51,6 +52,7 @@ const runCtxV = v.object({
   scopeSpaceIds: v.array(v.string()),
   allowedTools: v.array(v.string()),
   asAgent: v.boolean(),
+      fromOutside: v.optional(v.boolean()),
   agentId: v.optional(v.string()),
   sharedSpaceId: v.optional(v.string()),
   read: v.object({ spaceIds: v.array(v.string()), fileIds: v.array(v.string()) }),
@@ -249,19 +251,41 @@ export const bridgeCall = internalAction({
         read: run.ctx.read,
       });
       if (typeof landing.res === "object") return await refuse(call.tool, landing.res.refused);
-      if (landing.res === 1 && autoRunEnabled() && !run.ctx.asAgent) {
-        if (run.autoRuns >= BRIDGE_MAX.autoRuns) return await refuse(call.tool, `بلغ التشغيل حدّ التغييرات (${BRIDGE_MAX.autoRuns})`);
-        const out = await tool.run({ ...tctx, approved: "auto" }, args);
-        if (out.failed) return await refuse(call.tool, out.content);
-        const autoRun = { tool: tool.name, label: tool.label, args, result: out.content, display: out.display, artifactIds: out.artifactIds ?? [], undo: out.undo ?? null, spaceIds: out.spaceIds ?? [] };
-        await note(call.tool, "ran", { autoRun: JSON.parse(JSON.stringify(autoRun)) });
-        return { status: "ok", data: out.data ?? out.content };
-      }
+      const approvalSpace = run.ctx.asAgent && landing.target ? { approvalSpaceId: landing.target } : {};
       // Needs a person's «نفّذ» (or the agent's responsible person / the space's manager): not here.
-      if (run.pending >= BRIDGE_MAX.pending) return await refuse(call.tool, `بلغ التشغيل حدّ ما ينتظر الموافقة (${BRIDGE_MAX.pending})`);
-      const pending = { tool: tool.name, label: tool.label, args: JSON.parse(JSON.stringify(args)), tier: landing.res, ...(run.ctx.asAgent && landing.target ? { approvalSpaceId: landing.target } : {}) };
-      await note(call.tool, "needs_approval", { pending });
-      return { status: "needs_approval", label: tool.label.replace(/…$/, ""), message: "لم يُنفَّذ: يحتاج موافقة، ويُعرض بعد انتهاء التشغيل" };
+      const wait = async (why?: string): Promise<Reply> => {
+        if (run.pending >= BRIDGE_MAX.pending) return await refuse(call.tool, `بلغ التشغيل حدّ ما ينتظر الموافقة (${BRIDGE_MAX.pending})`);
+        const pending = { tool: tool.name, label: tool.label, args: JSON.parse(JSON.stringify(args)), tier: landing.res as number, ...approvalSpace };
+        await note(call.tool, "needs_approval", { pending, ...(why ? { detail: why.slice(0, 200) } : {}) });
+        return { status: "needs_approval", label: tool.label.replace(/…$/, ""), message: `لم يُنفَّذ: يحتاج موافقة، ويُعرض بعد انتهاء التشغيل${why ? ` (${why})` : ""}` };
+      };
+      // The same routing as a direct call (delegations.routeWrite): a person's tier 1 runs now; a member
+      // agent's write goes by its delegation, narrowed when the turn started from outside content.
+      const route = await routeWrite(ctx, { asAgent: run.ctx.asAgent, userId: run.userId, tool: tool.name, args, tier: landing.res, target: landing.target, threadId: run.threadId, fromOutside: !!run.ctx.fromOutside });
+      if (route.kind === "refused") return await refuse(call.tool, route.reason);
+      if (route.kind === "proposal") return await wait(route.askWhy === "outside" ? "بدأ هذا العمل من محتوى خارجي، وما لا يمكن التراجع عنه ينتظر موافقة" : undefined);
+      if (run.autoRuns >= BRIDGE_MAX.autoRuns) return await refuse(call.tool, `بلغ التشغيل حدّ التغييرات (${BRIDGE_MAX.autoRuns})`);
+      // A run under a rule is claimed first (stop switch, ceilings, counted with direct calls); past a ceiling it asks.
+      const claimed = route.delegated ? await ctx.runMutation(internal.delegations.claim, { ruleId: route.delegated.ruleId, agentUserId: run.userId, tool: tool.name, args: JSON.parse(JSON.stringify(args)) }) : null;
+      if (claimed && "refused" in claimed) return await refuse(call.tool, claimed.refused);
+      if (claimed && "ask" in claimed) return await wait(claimed.ask);
+      const release = async () => {
+        if (claimed && "useId" in claimed) await ctx.runMutation(internal.delegations.release, { useId: claimed.useId });
+      };
+      let out;
+      try {
+        out = await tool.run({ ...tctx, approved: "auto", ...(claimed?.rowCeiling !== undefined ? { rowCeiling: claimed.rowCeiling } : {}) }, args);
+      } catch (e) {
+        await release();
+        throw e;
+      }
+      if (out.failed) {
+        await release();
+        return await refuse(call.tool, out.content);
+      }
+      const autoRun = { tool: tool.name, label: tool.label, args, result: out.content, display: out.display, artifactIds: out.artifactIds ?? [], undo: out.undo ?? null, spaceIds: out.spaceIds ?? [], ...(route.delegated ? { rule: route.delegated.rule, ...approvalSpace } : {}) };
+      await note(call.tool, "ran", { autoRun: JSON.parse(JSON.stringify(autoRun)) });
+      return { status: "ok", data: out.data ?? out.content };
     } catch (e) {
       const error = e instanceof Denied ? "غير موجود أو لا تملك صلاحيته" : e instanceof Error ? e.message : String(e);
       await note(call.tool, "error", { detail: error });

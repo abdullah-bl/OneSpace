@@ -27,7 +27,7 @@ import { agentTools, effectiveScope, groundingOf, MAX_STEPS_LIMIT, MIN_STEPS, na
 import { notify } from "./notifications";
 import { mentionInChat } from "./mentions";
 import { canDecide, memberAgentOf, resolveMemberAgent, tellDeciders } from "./agentMembers";
-import { ruleText, type RuleSnapshot } from "./delegations";
+import { routeWrite, ruleText, type RuleSnapshot } from "./delegations";
 import { queueTurn } from "./lib/turns";
 import { threadMessages } from "./lib/threadMessages";
 import { aiConfig, chat, ToolCallCutError, type ChatMsg, type DecisionLog, type ToolSpec, primeAi, type UsageTrack } from "./ai";
@@ -1844,6 +1844,7 @@ export const runTurn = internalAction({
       // plans/21 §6: a made tool's script may call what this turn may call, as this user, with what it read.
       allowedTools: [...allowed],
       asAgent: !!c.asAgent,
+      fromOutside: !!c.fromOutside,
       readSoFar: () => ({ spaceIds: [...readSpaceIds], fileIds: [...new Set(sources.map((s) => s.fileId))] }),
     };
     const toolRuns: { name: string; label: string; args: unknown; ok: boolean; summary: string }[] = [];
@@ -2243,23 +2244,20 @@ export const runTurn = internalAction({
           // plans/16: messages a colleague at once only when the request asks to tell someone.
           if (tool.name === "notify_colleague" && tier === 1 && !asksToNotify(c.question)) tier = 2;
           p.tier = tier;
-          if (!c.asAgent) {
-            p.kind = tier === 1 && autoRunEnabled() ? "auto" : "proposal";
-            continue;
-          }
           // plans/21 §2: a member agent's write goes by its delegation, inside what tiers.resolve let
           // through: allow runs now (the auto path), block goes back to the model, anything else asks.
-          const verdict = await ctx.runQuery(internal.delegations.decide, { agentUserId: userId, tool: tool.name, args: plain(tc.args), tier, target: landing?.target ?? null, threadId: c.turn.threadId, fromOutside: !!c.fromOutside });
-          if (verdict.mode === "block") {
+          // The same routing serves a made tool's calls through the bridge (madeTools.bridgeCall).
+          const route = await routeWrite(ctx, { asAgent: !!c.asAgent, userId, tool: tool.name, args: plain(tc.args), tier, target: landing?.target ?? null, threadId: c.turn.threadId, fromOutside: !!c.fromOutside });
+          if (route.kind === "refused") {
             p.kind = "refused";
-            p.content = refusedCall(verdict.reason);
-            toolRuns.push({ name: tool.name, label: tool.label, args: null, ok: false, summary: verdict.reason.slice(0, 200) });
-          } else if (verdict.mode === "allow" && autoRunEnabled()) {
+            p.content = refusedCall(route.reason);
+            toolRuns.push({ name: tool.name, label: tool.label, args: null, ok: false, summary: route.reason.slice(0, 200) });
+          } else if (route.kind === "auto") {
             p.kind = "auto";
-            p.delegated = { ruleId: verdict.ruleId, rule: verdict.rule };
+            if (route.delegated) p.delegated = route.delegated;
           } else {
             p.kind = "proposal";
-            if (verdict.mode === "ask" && verdict.why === "outside") p.askWhy = "outside";
+            if (route.askWhy) p.askWhy = route.askWhy;
           }
         }
         for (const [k, p] of plans.entries()) {

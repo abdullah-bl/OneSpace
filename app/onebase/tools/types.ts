@@ -3,6 +3,7 @@
 // arguments; the tool itself checks permissions for the *user* (never trusts the model).
 
 import type { Id } from "../_generated/dataModel";
+import type { RuleSnapshot } from "../delegations";
 import type { ActionCtx } from "../_generated/server";
 import type { DbUndo } from "../lib/sourceQuery";
 
@@ -38,13 +39,15 @@ export type ToolContext = {
    */
   allowedTools?: string[];
   asAgent?: boolean;
+  /** plans/21 §2: the turn started from outside content (a trigger): delegation asks for what has no «تراجع». */
+  fromOutside?: boolean;
   readSoFar?: () => { spaceIds: string[]; fileIds: string[] };
 };
 
 /** plans/21 §6: a write a made tool's script asked for that waits for a person's «نفّذ». */
 export type PendingWrite = { tool: string; label: string; args: unknown; tier: number; approvalSpaceId?: string };
 /** plans/21 §6: a write a script made at once (tier 1), shown with its «تراجع» like any other. */
-export type AutoRun = { tool: string; label: string; args: unknown; result: string; display?: string; artifactIds: string[]; undo: unknown; spaceIds: string[] };
+export type AutoRun = { tool: string; label: string; args: unknown; result: string; display?: string; artifactIds: string[]; undo: unknown; spaceIds: string[]; rule?: RuleSnapshot; approvalSpaceId?: string };
 
 export type Citation = {
   fileId: string;

@@ -15,8 +15,9 @@
 //   checked and counted there, so two runs can't both take the last slot.
 
 import { OneBaseError, v } from "onebase/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { isSharedThread, requireActive, requireAdmin } from "./access";
 import { loadAgent } from "./agents";
 import { memberAgentOf } from "./agentMembers";
@@ -24,6 +25,7 @@ import { writeAudit } from "./audit";
 import { lookupTool, toolsOf } from "./dataSources";
 import { startOfToday } from "./lib/levels";
 import { decide as decideRule, normalizeRule, overLimit, stepsOf, type Call, type Rule, type Where } from "./lib/delegationRules";
+import { autoRunEnabled } from "./tiers";
 import { callOf } from "./tools/connect";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -99,6 +101,29 @@ export const decide = internalQuery({
     return { mode: "allow", ruleId: row._id, rule: await snapshotOf(ctx, row) };
   },
 });
+
+/** Where one write goes once tiers.resolve let it through: it runs now, waits for a card, or is refused. */
+export type Route =
+  | { kind: "auto"; delegated?: { ruleId: string; rule: RuleSnapshot } }
+  | { kind: "proposal"; askWhy?: "outside" }
+  | { kind: "refused"; reason: string };
+
+/**
+ * The one routing of a write, for a direct call (chat.ts) and a made tool's call through the bridge
+ * (madeTools.ts) alike. A person: tier 1 runs now, anything else is a card. A member agent: by its
+ * delegation (`decide`), narrowed by a turn that started from outside content. An allowed run is
+ * then claimed (`claim`) before it runs, which may still turn it into a card.
+ */
+export async function routeWrite(
+  ctx: ActionCtx,
+  a: { asAgent: boolean; userId: Id<"users">; tool: string; args: unknown; tier: number; target: string | null; threadId?: string; fromOutside: boolean },
+): Promise<Route> {
+  if (!a.asAgent) return a.tier === 1 && autoRunEnabled() ? { kind: "auto" } : { kind: "proposal" };
+  const verdict: Verdict = await ctx.runQuery(internal.delegations.decide, { agentUserId: a.userId, tool: a.tool, args: a.args, tier: a.tier, target: a.target, threadId: a.threadId, fromOutside: a.fromOutside });
+  if (verdict.mode === "block") return { kind: "refused", reason: verdict.reason };
+  if (verdict.mode === "allow" && autoRunEnabled()) return { kind: "auto", delegated: { ruleId: verdict.ruleId, rule: verdict.rule } };
+  return { kind: "proposal", ...(verdict.mode === "ask" && verdict.why === "outside" ? { askWhy: "outside" as const } : {}) };
+}
 
 /**
  * Takes one run under a rule, or says why it asks instead. Everything is checked again here, in the

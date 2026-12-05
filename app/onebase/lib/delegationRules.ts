@@ -98,7 +98,10 @@ export function stepsOf(tool: string, args: unknown): Step[] | null {
       // A space's memory is proposed to its managers: nothing to take back with «تراجع».
       return [{ action: "create", thing: "memory", undo: a.scope !== "space" }];
     case "create_skill":
-      return [{ action: "create", thing: "skill", undo: true }];
+      // plans/21 §6: a skill that declares a tool runs code, and saving a new version of an existing
+      // one has no «تراجع» (the earlier versions are kept, not restored): only a rule that names skills
+      // allows it, and a turn from outside content asks.
+      return [{ action: "create", thing: "skill", undo: a.tool === undefined }];
     case "publish_output":
       return [{ action: "share", thing: a.audience === "public" ? "public" : "output", undo: false }];
     case "fill_template":
