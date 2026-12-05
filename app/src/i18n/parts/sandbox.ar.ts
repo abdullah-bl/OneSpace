@@ -19,6 +19,12 @@ export const sandboxAr = {
   "sandbox.unconfiguredBody": "لم يُضبط SANDBOX_URL وSANDBOX_SECRET على الخادم، فلا يعمل تحليل الملفات.",
   "sandbox.runtime": "العزل: {runtime}",
   "sandbox.runtimeWeak": "أضعف من gVisor",
+  // plans/23 step 2: gVisor. {doc} is where the install steps are (deploy/SETUP.md).
+  "sandbox.state.gvisorMissing": "gVisor مطلوب وغير مثبّت",
+  "sandbox.gvisorMissingBody": "يشترط هذا الخادم gVisor (SANDBOX_REQUIRE_GVISOR) لكن التشغيل يستخدم {runtime}، فلا يعمل تحليل الملفات. ثبّته كما في {doc}.",
+  "sandbox.weakBody": "يعمل التحليل في Docker العادي ({runtime}). لعزل أقوى ثبّت gVisor كما في {doc}.",
+  "sandbox.gvisorNoBridge": "لا تصل التشغيلات تحت gVisor إلى الاتصال الذي تحتاجه الأدوات المصنوعة. سجّل runsc مع {flag} كما في {doc}.",
+  "sandbox.gvisorRequiredRun": "تحليل الملفات متوقف: يشترط هذا الخادم gVisor وهو غير مثبّت. أبلغ مدير المنصة.",
   "sandbox.copy": "انسخ",
   "sandbox.copied": "نُسخ",
 } as const;

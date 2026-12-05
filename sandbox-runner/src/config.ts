@@ -26,6 +26,9 @@ export type Config = {
   /** "auto" picks gVisor (runsc) when the engine has it registered, else the engine's default runtime.
    *  A runtime named here that the engine doesn't list is refused (no silent fallback). */
   runtime: "auto" | "runc" | "runsc";
+  /** SANDBOX_REQUIRE_GVISOR (default off): when on and the runtime isn't runsc, /health says ok:false
+   *  and every run is refused (503, reason "gvisorRequired"). plans/23 What 6 leaves the choice to production. */
+  requireGvisor: boolean;
   workdir: string;
   maxConcurrency: number;
   maxInputMb: number;
@@ -38,6 +41,14 @@ const num = (v: string | undefined, d: number) => {
   return v !== undefined && v !== "" && Number.isFinite(n) && n > 0 ? n : d;
 };
 
+/** on/off (also true/false, yes/no, 1/0); unset or empty is off; anything else is refused. */
+function onOff(v: string | undefined, name: string): boolean {
+  const s = (v ?? "").trim().toLowerCase();
+  if (["", "off", "false", "no", "0"].includes(s)) return false;
+  if (["on", "true", "yes", "1"].includes(s)) return true;
+  throw new Error(`${name} must be on or off`);
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const secret = env.SANDBOX_SECRET ?? "";
   if (secret.length < 16) throw new Error("SANDBOX_SECRET must be set (at least 16 characters)");
@@ -45,6 +56,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (dockerHost && !/^(unix|tcp|ssh|npipe):\/\//.test(dockerHost)) throw new Error("SANDBOX_DOCKER_HOST must be a URL like unix:///run/kiri/docker.sock");
   const runtime = (env.SANDBOX_RUNTIME ?? "auto") as Config["runtime"];
   if (!["auto", "runc", "runsc"].includes(runtime)) throw new Error("SANDBOX_RUNTIME must be auto, runc or runsc");
+  const requireGvisor = onOff(env.SANDBOX_REQUIRE_GVISOR, "SANDBOX_REQUIRE_GVISOR");
+  if (requireGvisor && runtime === "runc") throw new Error("SANDBOX_REQUIRE_GVISOR=on needs SANDBOX_RUNTIME auto or runsc, not runc");
   const ceilings: Limits = {
     timeoutMs: num(env.SANDBOX_MAX_TIMEOUT_MS, 120_000),
     memoryMb: num(env.SANDBOX_MAX_MEMORY_MB, 2048),
@@ -59,6 +72,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     image: env.SANDBOX_IMAGE ?? "onespace-sandbox:6",
     dockerHost: env.SANDBOX_DOCKER_HOST || undefined,
     runtime,
+    requireGvisor,
     workdir: env.SANDBOX_WORKDIR ?? join(tmpdir(), "onespace-sandbox"),
     maxConcurrency: Math.floor(num(env.SANDBOX_MAX_CONCURRENCY, 2)),
     maxInputMb: num(env.SANDBOX_MAX_INPUT_MB, 100),

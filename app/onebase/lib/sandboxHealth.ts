@@ -16,7 +16,11 @@ export const EXPECTED_IMAGE = 6;
 /** What fixes "out of date": run in deploy/ (it rebuilds the runner and the run image together). */
 export const UPDATE_COMMAND = "docker compose up -d --build";
 
-export type SandboxState = "working" | "outOfDate" | "unreachable" | "unconfigured";
+/** Where installing gVisor is written down (plans/23 step 2), for the admin console's notices. */
+export const GVISOR_DOC = "deploy/SETUP.md, 4b";
+
+/** gvisorMissing: the runner requires gVisor (SANDBOX_REQUIRE_GVISOR=on) and the runtime isn't runsc, so nothing runs. */
+export type SandboxState = "working" | "outOfDate" | "unreachable" | "unconfigured" | "gvisorMissing";
 /** What is older than the app needs. */
 export type SandboxOld = "runner" | "image" | "checks" | "bridge";
 
@@ -27,6 +31,12 @@ export type SandboxStatus = {
   runtime: string | null;
   /** The runtime is not gVisor: plain namespaces and seccomp, weaker against kernel exploits. */
   weak: boolean;
+  /** The runner refuses runs on anything but gVisor (SANDBOX_REQUIRE_GVISOR=on). */
+  requireGvisor: boolean;
+  /** Under gVisor: whether a script reaches the bridge socket (runsc with --host-uds=open). null: not
+   *  gVisor, or the runner doesn't know (yet). false: made tools can't reach OneSpace. */
+  gvisorBridge: boolean | null;
+  doc: string;
   /** made tools (run_tool) can run: a runner and image with the bridge and the isolation check. */
   bridge: boolean;
   runner: number | null;
@@ -43,7 +53,7 @@ const num = (x: unknown): number | null => (typeof x === "number" && Number.isFi
  * versions existed sends none of the fields: it is out of date on every count.
  */
 export function judgeHealth(body: unknown, opts: { configured: boolean; now?: number }): SandboxStatus {
-  const base = { old: [] as SandboxOld[], runtime: null, weak: false, bridge: false, runner: null, imageVersion: null, expected: { runner: EXPECTED_RUNNER, image: EXPECTED_IMAGE }, command: UPDATE_COMMAND, checkedAt: opts.now ?? Date.now() };
+  const base = { old: [] as SandboxOld[], runtime: null, weak: false, requireGvisor: false, gvisorBridge: null, doc: GVISOR_DOC, bridge: false, runner: null, imageVersion: null, expected: { runner: EXPECTED_RUNNER, image: EXPECTED_IMAGE }, command: UPDATE_COMMAND, checkedAt: opts.now ?? Date.now() };
   if (!opts.configured) return { ...base, state: "unconfigured" };
   const h = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   // No reply, or the runner can't reach its container engine / runtime: nothing runs.
@@ -59,7 +69,12 @@ export function judgeHealth(body: unknown, opts: { configured: boolean; now?: nu
   const bridge = (runner ?? 0) >= 1 && checks && features.includes("bridge");
   if (!bridge) old.push("bridge");
   const runtime = h.runtime;
-  return { ...base, state: old.length ? "outOfDate" : "working", old, runtime, weak: !!runtime && runtime !== "runsc", bridge, runner, imageVersion };
+  // plans/23 step 2 (a runner from before it sends neither field: not required, nothing known).
+  const requireGvisor = h.requireGvisor === true;
+  const g = runtime === "runsc" && h.gvisor && typeof h.gvisor === "object" ? (h.gvisor as Record<string, unknown>) : null;
+  const gvisorBridge = typeof g?.bridge === "boolean" ? g.bridge : null;
+  const state: SandboxState = requireGvisor && runtime !== "runsc" ? "gvisorMissing" : old.length ? "outOfDate" : "working";
+  return { ...base, state, old, runtime, weak: !!runtime && runtime !== "runsc", requireGvisor, gvisorBridge, bridge, runner, imageVersion };
 }
 
 const FRESH_MS = 30_000;

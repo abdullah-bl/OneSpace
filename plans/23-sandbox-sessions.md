@@ -1,6 +1,6 @@
 # 23 — The code sandbox: `python`, a session per chat, gVisor, and knowing when it's stale
 
-Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Step 1 (know when it's stale) built on `feat/sandbox-health`: runner protocol 1, image 6 (its version and features are labels the runner reads), `/health` reports both, «بيئة التحليل» on the admin overview, `run_tool` refuses up front on a runner without the bridge, and `docker compose up -d --build` builds the run image. Sessions therefore move to image 7.
+Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Step 1 (know when it's stale) built on `feat/sandbox-health`: runner protocol 1, image 6 (its version and features are labels the runner reads), `/health` reports both, «بيئة التحليل» on the admin overview, `run_tool` refuses up front on a runner without the bridge, and `docker compose up -d --build` builds the run image. Sessions therefore move to image 7. Step 2 (gVisor) built on `feat/sandbox-gvisor` and tried under a real `runsc` on the dev host (release-20261130.0, apt, `--host-uds=open`): all 34 runner tests pass under it, the bridge included, and the app's suite runs against it. Found there: gVisor has no `/sys/class/net` (the tests read interfaces with `if_nameindex()`), and its own threads count against the pids cgroup (a run with 32 pids, the app handler's limit, didn't start), so runsc gets 64 pids on top. `deploy/SETUP.md` step 4b installs `runsc` and registers it with `--host-uds=open` (checked against gVisor release-20261130.0); under runsc the runner checks at start-up that the bridge gets through (from runsc's `runtimeArgs` in `docker info`, else one self-test run) and `/health` reports it as `gvisor`; `SANDBOX_REQUIRE_GVISOR` (off by default) refuses runs without runsc; the admin card points to SETUP.md and says "gVisor required but missing". The "under gVisor" runner tests skip on a host without runsc.
 
 ## Why
 
@@ -93,6 +93,6 @@ How the products people compare us to do it (from what they have published):
 
 - **[decide]** Idle limit: 20 minutes, or longer for agents' tasks that wait.
 - **[decide]** Our own loop or `ipykernel` in image 7.
-- **[decide]** Whether production refuses `runc` or only warns.
+- **[decide]** Whether production refuses `runc` or only warns. Step 2 built both as an option: `SANDBOX_REQUIRE_GVISOR=on` refuses, off (the default, in `deploy/.env.example` too) only warns. Still to decide: whether the default flips to on.
 - **[decide]** How long an unsaved output waits in the session before it is gone (with the session, or kept for the chat).
 - **[decide]** Whether an agent's task keeps one session for the whole task, including while it waits (`wait_until`), or starts a new one after each wait.

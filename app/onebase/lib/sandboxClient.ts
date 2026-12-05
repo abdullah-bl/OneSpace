@@ -1,6 +1,8 @@
 // HTTP client for sandbox-runner (the only process with Docker access). OneBase never touches
 // Docker: it sends the code and the exported input bytes, and gets stdout + /output back.
 
+import { keyed, msg } from "./say";
+
 export type SandboxLimits = { timeoutMs: number; memoryMb: number; cpus: number; pids: number; outputMb: number };
 
 export type SandboxResult = {
@@ -59,6 +61,8 @@ export async function callSandbox(req: { code: string; files: { name: string; b6
     throw new SandboxUnavailable("تعذّر الوصول إلى بيئة التحليل الآن؛ أعد المحاولة بعد قليل، وإن تكرر فأبلغ مدير المنصة.");
   }
   const body: any = await res.json().catch(() => null);
+  // plans/23 step 2: the runner requires gVisor (SANDBOX_REQUIRE_GVISOR=on) and doesn't have it.
+  if (res.status === 503 && body?.reason === "gvisorRequired") throw new SandboxUnavailable(keyed(msg("sandbox.gvisorRequiredRun")));
   if (!res.ok || !body) throw new SandboxUnavailable(`رفضت بيئة التحليل الطلب (${res.status}${body?.error ? `: ${body.error}` : ""})`);
   return body as SandboxResult;
 }

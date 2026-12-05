@@ -5,7 +5,7 @@
 import { OneBaseError } from "onebase/values";
 import { callSandbox, SandboxUnavailable } from "./sandboxClient";
 import { slidesToMarkdown } from "../../src/slides";
-import { keyed, msg, type Msg } from "./say";
+import { errorMsg, keyed, msg, type Msg } from "./say";
 
 export type DocFormat = "docx" | "pdf" | "pptx";
 export const DOC_FORMATS: DocFormat[] = ["docx", "pdf", "pptx"];
@@ -54,7 +54,7 @@ export async function renderDocument(art: { title: string; kind: string; content
   try {
     r = await callSandbox({ code: RENDER_CODE, files: [{ name: "doc.json", b64: Buffer.from(doc, "utf8").toString("base64") }], limits: RENDER_LIMITS });
   } catch (e) {
-    if (e instanceof SandboxUnavailable) throw new OneBaseError(keyed(msg("srv.docExport.notMade", { why: e.message })));
+    if (e instanceof SandboxUnavailable) throw new OneBaseError(keyed(msg("srv.docExport.notMade", { why: errorMsg(e) })));
     throw e;
   }
   const out = r.files.find((f) => f.name === `out.${format}`);

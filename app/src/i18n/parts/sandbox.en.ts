@@ -19,6 +19,11 @@ export const sandboxEn = {
   "sandbox.unconfiguredBody": "SANDBOX_URL and SANDBOX_SECRET aren't set on the server, so file analysis doesn't work.",
   "sandbox.runtime": "Isolation: {runtime}",
   "sandbox.runtimeWeak": "weaker than gVisor",
+  "sandbox.state.gvisorMissing": "gVisor required but missing",
+  "sandbox.gvisorMissingBody": "This server requires gVisor (SANDBOX_REQUIRE_GVISOR), but runs use {runtime}, so file analysis doesn't work. Install it as {doc} says.",
+  "sandbox.weakBody": "Analysis runs in plain Docker ({runtime}). For stronger isolation, install gVisor as {doc} says.",
+  "sandbox.gvisorNoBridge": "Runs under gVisor can't reach the connection made tools need. Register runsc with {flag} as {doc} says.",
+  "sandbox.gvisorRequiredRun": "File analysis is off: this server requires gVisor and it isn't installed. Tell the platform admin.",
   "sandbox.copy": "Copy",
   "sandbox.copied": "Copied",
 } satisfies Record<keyof typeof sandboxAr, string>;
