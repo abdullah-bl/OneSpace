@@ -1,0 +1,98 @@
+# 23 — The code sandbox: `python`, a session per chat, gVisor, and knowing when it's stale
+
+Status: proposal, 2026-12-06. Open decisions are marked **[decide]**.
+
+## Why
+
+- **Every run starts from nothing.** `run_analysis` sends the code and the files, the runner starts a fresh container, and throws it away after. An analysis in several steps reloads the Excel file each time and loses every variable, so the model rewrites the loading code, and long files cost seconds per step.
+- **Isolation is plain Docker (`runc`) on this host.** The runner already prefers gVisor (`SANDBOX_RUNTIME=auto`) but nothing installs it, so `/health` says `runtime: "runc"`.
+- **Nobody notices a stale runner.** On 2026-12-05 the dev machine's runner was a day old: image 4, no isolation check, no bridge. Plain analysis worked, so nothing looked wrong, but made tools (`run_tool`) and skill scripts could not work. In `deploy/docker-compose.yml` the run image is built by a separate `--profile setup` command, which is easy to forget after an update.
+
+How the products people compare us to do it (from what they have published):
+
+| | Between runs | Isolation | Start |
+|---|---|---|---|
+| ChatGPT | One Jupyter kernel per chat; variables and `/mnt/data` files stay until the chat goes idle | gVisor | Kept warm |
+| Claude | The container and its files can be reused across turns | Sandboxed container, no internet | — |
+| Perplexity (E2B) | A sandbox per session | Firecracker micro-VM | A pool started ahead |
+| OneSpace today | Nothing; a fresh container per run | `runc`, `--network none` | Cold, ~0.6 s |
+
+## What
+
+1. **A session per chat.** The first `python` run in a chat starts a session: one container with a Python process that keeps its variables. Later runs in the same chat run in the same process, until the chat is idle for 20 minutes **[decide]** or the session reaches its age limit (2 hours). The files the chat already sent stay in `/input`; only new ones are sent.
+2. **A session belongs to one person in one chat.** Key: workspace + chat + person (for an agent's task: workspace + task + agent). What a session holds was read with that person's permissions, so nobody else's run ever lands in it, even in a shared chat.
+3. **Permissions are still checked at every run, not once per session.** Each run carries its own bridge token, made for that run, as today. The session keeps no token between runs.
+4. **When a session is gone, the model is told.** The result says `session: "new"` or `"continued"`. After a restart (idle, age, eviction, out of memory, the person's level changed), the model gets one line, in the reader's language for the UI and plain for the model: the variables are gone and the files need loading again.
+5. **Only `python` (today `run_analysis`) uses sessions.** Made tools (`run_tool`), document export, and app tests stay one fresh container per run. They must give the same result every time, and must not see what an earlier run left behind.
+6. **gVisor by default where it can run.** The deploy files install and register `runsc` with `--host-uds=open` (the bridge and the session socket are unix sockets). The admin console shows the runtime, and says plainly when it is `runc`. **[decide]** whether production refuses to run on `runc` (`SANDBOX_REQUIRE_GVISOR=on`) or only warns.
+7. **A small warm pool.** The runner keeps 2 containers started with no files and no owner (`SANDBOX_WARM`). The first run of a new session takes one, and the runner starts a replacement. Sessions only ever take a fresh one; a container is never handed to a second owner.
+8. **The app knows when the runner is stale.** `/health` returns the runner's protocol version, the image version and its isolation check, and the runtime. The app holds the versions it expects. «بيئة التحليل» in the admin console shows one of: working, out of date (with what is out of date and the command that fixes it), not reachable. Runs on an older runner still go through when they can; features that need a newer one (the bridge, sessions) refuse with that same sentence instead of failing inside the script.
+9. **One command updates both.** In `deploy/docker-compose.yml` the run image is built by `docker compose up -d --build` like everything else, not by a separate profile.
+10. **The tool is called `python`.** `run_analysis` becomes `python`, the name ChatGPT's code tool has and the one open models have seen most. "Analysis" undersells it: it also makes Excel files, pages and charts, and the model sometimes picks another tool for those. It takes `code` and `files` (paths, as plans/20's general tools use, e.g. `files/report.xlsx`; ids still accepted). Running a skill's saved script moves out of it to `run(path)` (plans/20), which already does that. `run_analysis` keeps working as an old name through `tools/renamed.ts`.
+11. **Running is a read; saving is a write.** Today every run outside the person's own space waits for «نفّذ», though running code changes nothing; only saving its outputs into a space does. That is why the tool description says "do the whole job in ONE run", which works against sessions. Instead:
+    - A `python` run needs no card. It reads only files the person can read, has no network, and its bridge calls follow delegation one by one, as today.
+    - What it writes stays in the session's `/output`. The result lists the files, and tables, pages and charts show in the chat as a preview that is not saved anywhere yet.
+    - Saving goes through `save` (or `write` on an `outputs/…` path in plans/20's general tools): a write that follows delegation like any other (allowed, needs approval, blocked), with «تراجع». Saving to the person's own space stays allowed with no card.
+    - Plan 21's sensitive-space rule holds: a file read from a sensitive space can be saved only in that space.
+    - The audit records each run (`python`, the input files, the output names and sizes) and each save.
+
+## Limits
+
+- Per session: the memory and CPU ceilings are the same as today's per-run ceilings, and they are held for the life of the session. Each run keeps its own time limit; a run that times out ends the session (a half-finished Python process can't be trusted), and the next run starts a new one.
+- Per runner: `SANDBOX_MAX_SESSIONS` (default 8). When full, the session idle the longest is ended first; a busy session is never ended for room.
+- Disk: a session's `/input` and `/output` count against one quota; outputs are collected after each run as today, only the files that are new or changed.
+- Network stays `none` inside, sessions included.
+
+## How it works in the runner
+
+- **Image 6.** `entry.py` gains a session mode: a loop that reads one cell at a time from a unix socket in the session's own folder, runs it with `exec` in one shared namespace, and writes back stdout, stderr, the error and which `/output` files changed. A run's time limit ends the whole session (SIGKILL on the container), never just the cell. **[decide]** our own loop, or `ipykernel` (more dependencies, but rich display and interrupt).
+- **Runner API.** `POST /sessions/:key/run` (same body and result as `/run`, plus `session`), `DELETE /sessions/:key`, `GET /sessions` (key, owner, age, idle, memory; no content). `/run` stays for one-shot runs. The key is an opaque hash made by the app; the runner never sees names.
+- **Isolation check per session.** `entry.py`'s kernel check runs when the session starts; a session that fails it never runs a cell.
+- **Restarts.** The runner keeps sessions in memory only. When the runner restarts, it ends every session container with its label (the per-instance label from `SANDBOX_INSTANCE`), and the next run says `session: "new"`.
+
+## In the app
+
+- `lib/sandboxClient.ts`: `callSession(key, req)` beside `callSandbox`; the key comes from workspace + chat (or task) + person, hashed.
+- `tools/run_analysis.ts` (the `python` tool): uses the session when the runner supports it, else today's one-shot run. Sends only the files the session does not have (by sha256). The tool description says variables and loaded files stay for the chat.
+- Ending a session: when the chat is deleted, the person leaves the space or is deactivated, their level changes, or the space becomes sensitive, the app ends the matching sessions.
+- Audit: `sandbox.session.start` and `sandbox.session.end` (with the reason); each run is already recorded as `run_analysis`.
+- New UI text (the admin status, the restart line) goes through the dictionaries in both languages.
+
+## Steps
+
+1. **Know when it's stale** (What 8, 9). Small, and it would have caught 2026-12-05.
+2. **gVisor** (What 6): the deploy files, `--host-uds=open`, the admin status. The container tests run under `runsc` when the host has it, and skip it otherwise.
+3. **Sessions in the runner** (image 6, the API, limits, eviction, restart cleanup).
+4. **Sessions in the app** (`run_analysis`, keys, ending sessions, audit, i18n).
+5. **`python`, and running apart from saving** (What 10, 11): the new name and arguments, `run_analysis` as an old name, the preview of unsaved outputs, `save` through delegation, the new tool description, i18n.
+6. **The warm pool** (What 7).
+7. **Measure.** `bench/` multi-step analysis tasks (load an Excel file, then two or three follow-up questions on it), before and after: tokens, seconds per step, and finished. Also the tool choice on `bench/realtools` with `python` against `run_analysis`. Sessions stay on only if finished is not lower, and the new name becomes the one the model sees only if right-tool is not lower.
+
+## Tests
+
+- Two runs in one chat share a variable; a run in another chat, or by another person in the same chat, does not see it.
+- After idle, age, out of memory, or a timeout, the next run says `session: "new"` and works.
+- A person removed from the space: their session ends, and a run from an old request is refused.
+- Each run's bridge token works for that run only; a token from an earlier run in the same session is refused.
+- `run_tool`, document export and app tests never get a session.
+- A full runner ends the longest-idle session, never a busy one.
+- The runner restarts: no session container is left, and the next run is new.
+- Health: an old image or old runner shows "out of date" in the admin console, and a session run on it refuses with the same sentence.
+- A `python` run in a shared space makes no card; saving its output there follows the delegation rule (a card when it asks, none when it is allowed, a refusal when it is blocked), and «تراجع» removes the saved file.
+- An output from a sensitive space's file can't be saved anywhere else.
+- `run_analysis` with today's arguments (ids, `skill` + `script`) still works.
+- Under gVisor (when installed): the isolation check passes, the bridge and the session socket work, and there is still no network.
+
+## Not in this plan
+
+- **Firecracker micro-VMs** (E2B, Kata). This host has `/dev/kvm`, so it is possible, but it is heavy to run on a customer's own server. Revisit for hosting many companies on one machine.
+- **Code running in the browser** (Pyodide). Not suitable: the data must not leave the server for a model-written script.
+- **Packages installed at run time.** Still no network; the image carries what is allowed.
+
+## Open decisions
+
+- **[decide]** Idle limit: 20 minutes, or longer for agents' tasks that wait.
+- **[decide]** Our own loop or `ipykernel` in image 6.
+- **[decide]** Whether production refuses `runc` or only warns.
+- **[decide]** How long an unsaved output waits in the session before it is gone (with the session, or kept for the chat).
+- **[decide]** Whether an agent's task keeps one session for the whole task, including while it waits (`wait_until`), or starts a new one after each wait.
