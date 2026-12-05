@@ -7,10 +7,20 @@
 // `server/…` files are private: nothing here ever puts them into a page.
 
 export type WriteMode = "none" | "page" | "handler";
-export type ReadMode = "none" | "own" | "aggregate";
+export type ReadMode = "none" | "own" | "aggregate" | "viewer";
 /** A grant as stored: the list, the modes, and column KEYS (renaming a column keeps them). */
 export type Grant = { listId: string; write: WriteMode; read: ReadMode; columns?: string[]; sender?: string };
-export type AppContent = { files: Record<string, string>; data: Record<string, Grant> };
+/**
+ * plans/21 §7: what the page may do beyond its lists, declared per version, shown on the publish card
+ * and pinned with the publication. Each call is still checked as the viewer (pageLive.ts):
+ *   ask      the model, as the viewer, counted against their level ("anyone": also visitors who are
+ *            not signed in, on a public page, if the admin allows it);
+ *   connect  these connectors (ids), as the viewer, with the connector's own permissions;
+ *   store    a small key/value store private to each viewer;
+ *   upload   files into the page's space, for viewers who may write there.
+ */
+export type Uses = { ask?: "signedIn" | "anyone"; connect?: string[]; store?: boolean; upload?: boolean };
+export type AppContent = { files: Record<string, string>; data: Record<string, Grant>; uses?: Uses };
 
 export const APP_LIMITS = { files: 40, totalChars: 500 * 1024, aliases: 5, handlerRows: 20 };
 const PATH_RE = /^(?!.*\.\.)(?!\/)[A-Za-z0-9_\-./]{1,120}$/;
@@ -28,10 +38,27 @@ export function emptyApp(): AppContent {
 export function parseApp(content: string): AppContent {
   try {
     const j = JSON.parse(content);
-    return { files: j && typeof j.files === "object" ? j.files : {}, data: j && typeof j.data === "object" && j.data ? j.data : {} };
+    const uses = cleanUses(j?.uses);
+    return { files: j && typeof j.files === "object" ? j.files : {}, data: j && typeof j.data === "object" && j.data ? j.data : {}, ...(uses ? { uses } : {}) };
   } catch {
     return emptyApp();
   }
+}
+
+/** The declaration as stored: only known fields, nothing when it declares nothing. */
+export function cleanUses(u: unknown): Uses | undefined {
+  if (!u || typeof u !== "object") return undefined;
+  const x = u as Record<string, unknown>;
+  const out: Uses = {};
+  if (x.ask === "anyone" || x.ask === "signedIn") out.ask = x.ask;
+  else if (x.ask === true) out.ask = "signedIn";
+  if (Array.isArray(x.connect)) {
+    const ids = [...new Set(x.connect.map(String).filter(Boolean))].slice(0, 10);
+    if (ids.length) out.connect = ids;
+  }
+  if (x.store === true) out.store = true;
+  if (x.upload === true) out.upload = true;
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function cleanPath(p: string): string {
@@ -58,7 +85,8 @@ export function applyFiles(current: Record<string, string>, changes: Record<stri
 }
 
 export function serializeApp(app: AppContent): string {
-  return JSON.stringify({ files: app.files, data: app.data });
+  const uses = cleanUses(app.uses);
+  return JSON.stringify({ files: app.files, data: app.data, ...(uses ? { uses } : {}) });
 }
 
 export function handlersOf(files: Record<string, string>): string[] {
@@ -158,27 +186,52 @@ function attr(attrs: string, name: string): string | null {
 }
 
 export type PageConfig = {
-  api: string;
-  token: string;
+  /**
+   * Direct (a test link): the page itself calls `api` with `token`. Hosted (a published page): no
+   * token at all in the page; every call goes to the host frame around it (hostPage), which holds the
+   * token, asks the viewer where a call needs their yes, and shows when the data was last read.
+   */
+  api?: string;
+  token?: string;
   visitor: { signedIn: boolean; name: string | null };
   lists: Record<string, { write: WriteMode; read: ReadMode; columns: { name: string; type: string; options?: string[] }[] }>;
+  /** What the page declared beyond lists (plans/21 §7); the page's code reads it as onespace.can. */
+  can?: { ask: boolean; connect: { id: string; name: string }[]; store: boolean; upload: boolean };
   test?: boolean;
 };
 
-/** The bootstrap: `onespace` for the app's code. Its text varies per page (the token), so it is hashed per response. */
+/** The largest file onespace.upload sends (the host and the API refuse more). */
+export const UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+
+/** The bootstrap: `onespace` for the app's code. Its text varies per page (token, visitor), so it is hashed per response. */
 export function bootstrapScript(files: Record<string, string>, cfg: PageConfig): string {
   const pub: Record<string, string> = {};
   for (const [p, c] of Object.entries(files)) if (!isPrivate(p) && p !== "index.html" && !/\.(js|css)$/.test(p)) pub[p] = c;
-  const C = JSON.stringify({ api: cfg.api, t: cfg.token, visitor: cfg.visitor, lists: cfg.lists, files: pub, test: !!cfg.test }).replace(/</g, "\\u003c").replace(/[\u2028\u2029]/g, " ");
-  return `(function(){var C=${C};
-function req(op,b){b=b||{};b.t=C.t;b.op=op;return fetch(C.api,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(b)}).then(function(r){return r.json().catch(function(){return{ok:false,error:"HTTP "+r.status};});}).then(function(j){if(!j||!j.ok)throw new Error((j&&j.error)||"تعذّر الطلب");return j.value;});}
-window.onespace={visitor:C.visitor,lists:C.lists,test:C.test,
+  const can = cfg.can ?? { ask: false, connect: [], store: false, upload: false };
+  const C = JSON.stringify({ ...(cfg.token ? { api: cfg.api, t: cfg.token } : {}), visitor: cfg.visitor, lists: cfg.lists, can, files: pub, test: !!cfg.test, max: UPLOAD_MAX_BYTES })
+    .replace(/</g, "\\u003c")
+    .replace(/[\u2028\u2029]/g, " ");
+  return `(function(){var C=${C};var P={},N=0,R=[];
+function direct(op,b){b.t=C.t;b.op=op;return fetch(C.api,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(b)}).then(function(r){return r.json().catch(function(){return{ok:false,error:"HTTP "+r.status};});}).then(function(j){if(!j||!j.ok)throw new Error((j&&j.error)||"تعذّر الطلب");return j.value;});}
+function hosted(op,b){return new Promise(function(res,rej){var id=++N;P[id]={res:res,rej:rej};parent.postMessage({os:1,id:id,op:op,body:b},"*");});}
+window.addEventListener("message",function(e){if(C.t||e.source!==parent)return;var m=e.data;if(!m||m.os!==1)return;
+if(m.type==="refresh"){if(!R.length){location.reload();return;}R.forEach(function(f){try{f();}catch(x){}});return;}
+var p=P[m.id];if(!p)return;delete P[m.id];if(m.ok)p.res(m.value);else p.rej(new Error(m.error||"تعذّر الطلب"));});
+function req(op,b){b=b||{};return C.t?direct(op,b):hosted(op,b);}
+function readFile(f){return new Promise(function(res,rej){if(!f||typeof f.size!=="number")return rej(new Error("onespace.upload: أرسل ملفاً"));if(f.size>C.max)return rej(new Error("الملف أكبر من "+Math.round(C.max/1048576)+" م.ب"));var r=new FileReader();r.onload=function(){var s=String(r.result);res({name:String(f.name||"ملف"),mime:String(f.type||"application/octet-stream"),b64:s.slice(s.indexOf(",")+1)});};r.onerror=function(){rej(new Error("تعذّرت قراءة الملف"));};r.readAsDataURL(f);});}
+window.onespace={visitor:C.visitor,lists:C.lists,can:C.can,test:C.test,
 file:function(p){if(!Object.prototype.hasOwnProperty.call(C.files,p))throw new Error("onespace.file: لا يوجد ملف "+p);return C.files[p];},
 json:function(p){return JSON.parse(this.file(p));},
 call:function(h,payload){return req("call",{handler:h,payload:payload===undefined?null:payload});},
 append:function(l,row){return req("append",{list:l,row:row||{}});},
 mine:function(l){return req("mine",{list:l});},
-stats:function(l){return req("stats",{list:l});}};})();`;
+stats:function(l){return req("stats",{list:l});},
+rows:function(l){return req("rows",{list:l});},
+ask:function(prompt,o){o=o||{};return req("ask",{prompt:String(prompt==null?"":prompt),files:(o.files||[]).map(function(x){return x&&x.id?x.id:String(x);}),search:!!o.search}).then(function(v){return v.text;});},
+connect:function(c,tool,args){return req("connect",{connector:String(c),tool:String(tool),args:args||{}});},
+store:{get:function(k){return req("store_get",{key:String(k)});},set:function(k,v){return req("store_set",{key:String(k),value:v===undefined?null:v});}},
+upload:function(f){return readFile(f).then(function(x){return req("upload",x);});},
+onRefresh:function(f){if(typeof f==="function")R.push(f);}};})();`;
 }
 
 /**
@@ -187,6 +240,27 @@ stats:function(l){return req("stats",{list:l});}};})();`;
  * Returns the HTML and the CSP whose script-src lists the hash of every inline script in it.
  */
 export function bundlePage(files: Record<string, string>, cfg: PageConfig, opts: { title: string; footer: string; origin: string }) {
+  const { html, hashes } = bundleDocument(files, cfg, opts);
+  const csp = [
+    "default-src 'none'",
+    `script-src ${[...hashes].join(" ") || "'none'"}`,
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src data:",
+    `connect-src ${cfg.api}`,
+    "media-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "sandbox allow-scripts allow-forms",
+  ].join("; ");
+  return { html, csp };
+}
+
+function bundleDocument(files: Record<string, string>, cfg: PageConfig, opts: { title: string; footer: string | null }) {
   let html = files["index.html"] ?? "<p>لا يوجد index.html.</p>";
   html = html.replace(/<meta\b[^>]*>/gi, "").replace(/<base\b[^>]*>/gi, "");
   html = html.replace(/<link\b([^>]*)>/gi, (whole, attrs: string) => {
@@ -219,7 +293,7 @@ export function bundlePage(files: Record<string, string>, cfg: PageConfig, opts:
     return svg !== undefined ? whole.replace(/\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, `src="data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}"`) : whole;
   });
   const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><script>${bootstrapScript(files, cfg)}</script>`;
-  const foot = `${deferred.join("")}<p style="margin:32px 0 8px;color:#94a3b8;font:12px system-ui;text-align:center">${esc(opts.footer)}</p>`;
+  const foot = `${deferred.join("")}${opts.footer === null ? "" : `<p style="margin:32px 0 8px;color:#94a3b8;font:12px system-ui;text-align:center">${esc(opts.footer)}</p>`}`;
   if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (h) => h + head);
   else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (h) => `${h}<head>${head}<title>${esc(opts.title)}</title></head>`);
   else html = `<!doctype html><html lang="ar" dir="rtl"><head>${head}<title>${esc(opts.title)}</title></head><body>${html}`;
@@ -228,15 +302,88 @@ export function bundlePage(files: Record<string, string>, cfg: PageConfig, opts:
   if (!/^\s*<!doctype/i.test(html)) html = `<!doctype html>${html}`;
   const hashes = new Set<string>();
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) if (attr(m[1]!, "src") === null) hashes.add(`'sha256-${sha256b64(m[2]!)}'`);
+  return { html, hashes };
+}
+
+// ---------------------------------------------------------------- the host frame (plans/21 §7)
+
+/**
+ * Our script in the host frame around a published app. Fixed text (one hash). The app runs in a
+ * sandboxed srcdoc frame inside it, with no token and no network: it posts requests here, and this
+ * forwards the allowed operations with the page's token. Calls the server answers with "needs the
+ * viewer's yes" (a connector) are shown here, outside the app's reach, exactly as the server
+ * describes them; only a click here sends «approve». It also shows when data was last read.
+ */
+export const HOST_SCRIPT = `(function(){
+var C=JSON.parse(document.getElementById("os-cfg").textContent);
+var F=document.getElementById("os-app"),fresh=document.getElementById("os-fresh"),dlg=document.getElementById("os-dlg");
+var OPS={append:1,mine:1,stats:1,call:1,rows:1,ask:1,connect:1,store_get:1,store_set:1,upload:1};
+var queue=[],showing=null;
+function post(body){return fetch(C.api,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return{ok:false,error:"HTTP "+r.status};});},function(){return{ok:false,error:"تعذّر الاتصال"};});}
+function reply(id,ok,v){F.contentWindow.postMessage(ok?{os:1,id:id,ok:true,value:v}:{os:1,id:id,ok:false,error:String(v||"تعذّر الطلب")},"*");}
+function stamp(){var d=new Date();fresh.textContent="آخر تحديث "+d.toLocaleTimeString("ar",{hour:"2-digit",minute:"2-digit",second:"2-digit"});}
+function done(id,j){if(j&&j.ok){if(j.live)stamp();reply(id,true,j.value);}else if(j&&j.approval){queue.push({id:id,a:j.approval});next();}else reply(id,false,j&&j.error);}
+function el(tag,text,cls){var x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;}
+function next(){if(showing||!queue.length)return;showing=queue.shift();var a=showing.a;dlg.textContent="";
+var box=el("div",undefined,"os-box");box.appendChild(el("h2",a.firstUse?"هذه الصفحة تريد استخدام «"+a.connector+"» بحسابك":"هذه الصفحة تطلب تنفيذ هذا بحسابك"));
+box.appendChild(el("p",a.firstUse?"يُطلب منك مرة واحدة لكل نسخة من الصفحة. لا يصل إلا ما تسمح به صلاحياتك.":"تحدد الصلاحية أن يوافق من يفتح الصفحة قبل كل تنفيذ."));
+var dl=el("dl");[["الموصّل",a.connector],["الأداة",a.tool],["النوع",a.group]].forEach(function(r){dl.appendChild(el("dt",r[0]));dl.appendChild(el("dd",r[1]));});box.appendChild(dl);
+box.appendChild(el("pre",a.args));var row=el("div",undefined,"os-row");var yes=el("button","نفّذ","os-yes");var no=el("button","لا","os-no");yes.type=no.type="button";yes.disabled=no.disabled=true;
+setTimeout(function(){yes.disabled=no.disabled=false;no.focus();},700);
+yes.onclick=function(){var s=showing;close();post({t:C.t,op:"approve",id:a.id}).then(function(j){done(s.id,j);});};
+no.onclick=function(){var s=showing;close();post({t:C.t,op:"decline",id:a.id});reply(s.id,false,"لم يوافق من فتح الصفحة على التنفيذ");};
+row.appendChild(yes);row.appendChild(no);box.appendChild(row);dlg.appendChild(box);dlg.hidden=false;}
+function close(){dlg.hidden=true;dlg.textContent="";showing=null;setTimeout(next,0);}
+window.addEventListener("message",function(e){if(e.source!==F.contentWindow)return;var m=e.data;if(!m||m.os!==1||typeof m.id!=="number")return;
+if(!OPS[m.op]){reply(m.id,false,"عملية غير معروفة");return;}var b=m.body&&typeof m.body==="object"?m.body:{};var body={};for(var k in b)if(Object.prototype.hasOwnProperty.call(b,k)&&k!=="t"&&k!=="op"&&k!=="id")body[k]=b[k];
+body.t=C.t;body.op=m.op;post(body).then(function(j){done(m.id,j);});});
+document.getElementById("os-refresh").addEventListener("click",function(){F.contentWindow.postMessage({os:1,type:"refresh"},"*");});
+})();`;
+
+const HOST_STYLE = `html,body{margin:0;height:100%}body{display:flex;flex-direction:column;font:13px system-ui,"Segoe UI",Tahoma,sans-serif;color:#0f172a;background:#fff}
+#os-app{flex:1;width:100%;border:0;min-height:0}
+#os-bar{display:flex;align-items:center;gap:10px;padding:6px 12px;border-top:1px solid #e2e8f0;color:#64748b;font-size:12px;background:#f8fafc}
+#os-bar button{font:inherit;padding:3px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer}#os-foot{margin-inline-start:auto}
+#os-dlg{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px}#os-dlg[hidden]{display:none}
+.os-box{background:#fff;border-radius:12px;max-width:520px;width:100%;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.25)}.os-box h2{margin:0 0 6px;font-size:16px}.os-box p{margin:0 0 10px;color:#475569}
+.os-box dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 10px}.os-box dt{color:#64748b}.os-box dd{margin:0;font-weight:600}
+.os-box pre{direction:ltr;text-align:left;max-height:180px;overflow:auto;background:#f1f5f9;border-radius:8px;padding:8px;font-size:12px;white-space:pre-wrap;word-break:break-word}
+.os-row{display:flex;gap:8px}.os-row button{font:inherit;font-weight:600;padding:8px 18px;border-radius:8px;cursor:pointer;border:1px solid #cbd5e1;background:#fff}.os-row .os-yes{background:#1d4ed8;color:#fff;border-color:#1d4ed8}.os-row button:disabled{opacity:.5;cursor:default}`;
+
+/**
+ * A published app as the viewer gets it: our host frame (HOST_SCRIPT, the token, the bar with «آخر
+ * تحديث» and «حدّث», the approval dialog) around the app in a sandboxed srcdoc frame. The app's
+ * document carries its own CSP (meta, first) with no connection at all; the response's CSP lets run
+ * our script and the app's (by hash), and connect only to the page's own API. Nothing is framed.
+ */
+export function hostPage(files: Record<string, string>, cfg: PageConfig & { api: string; token: string }, opts: { title: string; footer: string }) {
+  const app = bundleDocument(files, { ...cfg, token: undefined, api: undefined }, { title: opts.title, footer: null });
+  const inner = [
+    "default-src 'none'",
+    `script-src ${[...app.hashes].join(" ") || "'none'"}`,
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src data:",
+    "connect-src 'none'",
+    "media-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+  // The policy before any byte of the app (the parser puts a leading <meta> in the head).
+  const srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${esc(inner)}">${app.html.replace(/^\s*<!doctype[^>]*>/i, "")}`;
+  const json = JSON.stringify({ api: cfg.api, t: cfg.token, test: !!cfg.test }).replace(/</g, "\\u003c");
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${esc(opts.title)}</title><style>${HOST_STYLE}</style></head><body><iframe id="os-app" title="${esc(opts.title)}" sandbox="allow-scripts allow-forms" srcdoc="${esc(srcdoc)}"></iframe><div id="os-bar"><span id="os-fresh"></span><button id="os-refresh" type="button">حدّث</button><span id="os-foot">${esc(opts.footer)}</span></div><div id="os-dlg" role="dialog" aria-modal="true" hidden></div><script type="application/json" id="os-cfg">${json}</script><script>${HOST_SCRIPT}</script></body></html>`;
   const csp = [
     "default-src 'none'",
-    `script-src ${[...hashes].join(" ") || "'none'"}`,
+    `script-src 'sha256-${sha256b64(HOST_SCRIPT)}' ${[...app.hashes].join(" ")}`.trim(),
     "style-src 'unsafe-inline'",
     "img-src data:",
     "font-src data:",
     `connect-src ${cfg.api}`,
     "media-src 'none'",
-    "frame-src 'none'",
     "worker-src 'none'",
     "object-src 'none'",
     "form-action 'none'",
@@ -250,7 +397,26 @@ export function bundlePage(files: Record<string, string>, cfg: PageConfig, opts:
 // ---------------------------------------------------------------- grants in words
 
 const WRITE_TEXT: Record<WriteMode, string> = { none: "", page: "يضيف صفوفاً من الصفحة", handler: "يضيف صفوفاً عبر منطق الخادم فقط" };
-const READ_TEXT: Record<ReadMode, string> = { none: "", own: "يقرأ ما أضافه الزائر نفسه فقط", aggregate: "يقرأ إحصاءات مجمّعة (أعداد ومتوسطات، دون صفوف)" };
+const READ_TEXT: Record<ReadMode, string> = {
+  none: "",
+  own: "يقرأ ما أضافه الزائر نفسه فقط",
+  aggregate: "يقرأ إحصاءات مجمّعة (أعداد ومتوسطات، دون صفوف)",
+  viewer: "يقرأ صفوفها حيّة لمن يملك قراءتها، بصلاحياته هو",
+};
+
+/**
+ * The declaration in words, for the publish card and the panel, next to the grants. `connectors`:
+ * id → name (a connector removed since shows as such); `spaceName`: where uploads go.
+ */
+export function usesLines(uses: Uses | undefined, connectors: Map<string, string>, spaceName: string): string[] {
+  if (!uses) return [];
+  const out: string[] = [];
+  if (uses.ask) out.push(`يسأل النموذج باسم من يفتح الصفحة، ويُحسب من حدّه اليومي${uses.ask === "anyone" ? "؛ ولمن يفتح الرابط العام دون تسجيل دخول إن سمح مدير المنصة (يُحسب من حد الناشر)" : ""}`);
+  for (const id of uses.connect ?? []) out.push(`يستخدم الموصّل «${connectors.get(id) ?? "موصّل محذوف"}» بحساب من يفتح الصفحة وصلاحياته، ويسأله قبل أول استخدام`);
+  if (uses.store) out.push("يحفظ بيانات صغيرة خاصة بكل من يفتح الصفحة، لا يراها غيره");
+  if (uses.upload) out.push(`يرفع ملفات إلى «${spaceName}» لمن يملك الكتابة فيها`);
+  return out;
+}
 
 /** «نتائج الاختبار»: يضيف صفوفاً عبر منطق الخادم فقط (الأعمدة: …) · يملأ «المرسل» بالزائر */
 export function grantLines(data: Record<string, Grant>, lists: Map<string, { title: string; columns: { key: string; name: string }[] } | null>): string[] {

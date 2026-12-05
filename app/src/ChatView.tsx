@@ -326,7 +326,7 @@ export function ChatScreen({ threadId, spaceId, mentionSpace, spaces, go }: { th
         )}
         {empty && error && <p className="px-4 pb-4 text-center text-sm text-negative">{error}</p>}
       </div>
-      {artifact && <ArtifactDock key={artifact} artifactId={artifact} spaces={spaces} onClose={() => setArtifact(null)} />}
+      {artifact && <ArtifactDock key={artifact} artifactId={artifact} spaces={spaces} onClose={() => setArtifact(null)} onAskEdit={(text) => submit(text, [], null, true)} />}
     </div>
   );
 }
@@ -1193,6 +1193,7 @@ const PROPOSAL_TONE: Record<string, string> = {
 const proposalState = (state: string, tone = "bg-raised") => ({ label: PROPOSAL_TONE[state] ? t(`prop.state.${state}` as Key) : state, tone: PROPOSAL_TONE[state] ?? tone });
 /** «العنوان: …»: a field of a proposal's summary line. */
 const field = (k: Key, value: string | number) => `${t(k)}: ${value}`;
+const clip = (s: string, n = 240) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 function proposalSummary(p: Proposal): string[] {
   const a = p.args ?? {};
@@ -1246,6 +1247,7 @@ function proposalSummary(p: Proposal): string[] {
     const ren = a.renameColumns && typeof a.renameColumns === "object" ? Object.entries(a.renameColumns) : [];
     if (ren.length) out.push(...ren.map(([f, t]) => `«${f}» ← «${t}»`));
     if (Array.isArray(a.removeColumns) && a.removeColumns.length) out.push(field("prop.f.removedColumn", joinList(a.removeColumns)));
+    if (a.replace && typeof a.replace.find === "string") out.push(field("prop.f.replacePart", clip(a.replace.find)), field("prop.f.replaceWith", clip(String(a.replace.with ?? ""))));
   }
   if (p.tool === "create_task" || p.tool === "update_task") {
     const sm = a.summary;
@@ -1256,6 +1258,7 @@ function proposalSummary(p: Proposal): string[] {
     const files = a.files && typeof a.files === "object" ? Object.keys(a.files) : [];
     if (files.length) out.push(field("prop.f.files", joinList(files)));
     if (a.data && typeof a.data === "object") out.push(field("prop.f.lists", joinList(Object.keys(a.data))));
+    if (a.replace && typeof a.replace.find === "string") out.push(field("prop.f.replacePart", `${a.replace.path}: ${clip(a.replace.find)}`), field("prop.f.replaceWith", clip(String(a.replace.with ?? ""))));
     return out;
   }
   if (a.skill) out.push(field("prop.f.skillScript", `/${a.skill}${a.script ? ` (${a.script})` : ""}`));

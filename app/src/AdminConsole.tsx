@@ -253,7 +253,7 @@ function UsagePanel({ u, days, setDays }: { u: Usage | undefined; days: number; 
               <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">فيمَ صُرفت</p>
               <ul>
                 {u.byPurpose.map((p) => (
-                  <Share key={p.purpose} label={PURPOSE[p.purpose] ?? p.purpose} value={tokensOf(p)} of={total} right={compact(tokensOf(p))} />
+                  <Share key={p.purpose} label={p.purpose === "page_ask" ? tt("admin.usage.pageAsk") : (PURPOSE[p.purpose] ?? p.purpose)} value={tokensOf(p)} of={total} right={compact(tokensOf(p))} />
                 ))}
               </ul>
             </div>
@@ -280,7 +280,7 @@ function UsagePanel({ u, days, setDays }: { u: Usage | undefined; days: number; 
 
 /** plans/11 step 3: whether anything may be published for anyone with the link. Off by default. */
 function PublicPolicy() {
-  const policy = useQuery(api.publications.publicPolicy) as { allowed: boolean; live: number } | undefined;
+  const policy = useQuery(api.publications.publicPolicy) as { allowed: boolean; live: number; pageAsk: boolean } | undefined;
   const set = useMutation(api.publications.setPublicPolicy);
   if (!policy) return null;
   return (
@@ -306,6 +306,25 @@ function PublicPolicy() {
           {policy.allowed ? "أوقف النشر للعامة" : "اسمح بالنشر للعامة"}
         </button>
       </div>
+      {policy.allowed && (
+        // plans/21 §7: a public page asking the model for visitors who aren't signed in. Off by default.
+        <div className="card mt-2 flex flex-wrap items-center gap-3 p-4 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">{policy.pageAsk ? tt("admin.pageAsk.on") : tt("admin.pageAsk.off")}</p>
+            <p className="mt-1 text-xs text-muted">{tt("admin.pageAsk.body")}</p>
+          </div>
+          <button
+            className="btn-secondary h-9"
+            onClick={() =>
+              void (policy.pageAsk ? Promise.resolve(true) : ask(tt("admin.pageAsk.confirm"), { confirmLabel: tt("admin.pageAsk.allow") })).then((ok) => {
+                if (ok) void set({ allowed: true, pageAsk: !policy.pageAsk });
+              })
+            }
+          >
+            {policy.pageAsk ? tt("admin.pageAsk.stop") : tt("admin.pageAsk.allow")}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

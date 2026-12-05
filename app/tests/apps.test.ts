@@ -338,7 +338,7 @@ describe("a public app", () => {
     const r = must(await s.call("mutation", "publications:publish", { artifactId: setup.S_plain.app, audience: "public" }, tok("mgr")));
     slug = r.url.split("/p/")[1];
     const html = await (await page(`/p/${slug}`, undefined, "10.1.0.1")).text();
-    expect(html).toContain('"signedIn":false');
+    expect(html).toContain("&quot;signedIn&quot;:false"); // inside the sandboxed frame's srcdoc
     const t1 = tokenOf(html);
     const t2 = tokenOf(await (await page(`/p/${slug}`, undefined, "10.1.0.1")).text());
     expect(t1).not.toBe(t2);

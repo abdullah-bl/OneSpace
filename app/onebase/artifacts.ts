@@ -24,6 +24,7 @@ import { artifactKind, cellValue } from "./outputsSchema";
 import { sha256Hex } from "./recordSources";
 import { renderDocument, type DocFormat } from "./lib/docExport";
 import { applyFiles, serializeApp } from "./lib/appFiles";
+import { replaceOnce } from "./lib/replaceOnce";
 
 type Ctx = QueryCtx | MutationCtx;
 export type ArtifactKind = "markdown" | "html" | "table" | "app" | "slides";
@@ -284,7 +285,7 @@ export async function insertArtifact(
 
 /** A table changed by column, without resending its rows: what a small edit to a table needs. */
 export type TableEdit = { renameColumns?: Record<string, string>; removeColumns?: string[] };
-export type UpdateInput = { artifactId: string; content: unknown; tableEdit?: TableEdit; title?: string; note?: string; sources?: SourceRef[]; runId?: string; expectVersion?: number };
+export type UpdateInput = { artifactId: string; content: unknown; tableEdit?: TableEdit; title?: string; note?: string; sources?: SourceRef[]; runId?: string; expectVersion?: number; replace?: { find: string; with: string } };
 
 /**
  * plans/18: a write is refused when the output is no longer at the version it was based on. Call it
@@ -309,7 +310,12 @@ export async function updateArtifact(ctx: MutationCtx, actor: Actor, input: Upda
   const empty = input.content === undefined || input.content === null || input.content === "";
   const edit = input.tableEdit && (Object.keys(input.tableEdit.renameColumns ?? {}).length || input.tableEdit.removeColumns?.length) ? input.tableEdit : null;
   let given = input.content;
-  if (empty || (edit && art.kind === "table")) {
+  if (empty && input.replace && art.kind !== "table" && art.kind !== "app") {
+    // «عدّل بالمساعد» (plans/21 §7): one part changed over the pinned version, the rest byte for byte.
+    const cur = await ctx.db.query("artifactVersions").withIndex("by_artifact_version", (q) => q.eq("artifactId", art._id).eq("version", art.currentVersion)).unique();
+    if (!cur) throw new OneBaseError("لم يُعثر على النسخة الحالية");
+    given = replaceOnce(cur.content, input.replace.find, input.replace.with, `«${art.title}»`);
+  } else if (empty || (edit && art.kind === "table")) {
     const cur = await ctx.db.query("artifactVersions").withIndex("by_artifact_version", (q) => q.eq("artifactId", art._id).eq("version", art.currentVersion)).unique();
     if (art.kind !== "table" || !cur) throw new OneBaseError("لم يصل المحتوى الجديد: أرسل المحتوى كاملاً في content");
     const t = JSON.parse(cur.content) as { columns: string[]; rows: unknown[][] };
@@ -746,6 +752,7 @@ export const updateForUser = internalMutation({
     note: v.optional(v.string()),
     sources: v.optional(v.array(sourceRef)),
     expectVersion: v.optional(v.number()),
+    replace: v.optional(v.object({ find: v.string(), with: v.string() })),
   },
   handler: async (ctx, { userId, scopeSpaceIds, ...input }) => {
     const actor = await requireActor(ctx, userId);
