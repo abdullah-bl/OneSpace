@@ -3,6 +3,7 @@
 import type { srvChatAr } from "./srvChat.ar";
 
 export const srvChatEn = {
+  "srv.chat.assistantName": "OneSpace assistant",
   "srv.chat.sharedMentionsOnly": "In a shared chat, mention only this space's files",
   "srv.chat.teamSharedOnly": "Messages to colleagues work only in shared chats",
   "srv.chat.cantWrite": "You can't write in this chat",

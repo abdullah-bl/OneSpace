@@ -68,8 +68,8 @@ describe("shared space chats", () => {
     expect(users.map((m: any) => m.mine)).toEqual([false, true]);
     // The model is told it is a shared chat and who asks; earlier questions carry their asker.
     const req = chatRequestsWith(ai, "SHQ-2").at(-1);
-    expect(systemOf(req)).toContain("محادثة مشتركة");
-    expect(systemOf(req)).toContain("السؤال الحالي من موظف mgr");
+    expect(systemOf(req)).toContain("This is a shared chat");
+    expect(systemOf(req)).toContain("The current question is from موظف mgr");
     expect(JSON.stringify(req.body.messages)).toContain("[موظف mem]: ");
     // The reader reads, but can't ask, retry or stop.
     const view = must(await s.call("query", "chat:messages", { threadId: t }, tok("rdr")));
@@ -236,7 +236,7 @@ describe("messages to colleagues and handing them to the assistant", () => {
     expect(view.messages.at(-1).role).toBe("assistant");
     // The turn ran as mgr: the model was told the current question is from mgr.
     const req = chatReqs("طلب موظف mem مني").at(-1)!;
-    expect(JSON.stringify(req.body.messages)).toContain("السؤال الحالي من موظف mgr");
+    expect(JSON.stringify(req.body.messages)).toContain("The current question is from موظف mgr");
     expect((await teamOf("mem", t, "TEAMQ-1")).team.to.find((x: any) => x.name === "موظف mgr").state).toBe("assistant");
     expect((await s.call("mutation", "chat:handoff", { messageId: msgId, action: "assistant" }, tok("mgr"))).ok).toBe(false);
     const notes = await bell("mem");

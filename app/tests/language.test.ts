@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Server, must } from "./harness";
 import { buildFixture, type Fixture } from "./fixture";
 import { aiEnv, startFakeAI, type FakeAI } from "./fake-ai";
-import { languageFact, OPEN_PROMPT, SYSTEM_PROMPT } from "../onebase/chat";
+import { languageFact, OPEN_PROMPT, openPrompt, SYSTEM_PROMPT, systemPrompt } from "../onebase/chat";
 import { wordIn } from "../src/i18n/msg";
 
 let ai: FakeAI;
@@ -45,8 +45,19 @@ describe("answer language", () => {
   test("the rules answer in the question's language, not always Arabic", () => {
     for (const p of [SYSTEM_PROMPT, OPEN_PROMPT]) {
       expect(p).not.toContain("أجب بالعربية");
-      expect(p).toContain("أجب بلغة سؤال الموظف");
+      expect(p).toContain("Answer in the language of the employee's question");
     }
+  });
+
+  test("step 4: the rules are written once in English; what the model repeats follows the person's language", () => {
+    const rules = (p: string) => p.replace(/«[^»]*»|"[^"]*"/g, "");
+    for (const lang of ["ar", "en"] as const) {
+      for (const p of [systemPrompt(lang), openPrompt(lang)]) expect(rules(p)).not.toMatch(/[؀-ۿ]/);
+    }
+    expect(systemPrompt("ar")).toContain(`"${wordIn("ar", { key: "srv.chat.abstain" })}"`);
+    expect(systemPrompt("en")).toContain(`"${wordIn("en", { key: "srv.chat.abstain" })}"`);
+    expect(openPrompt("ar")).toContain("«تراجع»");
+    expect(openPrompt("en")).toContain("«Undo»");
   });
 
   test("the person's chosen language reaches the prompt as a fact", async () => {

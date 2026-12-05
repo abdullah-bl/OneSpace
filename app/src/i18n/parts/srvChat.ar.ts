@@ -2,6 +2,7 @@
 // the reader's language. English is in srvChat.en.ts.
 
 export const srvChatAr = {
+  "srv.chat.assistantName": "مساعد مساحة",
   "srv.chat.sharedMentionsOnly": "في المحادثة المشتركة تشير إلى ملفات هذه المساحة فقط",
   "srv.chat.teamSharedOnly": "الإرسال للزملاء متاح في المحادثات المشتركة فقط",
   "srv.chat.cantWrite": "لا تملك الكتابة في هذه المحادثة",
