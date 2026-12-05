@@ -237,4 +237,10 @@ export const tasksEn = {
   "schedules.note": "Riyadh time. Your permissions are checked on every run; if you lose access it stops and you're notified why.",
   "schedules.save": "Save",
   "schedules.schedule": "Schedule",
+  "tasks.wait.reply": "Waiting for {name}'s reply",
+  "tasks.wait.date": "Waiting until {date}",
+  "tasks.wait.event": "Waiting for something in the space",
+  "tasks.wait.fact": "The agent",
+  "tasks.stuck": "Stuck",
+  "tasks.stuckHint": "The agent hasn't worked on it for a while and isn't waiting for anything",
 } satisfies Partial<Record<keyof typeof tasksAr, string>>;

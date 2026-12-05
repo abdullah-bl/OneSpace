@@ -56,7 +56,35 @@ type TaskRow = {
   spaceName: string;
   assignees: Assignee[];
   linkCount: number;
+  wait?: Wait | null;
+  stuck?: boolean;
 };
+
+type Wait = { kind: "reply" | "date" | "event"; askedOfName: string | null; until: number | null };
+
+/** plans/21 §4: what the agent working on the task waits for, or that it is stuck. */
+export function WaitMark({ wait, stuck }: { wait?: Wait | null; stuck?: boolean }) {
+  if (wait) {
+    const text =
+      wait.kind === "reply"
+        ? tr("tasks.wait.reply", { name: wait.askedOfName ?? tr("tasks.unknownName") })
+        : wait.kind === "date" && wait.until
+          ? tr("tasks.wait.date", { date: new Date(wait.until).toLocaleDateString(locale(), { day: "numeric", month: "short" }) })
+          : tr("tasks.wait.event");
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-raised px-1.5 py-0.5 text-xs text-muted">
+        <Icon name="clock" size={12} />
+        {text}
+      </span>
+    );
+  }
+  if (!stuck) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full bg-warning-soft px-1.5 py-0.5 text-xs text-warning" title={tr("tasks.stuckHint")}>
+      {tr("tasks.stuck")}
+    </span>
+  );
+}
 
 type Assignee = { userId: string; name: string | null; active: boolean };
 
@@ -182,6 +210,7 @@ function TaskRowView({ t, sub, onOpen }: { t: TaskRow; sub: ReactNode; onOpen: (
         <span className={`block truncate ${t.status === "done" ? "text-muted line-through" : "font-medium"}`}>{t.title}</span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">{sub}</span>
       </span>
+      <WaitMark wait={t.wait} stuck={t.stuck} />
       <PriorityMark priority={t.priority} />
       {t.linkCount > 0 && (
         <span className="hidden shrink-0 items-center gap-0.5 text-xs text-faint sm:flex" title={tr("tasks.attachmentsHint")}>
@@ -209,6 +238,7 @@ function TaskCard({ t, onOpen }: { t: TaskRow; onOpen: () => void }) {
           <AssigneeNames assignees={t.assignees} />
         </span>
         <Due due={t.due} status={t.status} />
+        <WaitMark wait={t.wait} stuck={t.stuck} />
         {t.linkCount > 0 && (
           <span className="flex items-center gap-0.5 text-faint">
             <Icon name="clip" size={12} />
@@ -646,6 +676,11 @@ export function TaskDetail({ taskId, onClose }: { taskId: string; onClose: () =>
               <span className={PRIORITY[task.priority]?.tone}>{PRIORITY[task.priority]?.label}</span>
             </Fact>
             <Fact label={tr("tasks.fact.due")}>{task.due ? <Due due={task.due} status={task.status} /> : <span className="text-faint">—</span>}</Fact>
+            {(task.wait || task.stuck) && (
+              <Fact label={tr("tasks.wait.fact")}>
+                <WaitMark wait={task.wait} stuck={task.stuck} />
+              </Fact>
+            )}
             <Fact label={tr("tasks.fact.createdBy")}>
               <span className="text-muted">
                 {task.createdByName ?? "—"} · {formatDate(task.createdAt)}

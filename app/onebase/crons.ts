@@ -13,6 +13,9 @@ crons.interval("migrate quiz forms to apps", { minutes: 30 }, internal.apps.migr
 crons.interval("run scheduled tasks", { minutes: 1 }, internal.schedules.tick, {});
 // plans/21 §3: tasks past their date fire their space's «task.overdue» triggers.
 crons.interval("overdue task triggers", { minutes: 5 }, internal.triggers.overdueTick, {});
+// plans/21 §4: tasks an agent waits on until a date wake it; open agent tasks with no progress are flagged once.
+crons.interval("wake tasks waiting for a date", { minutes: 1 }, internal.lasting.waitTick, {});
+crons.interval("flag stuck agent tasks", { minutes: 30 }, internal.lasting.stuckTick, {});
 // Folder sync (folderSync.ts): copy due folders into their spaces. Does nothing without SYNC_ROOT.
 crons.interval("sync folders", { minutes: 5 }, internal.folderSync.tick, {});
 export default crons;

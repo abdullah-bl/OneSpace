@@ -10,9 +10,10 @@ import { Page, relTime } from "./ChatView";
 import { ask } from "./ui";
 import { say, t, tn, toolLabel, tx, type Key } from "./i18n";
 import { DelegationSection } from "./DelegationSection";
+import { WaitMark } from "./TasksView";
 
 const ROLE: Record<string, Key> = { manager: "agentMember.role.manager", member: "agentMember.role.member", reader: "agentMember.role.reader" };
-const STATUS: Record<string, Key> = { todo: "agentMember.status.todo", doing: "agentMember.status.doing", review: "agentMember.status.review", done: "agentMember.status.done" };
+const STATUS: Record<string, Key> = { new: "agentMember.status.todo", inProgress: "agentMember.status.doing", review: "agentMember.status.review", done: "agentMember.status.done" };
 
 function left(ms: number) {
   const h = Math.max(0, Math.round((ms - Date.now()) / 3_600_000));
@@ -128,7 +129,8 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
           <li key={task._id}>
             <button className="flex w-full items-center gap-2 py-2 text-start text-sm hover:bg-sunken" onClick={() => go(`/tasks/${task._id}`)}>
               <span className="min-w-0 flex-1 truncate">{task.title}</span>
-              {task.pending > 0 && <span className="badge-warning">{t("agentMember.pendingN", { n: task.pending })}</span>}
+              <WaitMark wait={task.wait} stuck={task.stuck} />
+              {task.pending > 0 &&<span className="badge-warning">{t("agentMember.pendingN", { n: task.pending })}</span>}
               <span className="badge">{STATUS[task.status] ? t(STATUS[task.status]!) : task.status}</span>
               <span className="text-xs text-muted">{task.spaceName}</span>
             </button>

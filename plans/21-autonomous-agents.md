@@ -9,8 +9,9 @@ Status: proposal, 2026-12-01, revised 2026-12-05. Open decisions are marked **[d
 - §3 triggers (`triggers.ts`): list rows, forms, files, overdue tasks, signed incoming calls (`X-Hook-Secret`), schedules that run as an agent.
 - §6 made tools (`madeTools.ts`, `tools/run_tool.ts`, `sandbox-runner/src/bridge.ts`): scripts call OneSpace through a bridge with the same checks and delegation; the sandbox still has no network.
 - §7 live pages (`pageLive.ts`): `ask`, `connect`, a per-viewer store, uploads, live data, «عدّل بالمساعد».
+- Step 8, §4 lasting work (`lasting.ts`, `tools/ask_person.ts`, `tools/wait_until.ts`): a task waits on a person's reply, a date or an event (`tasks.waiting`); the reply, the date (cron) or the event queues the next turn in the task's thread. Agents assign each other tasks in a space both are members of, through delegation (create · task) and the depth limit. Open agent tasks with no turn for `AGENT_STUCK_HOURS` (24) are flagged once and the responsible person told. «التشغيل» in the admin console (`OperationsView.tsx`).
 
-**Not built:** step 1 (plans/20 general tools); §4 lasting work (waiting and waking, agents assigning each other) and «التشغيل»; per-person connector sign-in; the connector directory, turning a connector off in a chat, loading tools on demand.
+**Not built:** step 1 (plans/20 general tools); per-person connector sign-in; the connector directory, turning a connector off in a chat, loading tools on demand.
 
 Revised after the owner's direction: connections follow Claude's connector model, the agent makes the tools it needs instead of being handed special-purpose ones, and outputs follow Claude's artifacts. English is its own plan (plans/22).
 

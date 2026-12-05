@@ -30,6 +30,8 @@ import { create_task } from "./create_task";
 import { update_task } from "./update_task";
 import { notify_colleague } from "./notify_colleague";
 import { run_tool } from "./run_tool";
+import { ask_person } from "./ask_person";
+import { wait_until } from "./wait_until";
 
 export const tools: Record<string, AppTool> = {
   // Phase 4: outputs, records, templates
@@ -73,7 +75,13 @@ export const tools: Record<string, AppTool> = {
   test_app,
   // plans/21 §6: a tool someone made (a script in a skill), run with the bridge; every call checked.
   run_tool,
+  // plans/21 §4: a member agent on a task asks a person, or waits for a date or an event (lasting.ts).
+  ask_person,
+  wait_until,
 };
+
+/** plans/21 §4: what a member agent gets in its own task thread, whatever its tool list (chat.ts). */
+export const AGENT_TASK_TOOLS = ["ask_person", "wait_until"];
 
 /** Memory tools follow the employee's level and the chat («بلا ذاكرة»), not the agent's tool list. */
 export const MEMORY_TOOLS = ["remember", "recall"];
