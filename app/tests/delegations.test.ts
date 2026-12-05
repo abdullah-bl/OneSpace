@@ -429,3 +429,173 @@ describe("work from a trigger is outside content", () => {
     expect((await waitingFor("mem", A.agentId)).length).toBe(1);
   }, 120_000);
 });
+
+// ---------------------------------------------------------------- a made tool's calls (plans/21 §6)
+
+describe("a made tool's script follows the agent's delegation, as a direct call does", () => {
+  const sha = (x: string) => new Bun.CryptoHasher("sha256").update(x).digest("hex");
+  const TOOL = { name: "dg_script", description: "أداة", parameters: { type: "object", properties: {} }, uses: { connectors: [], data: ["lists"] }, code: "print(1)\n" };
+  let runs = 0;
+
+  /** Opens a run the way run_tool does (madeTools.begin) for the agent; `call` is one call from its script. */
+  async function openRun(agent: { userId: string }, o: { fromOutside?: boolean } = {}) {
+    runs++;
+    const sk = must(await s.adminRun("skills:createFromTool", { userId: agent.userId, name: `dg-tools-${runs}`, title: "x", description: "", instructions: "x", tool: { ...TOOL, name: `dg_tool_${runs}` } }));
+    const token = "tk" + crypto.randomUUID().replaceAll("-", "");
+    const runId = must(
+      await s.adminRun("madeTools:begin", {
+        userId: agent.userId,
+        skillId: sk.id,
+        tool: `dg_tool_${runs}`,
+        version: 1,
+        codeHash: "x",
+        tokenHash: sha(token),
+        expiresAt: Date.now() + 60_000,
+        ctx: { scopeSpaceIds: [f.spaces.S_plain], allowedTools: ["read_list", "update_list", "create_artifact", "connect"], asAgent: true, ...(o.fromOutside ? { fromOutside: true } : {}), read: { spaceIds: [], fileIds: [] } },
+      }),
+    ) as string;
+    const call = async (body: unknown) => {
+      const res = await fetch(`${s.url}/sandbox/bridge`, { method: "POST", headers: { "Content-Type": "application/json", "X-Run-Token": token }, body: JSON.stringify(body) });
+      return (await res.json()) as any;
+    };
+    return { call, finish: async () => must(await s.adminRun("madeTools:finish", { runId, ok: true })) };
+  }
+  const listRows = async (listId: string) => JSON.stringify(must(await s.adminRun("toolHarness:run", { userId: f.ids.mgr, name: "read_list", args: { listId }, scopeSpaceIds: [f.spaces.S_plain] })));
+  const listRule = (agentId: string, mode: string, extra: Record<string, unknown> = {}) => rule(agentId, { action: "edit", where: { kind: "spaces", spaceIds: [f.spaces.S_plain], things: ["list"] }, mode, ...extra });
+
+  test("allow runs from the script with «تراجع»; ask becomes a card after the run; block is refused to the script", async () => {
+    const listId = must(await m("lists:create", { spaceId: f.spaces.S_plain, title: "قائمة-السكربت-DG", columns: [{ name: "الاسم", type: "text" }] }, "mgr")) as string;
+    const A = await memberAgent("وكيل السكربت DG", [], [[f.spaces.S_plain, "mgr", "member"]]);
+    const add = (x: string) => ({ op: "write", kind: "list", id: listId, data: { add: [{ الاسم: x }] } });
+    // No rule: it asks, as a direct call does.
+    let r = await openRun(A);
+    expect((await r.call(add("DG-SCR-NONE"))).status).toBe("needs_approval");
+    expect((await r.finish()).pending[0]).toMatchObject({ tool: "update_list", approvalSpaceId: f.spaces.S_plain });
+
+    const rid = must(await listRule(A.agentId, "allow"));
+    r = await openRun(A);
+    expect((await r.call(add("DG-SCR-ALLOW"))).status).toBe("ok");
+    const done = await r.finish();
+    expect(done.pending).toEqual([]);
+    expect(done.autoRuns[0]).toMatchObject({ tool: "update_list", rule: { id: rid }, approvalSpaceId: f.spaces.S_plain });
+    expect(done.autoRuns[0].undo).toBeTruthy();
+    expect(await listRows(listId)).toContain("DG-SCR-ALLOW");
+
+    must(await listRule(A.agentId, "ask", { ruleId: rid }));
+    r = await openRun(A);
+    expect((await r.call(add("DG-SCR-ASK"))).status).toBe("needs_approval");
+    expect((await r.finish()).pending).toHaveLength(1);
+    expect(await listRows(listId)).not.toContain("DG-SCR-ASK");
+
+    must(await listRule(A.agentId, "block", { ruleId: rid }));
+    r = await openRun(A);
+    const blocked = await r.call(add("DG-SCR-BLOCK"));
+    expect(blocked.status).toBe("refused");
+    expect(blocked.reason).toContain("حظر");
+    expect((await r.finish()).pending).toEqual([]);
+    expect(await listRows(listId)).not.toContain("DG-SCR-BLOCK");
+  }, 60_000);
+
+  test("a day's ceiling is one count across direct calls and the script's; rows a run are checked too", async () => {
+    const listId = must(await m("lists:create", { spaceId: f.spaces.S_plain, title: "قائمة-السقف-المشترك-DG", columns: [{ name: "الاسم", type: "text" }] }, "mgr")) as string;
+    const A = await memberAgent("وكيل السقف المشترك DG", [`CALL_TOOL update_list {"listId":"${listId}","add":[{"الاسم":"DG-DIRECT"}]}`], [[f.spaces.S_plain, "mgr", "member"]]);
+    const rid = must(await listRule(A.agentId, "allow", { limit: { perDay: 1 } }));
+    // The direct call takes the day's one slot...
+    await work(A, "مهمة DG-SHARED-CEIL");
+    expect(await waitingFor("mem", A.agentId)).toEqual([]);
+    expect(await listRows(listId)).toContain("DG-DIRECT");
+    // ...so the script's write asks.
+    let r = await openRun(A);
+    const w = await r.call({ op: "write", kind: "list", id: listId, data: { add: [{ الاسم: "DG-SCRIPT" }] } });
+    expect(w.status).toBe("needs_approval");
+    expect(w.message).toContain("اليومي");
+    expect((await r.finish()).pending).toHaveLength(1);
+    // And the other way: the second slot taken by the script leaves none for a direct claim.
+    must(await listRule(A.agentId, "allow", { ruleId: rid, limit: { perDay: 2 } }));
+    r = await openRun(A);
+    expect((await r.call({ op: "write", kind: "list", id: listId, data: { add: [{ الاسم: "DG-SCRIPT-2" }] } })).status).toBe("ok");
+    await r.finish();
+    expect(must(await s.adminRun("delegations:claim", { ruleId: rid, agentUserId: A.userId, tool: "update_list", args: {} })).ask).toContain("اليومي");
+    // Rows a run: more rows than the rule allows ask.
+    must(await listRule(A.agentId, "allow", { ruleId: rid, limit: { rowsPerRun: 1 } }));
+    r = await openRun(A);
+    expect((await r.call({ op: "write", kind: "list", id: listId, data: { add: [{ الاسم: "a" }, { الاسم: "b" }] } })).status).toBe("needs_approval");
+    await r.finish();
+  }, 120_000);
+
+  test("a connector write from the script keeps the rule's rows-per-run ceiling; from outside, a write without «تراجع» asks", async () => {
+    const path = join(dir, "script.db");
+    const db = new Database(path);
+    db.run("create table emp(id integer primary key, dept text, leave integer)");
+    db.run("insert into emp values (1,'a',10),(2,'a',10),(3,'b',10)");
+    db.close();
+    // A REST service: what it is sent can't be taken back.
+    const posted: string[] = [];
+    const api = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (req) => {
+        if (req.method === "POST") posted.push(await req.text());
+        return Response.json({ ok: true });
+      },
+    });
+    const all = (sql: string) => {
+      const d = new Database(path, { readonly: true });
+      try {
+        return (d.query(sql).all() as any[]).map((x) => Object.values(x)[0]);
+      } finally {
+        d.close();
+      }
+    };
+    const leave = () => all("select leave from emp order by id");
+    const cid = must(await m("dataSources:save", { name: "سجل السكربت DG", kind: "sqlite", description: "x", url: `sqlite://${path}`, schemaHint: "", rowLimit: 50, writeLimit: 5, visibility: { kind: "workspace", spaceIds: [] }, enabled: true }, "admin"));
+    must(await s.call("action", "dataSources:check", { sourceId: cid }, tok("admin")));
+    must(await m("dataSources:setTools", { sourceId: cid, tools: [{ name: "edit_rows:emp", permission: "allow" }] }, "admin"));
+    const rest = must(await m("dataSources:save", { name: "خدمة السكربت DG", kind: "http", description: "x", url: `http://127.0.0.1:${api.port}`, paths: ["api"], schemaHint: "", rowLimit: 50, writeLimit: 5, visibility: { kind: "workspace", spaceIds: [] }, enabled: true }, "admin"));
+    const post = "post:/api";
+    must(await s.call("action", "dataSources:check", { sourceId: rest }, tok("admin")));
+    must(await m("dataSources:setTools", { sourceId: rest, tools: [{ name: post, permission: "allow" }] }, "admin"));
+    const A = await memberAgent("وكيل سجل السكربت DG", [], [[f.spaces.S_plain, "mgr", "member"]]);
+    must(await rule(A.agentId, { action: "tool:*", where: { kind: "connector", connectorId: cid }, mode: "allow", limit: { rowsPerRun: 1 } }));
+    must(await rule(A.agentId, { action: `tool:${post}`, where: { kind: "connector", connectorId: rest }, mode: "allow" }));
+    const send = (note: string) => ({ op: "connect", connector: rest, tool: post, arguments: { path: "/api/notes", body: { note } } });
+    // Two rows match: the ceiling of one (counted in the connector's transaction) stops it; nothing changes.
+    let r = await openRun(A);
+    expect((await r.call({ op: "connect", connector: cid, tool: "edit_rows:emp", arguments: { set: { leave: 0 }, where: { dept: "a" } } })).status).not.toBe("ok");
+    expect(leave()).toEqual([10, 10, 10]);
+    expect((await r.call({ op: "connect", connector: cid, tool: "edit_rows:emp", arguments: { set: { leave: 0 }, where: { dept: "b" } } })).status).toBe("ok");
+    expect(leave()).toEqual([10, 10, 0]);
+    // A write with no «تراجع», under a rule that names it: runs in an ordinary turn...
+    expect((await r.call(send("DG-LOG-1"))).status).toBe("ok");
+    await r.finish();
+    // ...and asks when the turn started from outside content; one with «تراجع» still runs.
+    r = await openRun(A, { fromOutside: true });
+    const out = await r.call(send("DG-LOG-OUT"));
+    expect(out.status).toBe("needs_approval");
+    expect(out.message).toContain("خارجي");
+    expect((await r.call({ op: "connect", connector: cid, tool: "edit_rows:emp", arguments: { set: { leave: 5 }, where: { id: 1 } } })).status).toBe("ok");
+    expect((await r.finish()).pending.map((p: any) => p.tool)).toEqual(["connect"]);
+    expect(posted.length).toBe(1);
+    expect(posted[0]).toContain("DG-LOG-1");
+    expect(leave()).toEqual([5, 10, 0]);
+    api.stop(true);
+  }, 60_000);
+
+  test("saving a made tool goes by the agent's rule for skills; a broad rule doesn't cover it", async () => {
+    const save = (name: string) => `CALL_TOOL create_skill {"name":"${name.replaceAll("_", "-")}","title":"x","description":"x","instructions":"x","tool":${JSON.stringify({ ...TOOL, name })}}`;
+    const B = await memberAgent("وكيل الحفظ العام DG", [save("dg_save_b")], [[f.spaces.S_plain, "mgr", "member"]]);
+    must(await rule(B.agentId, { action: "*", where: { kind: "spaces" }, mode: "allow" }));
+    await work(B, "مهمة DG-SAVE-B");
+    expect((await waitingFor("mem", B.agentId)).map((p) => p.tool)).toEqual(["create_skill"]);
+    const N = await memberAgent("وكيل الحفظ المسمّى DG", [save("dg_save_n")], [[f.spaces.S_plain, "mgr", "member"]]);
+    must(await rule(N.agentId, { action: "create", where: { kind: "spaces", things: ["skill"] }, mode: "allow" }));
+    await work(N, "مهمة DG-SAVE-N");
+    expect(await waitingFor("mem", N.agentId)).toEqual([]);
+    expect(must(await s.adminRun("madeTools:forRun", { userId: N.userId, name: "dg_save_n", scopeSpaceIds: [] }))).toMatchObject({ version: 1 });
+    const X = await memberAgent("وكيل الحفظ المحظور DG", [save("dg_save_x")], [[f.spaces.S_plain, "mgr", "member"]]);
+    must(await rule(X.agentId, { action: "create", where: { kind: "spaces", things: ["skill"] }, mode: "block" }));
+    await work(X, "مهمة DG-SAVE-X");
+    expect(await waitingFor("mem", X.agentId)).toEqual([]);
+    expect(must(await s.adminRun("madeTools:forRun", { userId: X.userId, name: "dg_save_x", scopeSpaceIds: [] })).error).toBeTruthy();
+  }, 120_000);
+});

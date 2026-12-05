@@ -73,6 +73,7 @@ export const run_tool: AppTool<Args> = {
         // Outside a chat turn (no list given) the script may call nothing.
         allowedTools: t.allowedTools ?? [],
         asAgent: !!t.asAgent,
+        ...(t.fromOutside ? { fromOutside: true } : {}),
         ...(t.agentId ? { agentId: t.agentId } : {}),
         ...(t.sharedSpaceId ? { sharedSpaceId: t.sharedSpaceId as string } : {}),
         read: { spaceIds: read.spaceIds.slice(0, 200), fileIds: read.fileIds.slice(0, 500) },

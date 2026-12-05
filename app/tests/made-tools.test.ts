@@ -230,7 +230,7 @@ describe("the bridge, server side", () => {
     expect((await bridge(token, { op: "read", kind: "list", id: L.shared })).body.status).toBe("ok");
     for (const id of [L.mine, L.sens, L.other]) expect([id, (await bridge(token, { op: "read", kind: "list", id })).body.status]).toEqual([id, "refused"]);
     expect((await bridge(token, { op: "write", kind: "list", id: L.mine, data: { add: [{ الاسم: "x" }] } })).body.status).toBe("refused");
-    // A write in its space: never at once for an agent (delegation isn't here): it waits for a person.
+    // A write in its space with no delegation rule: it waits for a person (tests/delegations.test.ts has the rules).
     const w = await bridge(token, { op: "write", kind: "list", id: L.shared, data: { add: [{ الاسم: "من-الوكيل" }] } });
     expect(w.body.status).toBe("needs_approval");
     const done = must(await finish(runId));
