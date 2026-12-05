@@ -963,7 +963,7 @@ function StepList({ steps }: { steps: Step[] }) {
             {st.state === "running" ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> : <Icon name={st.state === "failed" ? "x" : "check"} size={10} />}
           </span>
           <span className={st.state === "running" ? "text-ink" : "text-muted"}>{say(st.labelMsg ?? st.label).replace(/…$/, "")}</span>
-          {st.detail && <span className="truncate text-faint">{st.detail}</span>}
+          {st.detail && <span className="truncate text-faint">{say(st.detail)}</span>}
           {st.ms !== null && <span className="meta num ms-auto">{secs(st.ms)}</span>}
         </li>
       ))}
@@ -1517,7 +1517,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
       )}
       <div className="px-3 pb-3">
         {p.state === "executed" && p.display ? (
-          <p className="mt-1 text-sm text-ink">{p.display.replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "")}</p>
+          <p className="mt-1 text-sm text-ink">{say(p.display).replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "")}</p>
         ) : p.result &&
           (p.state === "executed" ? (
             <details className="mt-1 text-xs text-muted">
@@ -1527,7 +1527,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
               </pre>
             </details>
           ) : (
-            <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{p.result}</p>
+            <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{say(p.result)}</p>
           ))}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {(p.undoable ?? p.auto) && p.state === "executed" && p.mine !== false && (
@@ -1644,7 +1644,7 @@ function DoneRow({ items, single, busy, onUndo, onOpenArtifact }: { items: Propo
   const title = view?.title(p.args ?? {}) ?? toolLabel(p.tool, p.label).replace(/…$/, "");
   const ok = p.state === "executed";
   const st = proposalState(p.state, "");
-  const clean = (d: string) => d.replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "");
+  const clean = (d: string) => say(d).replace(/\s*#\/(list|tasks)\/\w+$/, "").replace(/\s*https?:\/\/\S+\/p\/[\w-]+$/, "");
   // One line under the title: what happened. Repeated runs say how many; the details hold each one.
   const line = items.length > 1 ? (p.tool === "run_analysis" ? t("prop.runsOn", { runs: tn("count.runs", items.length), files: tn("count.files", new Set(items.flatMap((x) => x.args?.fileIds ?? [])).size || 1) }) : "") : p.display ? clean(p.display) : "";
   const lists = [...new Set(items.map((x) => (x.display ?? "").match(/#\/list\/\w+$/)?.[0]).filter(Boolean))] as string[];

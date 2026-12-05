@@ -69,6 +69,17 @@ const MARK = "⁣⁣";
 /** The text of an Error whose message is keyed: `throw new Error(keyed(msg("…")))`. */
 export const keyed = (m: Msg): string => `${arabic(m)}${MARK}${JSON.stringify(m)}`;
 
+/**
+ * A text that may start with a keyed message, as plain Arabic: the message's Arabic, then any lines
+ * after it (a link the screen reads, e.g. `#/tasks/…`). What the model and the audit log get.
+ */
+export function plainText(text: string): string {
+  const i = text.indexOf(MARK);
+  if (i < 0) return text;
+  const nl = text.indexOf("\n", i);
+  return text.slice(0, i) + (nl < 0 ? "" : text.slice(nl));
+}
+
 /** Splits a (possibly) keyed text: what to show without a key, and the key when there is one. */
 export function unkey(text: string): { plain: string; msg: Msg | null } {
   const i = text.indexOf(MARK);

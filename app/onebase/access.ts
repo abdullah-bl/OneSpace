@@ -15,7 +15,7 @@ export type WorkspaceRole = "admin" | "member";
 type Ctx = QueryCtx | MutationCtx;
 
 /** One message for "doesn't exist" and "not allowed", so errors never confirm that a space or file exists. */
-export const NOT_FOUND = "غير موجود أو لا تملك صلاحية الوصول إليه";
+export const NOT_FOUND = keyed(msg("refuse.notFound"));
 
 export class Denied extends OneBaseError {
   constructor(message = NOT_FOUND) {
