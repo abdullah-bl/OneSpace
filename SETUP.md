@@ -100,7 +100,11 @@ services:
   app:
     environment:
       SANDBOX_URL: http://10.0.0.30:8787
+      # Tools people make call OneSpace back through the sandbox service: the app's address as the sandbox VM sees it.
+      SANDBOX_BRIDGE_URL: http://10.0.0.10:8090/sandbox/bridge
 ```
+
+The sandbox VM must reach the app on that address (`sudo ufw allow from 10.0.0.30 to any port 8090 proto tcp` on the app VM).
 
 Then start the app alone: `docker compose up -d --no-deps app`. `--no-deps` stops Compose from also starting a local sandbox.
 

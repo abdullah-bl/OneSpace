@@ -27,7 +27,8 @@ export class Server {
     this.proc = Bun.spawn([join(APP, "node_modules/.bin/onebase"), "serve", "--port", String(p), "--host", "127.0.0.1", "--data", this.dataDir, "--dir", join(APP, "onebase"), "--url", this.url], {
       cwd: APP,
       // Most tests make their accounts by signing up, so sign-up is open unless a test says otherwise.
-      env: { SELF_SIGNUP: "on", ...process.env, ...this.env, ONEBASE_ADMIN_KEY: this.adminKey },
+      // ONEBASE_URL: the app's own address, where sandbox-runner sends a made tool's calls (plans/21 §6).
+      env: { SELF_SIGNUP: "on", ...process.env, ONEBASE_URL: this.url, ...this.env, ONEBASE_ADMIN_KEY: this.adminKey },
       stdout: "pipe",
       stderr: "pipe",
     });

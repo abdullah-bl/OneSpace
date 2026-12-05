@@ -191,7 +191,7 @@ docker compose up -d --build
 | Symptom | Check |
 |---|---|
 | Answers fail with «نموذج المحادثة غير مضبوط» or time out | **مزوّدو النماذج ← افحص**. From the container: `docker compose exec app bun -e "console.log((await fetch(process.env.LLM_BASE_URL+'/models')).status)"`. A model server bound to 127.0.0.1 on the host is the usual cause (step 3A). |
-| Analysis says the sandbox is unavailable | `docker compose logs sandbox`. Check that `docker image ls onespace-sandbox` shows tag `3`, and that `SANDBOX_SECRET` is set. |
+| Analysis says the sandbox is unavailable | `docker compose logs sandbox`. Check that `docker image ls onespace-sandbox` shows tag `5`, and that `SANDBOX_SECRET` is set. |
 | Uploaded files never become searchable (stuck processing) | The embedding server isn't reachable (`EMBED_BASE_URL`). |
 | Live updates don't arrive behind a proxy | The proxy must pass WebSocket upgrades on `/api/sync`. |
 | «مزامنة المجلدات غير مفعّلة» | The `SHARES_DIR` mount. `SYNC_ROOT=/shares` is set by Compose. |

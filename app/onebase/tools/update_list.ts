@@ -69,6 +69,7 @@ export const update_list: AppTool<Args> = {
       content: `${msg} رابطها: [${r.title}](#/list/${r.id})`,
       display: `${msg} #/list/${r.id}`,
       spaceIds: [r.spaceId],
+      data: { listId: r.id, added: r.added, changed: r.changed },
       undo: { lists: { listId: r.id, deleteRows: r.added, restoreRows: r.restore, ...(r.addedColumns.length ? { dropColumns: r.addedColumns } : {}) } },
     };
   },

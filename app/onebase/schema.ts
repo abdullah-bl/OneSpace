@@ -548,12 +548,69 @@ export default defineSchema({
     // plans/09 §2: what the skill carries besides instructions, kept from the chat it was saved from:
     // the Python that worked (rerun as is on new files through run_analysis) and an example output
     // whose shape the next answer keeps. `inputs`: the file names the script was written against.
+    // plans/21 §6: a script may declare a tool (`tool`): its name, what it does, its typed arguments
+    // (JSON Schema) and what it says it uses (connector tools, kinds of data). The declaration is
+    // shown to whoever approves it; it grants nothing (every call it makes is checked as made).
     files: v.optional(
-      v.array(v.object({ name: v.string(), kind: v.union(v.literal("script"), v.literal("example"), v.literal("reference")), content: v.string(), inputs: v.optional(v.array(v.string())) })),
+      v.array(
+        v.object({
+          name: v.string(),
+          kind: v.union(v.literal("script"), v.literal("example"), v.literal("reference")),
+          content: v.string(),
+          inputs: v.optional(v.array(v.string())),
+          tool: v.optional(v.object({ name: v.string(), description: v.string(), parameters: v.any(), uses: v.object({ connectors: v.array(v.string()), data: v.array(v.string()) }) })),
+        }),
+      ),
     ),
   })
     .index("by_owner", ["ownerId", "name"])
     .index("by_space", ["spaceId", "state", "name"]),
+
+  // plans/21 §6: every saved version of a skill that carries a made tool (its files as they were).
+  skillVersions: defineTable({
+    skillId: v.id("skills"),
+    version: v.number(),
+    files: v.array(v.any()),
+    by: v.id("users"),
+    at: v.number(),
+  }).index("by_skill", ["skillId", "version"]),
+
+  // plans/21 §6: one run of a made tool. While it runs, `tokenHash` is the bridge's one-run token
+  // (only its hash is kept); the token is refused once `state` is not "open" or after `expiresAt`.
+  // `ctx`: who runs it and this turn's limits, fixed when it starts (never from the script).
+  toolRuns: defineTable({
+    userId: v.id("users"),
+    skillId: v.id("skills"),
+    skillName: v.string(),
+    tool: v.string(),
+    version: v.number(),
+    codeHash: v.string(),
+    threadId: v.optional(v.string()),
+    state: v.union(v.literal("open"), v.literal("done"), v.literal("failed")),
+    tokenHash: v.string(),
+    expiresAt: v.number(),
+    ctx: v.object({
+      scopeSpaceIds: v.array(v.string()),
+      allowedTools: v.array(v.string()),
+      asAgent: v.boolean(),
+      agentId: v.optional(v.string()),
+      sharedSpaceId: v.optional(v.string()),
+      read: v.object({ spaceIds: v.array(v.string()), fileIds: v.array(v.string()) }),
+    }),
+    // Each call through the bridge, as decided: ran, refused, or waiting for approval.
+    calls: v.array(v.object({ op: v.string(), tool: v.string(), outcome: v.union(v.literal("ran"), v.literal("refused"), v.literal("needs_approval"), v.literal("error")), detail: v.optional(v.string()), at: v.number() })),
+    // Writes that need a person's «نفّذ»: shown as cards after the run.
+    pending: v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.number(), approvalSpaceId: v.optional(v.string()) })),
+    // Writes that ran at once (tier 1), with their «تراجع».
+    autoRuns: v.array(v.any()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    ok: v.optional(v.boolean()),
+    error: v.optional(v.string()),
+  })
+    .index("by_token", ["tokenHash"])
+    .index("by_skill", ["skillId", "startedAt"])
+    .index("by_user", ["userId", "startedAt"]),
 
   turns: defineTable({
     threadId: v.string(),

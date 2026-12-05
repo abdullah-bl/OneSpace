@@ -1,0 +1,318 @@
+// Tools the agent makes (plans/21 §6): a script kept in a skill, declared as a tool, run in the
+// sandbox, and able to call OneSpace through the bridge.
+//
+// The sandbox still has no network. sandbox-runner carries each call the script makes
+// (onespace.connect / read / write, image/helpers.py) to POST /sandbox/bridge with the run's
+// one-run token. Here every call is mapped onto the tool a person or agent would call directly
+// (connect, read_list, read_file, update_list, create_artifact) and goes through the SAME checks, as
+// the same user: the tool must be one this turn may call, its arguments its schema, a connector tool
+// its permission (classify), and a write tiers.resolve with what the run read so far (a sensitive
+// space's data stays in it). A read runs; a tier-1 write by a person runs at once with «تراجع»;
+// anything that would need «نفّذ» (and every write of a member agent: delegation isn't built yet)
+// does not run in the script: it is recorded and shown as a card after the run. Every call is audited.
+// The token is good only while the run is open and before its time limit (rule 4: a made tool can do
+// nothing its runner can't; its declaration grants nothing).
+
+import { OneBaseError, v } from "onebase/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, query } from "./_generated/server";
+import { actorFor, assertCan, Denied, requireActive } from "./access";
+import { writeAudit } from "./audit";
+import { resolveMemberAgent } from "./agentMembers";
+import { chatSpace, madeToolsIn, usableSkills, type SkillFile, type ToolDecl } from "./skills";
+import { autoRunEnabled, type Resolution } from "./tiers";
+import { getTool } from "./tools/index";
+import type { AppTool, ToolContext } from "./tools/types";
+import { checkToolArgs } from "./tools/validate";
+
+/** Per run: calls through the bridge, writes waiting for approval, writes run at once. */
+export const BRIDGE_MAX = { calls: 200, pending: 10, autoRuns: 20 };
+
+// ---------------------------------------------------------------- finding a made tool
+
+/** The made tool `name` ("tool", or "skill/tool") this chat may run: the chat's space's first, then mine. */
+export const forRun = internalQuery({
+  args: { userId: v.id("users"), name: v.string(), threadId: v.optional(v.string()), scopeSpaceIds: v.array(v.string()) },
+  handler: async (ctx, { userId, name, threadId, scopeSpaceIds }) => {
+    const { own, shared } = await usableSkills(ctx, userId, await chatSpace(ctx, userId, threadId, scopeSpaceIds));
+    const raw = name.trim().replace(/^\//, "");
+    const [skillName, toolName] = raw.includes("/") ? (raw.split("/", 2) as [string, string]) : [null, raw];
+    const all = [...madeToolsIn(shared), ...madeToolsIn(own)];
+    const hit = all.find((m) => m.file.tool.name === toolName && (!skillName || m.skill.name === skillName));
+    if (!hit) return { error: `لا توجد أداة باسم ${raw} في هذه المحادثة${all.length ? ` (المتاح: ${[...new Set(all.map((m) => m.file.tool.name))].slice(0, 20).join("، ")})` : ""}` };
+    return { skillId: hit.skill._id as string, skillName: hit.skill.name, version: hit.skill.version ?? 1, tool: hit.file.tool, code: hit.file.content };
+  },
+});
+
+// ---------------------------------------------------------------- a run and its token
+
+const runCtxV = v.object({
+  scopeSpaceIds: v.array(v.string()),
+  allowedTools: v.array(v.string()),
+  asAgent: v.boolean(),
+  agentId: v.optional(v.string()),
+  sharedSpaceId: v.optional(v.string()),
+  read: v.object({ spaceIds: v.array(v.string()), fileIds: v.array(v.string()) }),
+});
+
+export const begin = internalMutation({
+  args: {
+    userId: v.id("users"),
+    skillId: v.string(),
+    tool: v.string(),
+    version: v.number(),
+    codeHash: v.string(),
+    threadId: v.optional(v.string()),
+    tokenHash: v.string(),
+    expiresAt: v.number(),
+    ctx: runCtxV,
+  },
+  handler: async (ctx, a) => {
+    const skillId = ctx.db.normalizeId("skills", a.skillId);
+    const skill = skillId ? await ctx.db.get(skillId) : null;
+    if (!skill) throw new OneBaseError("الأداة غير موجودة");
+    const runId = await ctx.db.insert("toolRuns", {
+      userId: a.userId,
+      skillId: skill._id,
+      skillName: skill.name,
+      tool: a.tool,
+      version: a.version,
+      codeHash: a.codeHash,
+      ...(a.threadId ? { threadId: a.threadId } : {}),
+      state: "open",
+      tokenHash: a.tokenHash,
+      expiresAt: a.expiresAt,
+      ctx: a.ctx,
+      calls: [],
+      pending: [],
+      autoRuns: [],
+      startedAt: Date.now(),
+    });
+    await ctx.db.patch(skill._id, { uses: skill.uses + 1 });
+    return runId as string;
+  },
+});
+
+/** The run behind a bridge token, if it may still call: open, in time, under the call limit, its user still active. */
+export const useToken = internalMutation({
+  args: { tokenHash: v.string() },
+  handler: async (ctx, { tokenHash }) => {
+    const run = await ctx.db.query("toolRuns").withIndex("by_token", (q) => q.eq("tokenHash", tokenHash)).first();
+    if (!run || run.state !== "open" || Date.now() > run.expiresAt) return { error: "انتهى هذا التشغيل" };
+    if (run.calls.length >= BRIDGE_MAX.calls) return { error: `بلغ التشغيل حدّ الاستدعاءات (${BRIDGE_MAX.calls})` };
+    // Stopping an agent or disabling a person stops their running tool at once (rule 7).
+    if (run.ctx.asAgent ? "error" in (await resolveMemberAgent(ctx, run.userId)) : !(await actorFor(ctx, run.userId))) return { error: "لم يعد من شغّل الأداة قادراً على العمل" };
+    return { run: { _id: run._id as string, userId: run.userId, threadId: run.threadId, ctx: run.ctx, pending: run.pending.length, autoRuns: run.autoRuns.length, label: `${run.skillName}/${run.tool}`, version: run.version } };
+  },
+});
+
+const outcomeV = v.union(v.literal("ran"), v.literal("refused"), v.literal("needs_approval"), v.literal("error"));
+
+/** One call, as decided: kept on the run (what it read counts for its later writes) and audited. */
+export const record = internalMutation({
+  args: {
+    runId: v.id("toolRuns"),
+    op: v.string(),
+    tool: v.string(),
+    outcome: outcomeV,
+    detail: v.optional(v.string()),
+    read: v.optional(v.array(v.string())),
+    pending: v.optional(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.number(), approvalSpaceId: v.optional(v.string()) })),
+    autoRun: v.optional(v.any()),
+  },
+  handler: async (ctx, a) => {
+    const run = await ctx.db.get(a.runId);
+    if (!run) return;
+    const read = a.read?.length ? { ...run.ctx.read, spaceIds: [...new Set([...run.ctx.read.spaceIds, ...a.read])] } : run.ctx.read;
+    await ctx.db.patch(run._id, {
+      calls: [...run.calls, { op: a.op, tool: a.tool, outcome: a.outcome, ...(a.detail ? { detail: a.detail.slice(0, 300) } : {}), at: Date.now() }],
+      ctx: { ...run.ctx, read },
+      ...(a.pending ? { pending: [...run.pending, a.pending] } : {}),
+      ...(a.autoRun ? { autoRuns: [...run.autoRuns, a.autoRun] } : {}),
+    });
+    await writeAudit(ctx, {
+      userId: run.userId,
+      action: "tool.call",
+      resourceType: "toolRun",
+      resourceId: run._id,
+      detail: { tool: `${run.skillName}/${run.tool}`, version: run.version, op: a.op, call: a.tool, outcome: a.outcome, ...(a.detail ? { reason: a.detail.slice(0, 200) } : {}) },
+    });
+  },
+});
+
+/** The run is over: its token stops working now; what it asked for comes back to the turn. */
+export const finish = internalMutation({
+  args: { runId: v.id("toolRuns"), ok: v.boolean(), error: v.optional(v.string()) },
+  handler: async (ctx, { runId, ok, error }) => {
+    const run = await ctx.db.get(runId);
+    if (!run) return null;
+    await ctx.db.patch(run._id, { state: ok ? "done" : "failed", finishedAt: Date.now(), ok, ...(error ? { error: error.slice(0, 500) } : {}), tokenHash: `closed:${run._id}` });
+    await writeAudit(ctx, {
+      userId: run.userId,
+      action: "tool.run",
+      resourceType: "skill",
+      resourceId: run.skillId,
+      detail: { tool: `${run.skillName}/${run.tool}`, version: run.version, ok, calls: run.calls.length, refused: run.calls.filter((c) => c.outcome === "refused").length, pending: run.pending.length, ...(run.ctx.asAgent ? { agent: true } : {}) },
+    });
+    return { calls: run.calls, pending: run.pending, autoRuns: run.autoRuns, read: run.ctx.read.spaceIds };
+  },
+});
+
+// ---------------------------------------------------------------- the bridge
+
+type Call = { tool: string; args: Record<string, unknown> } | { error: string };
+
+/** What the script asked for, as the tool a person would call directly. Anything else is refused. */
+export function toToolCall(body: any): Call {
+  const b = body && typeof body === "object" ? body : {};
+  const obj = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
+  const id = b.id === undefined || b.id === null ? undefined : String(b.id);
+  switch (b.op) {
+    case "connect":
+      return { tool: "connect", args: { connector: String(b.connector ?? ""), tool: String(b.tool ?? ""), arguments: obj(b.arguments) } };
+    case "read":
+      if (b.kind === "list") return { tool: "read_list", args: { ...(id ? { listId: id } : {}), ...(obj(b.options).title ? { title: String(obj(b.options).title) } : {}) } };
+      if (b.kind === "file") return { tool: "read_file", args: { fileId: id ?? "", ...(obj(b.options).pages !== undefined ? { pages: String(obj(b.options).pages) } : {}) } };
+      return { error: `لا يُقرأ «${String(b.kind)}»: المتاح list و file` };
+    case "write": {
+      const d = obj(b.data);
+      if (b.kind === "list") {
+        const pick = ["add", "update", "remove", "addColumns"].filter((k) => d[k] !== undefined);
+        return { tool: "update_list", args: { listId: id ?? "", ...Object.fromEntries(pick.map((k) => [k, d[k]])) } };
+      }
+      if (b.kind === "output") {
+        const kind = String(d.kind ?? "markdown");
+        return { tool: "create_artifact", args: { title: String(d.title ?? ""), kind, ...(d.content !== undefined ? { content: d.content } : {}), ...(d.table !== undefined ? { table: d.table } : {}), ...(d.spaceId ? { spaceId: String(d.spaceId) } : {}) } };
+      }
+      return { error: `لا يُكتب «${String(b.kind)}»: المتاح list و output` };
+    }
+    default:
+      return { error: "استدعاء غير معروف: المتاح connect و read و write" };
+  }
+}
+
+type Reply = { status: "ok"; data: unknown } | { status: "refused"; reason: string } | { status: "needs_approval"; label: string; message: string } | { status: "error"; error: string };
+
+export const bridgeCall = internalAction({
+  args: { tokenHash: v.string(), body: v.any() },
+  handler: async (ctx, { tokenHash, body }): Promise<Reply> => {
+    const u = await ctx.runMutation(internal.madeTools.useToken, { tokenHash });
+    if ("error" in u) return { status: "error", error: u.error! };
+    const run = u.run!;
+    const runId = run._id as Id<"toolRuns">;
+    const op = String(body?.op ?? "?").slice(0, 20);
+    const call = toToolCall(body);
+    const note = async (tool: string, outcome: "ran" | "refused" | "needs_approval" | "error", extra: { detail?: string; read?: string[]; pending?: any; autoRun?: any } = {}) =>
+      ctx.runMutation(internal.madeTools.record, { runId, op, tool, outcome, ...extra });
+    const refuse = async (tool: string, reason: string): Promise<Reply> => {
+      await note(tool, "refused", { detail: reason });
+      return { status: "refused", reason };
+    };
+    if ("error" in call) return await refuse(op, call.error);
+    const tool = getTool(call.tool) as AppTool;
+    // A made tool can do nothing its runner can't (rule 4): only a tool this turn may call.
+    if (!tool || !run.ctx.allowedTools.includes(call.tool)) return await refuse(call.tool, `الأداة ${call.tool} غير متاحة لمن يشغّل هذه الأداة`);
+    const check = checkToolArgs(tool, call.args);
+    if (check.problems.length) return await refuse(call.tool, check.problems.slice(0, 3).join("؛ "));
+    const args = check.args;
+    const tctx: ToolContext = {
+      ctx,
+      userId: run.userId,
+      scopeSpaceIds: run.ctx.scopeSpaceIds as Id<"spaces">[],
+      threadId: run.threadId,
+      agentId: run.ctx.agentId,
+      ...(run.ctx.sharedSpaceId ? { sharedSpaceId: run.ctx.sharedSpaceId as Id<"spaces"> } : {}),
+    };
+    // A read or a write, decided by code per call (a connector tool by the admin's permission).
+    let kind: "read" | "write" | { refused: string };
+    try {
+      kind = tool.classify ? await tool.classify(tctx, args) : tool.requiresConfirmation ? "write" : "read";
+    } catch (e) {
+      kind = { refused: e instanceof Error ? e.message : String(e) };
+    }
+    if (typeof kind === "object") return await refuse(call.tool, kind.refused);
+    try {
+      if (kind === "read") {
+        const out = await tool.run(tctx, args);
+        if (out.failed) return await refuse(call.tool, out.content);
+        await note(call.tool, "ran", { read: out.spaceIds ?? [] });
+        return { status: "ok", data: out.data ?? out.content };
+      }
+      // A write: the same tier rule as a direct call, with what this run (and its turn) read so far.
+      const landing: { res: Resolution; target: string | null } = await ctx.runQuery(internal.tiers.resolveWithTarget, {
+        userId: run.userId,
+        tool: tool.name,
+        args,
+        scopeSpaceIds: run.ctx.scopeSpaceIds,
+        threadId: run.threadId,
+        read: run.ctx.read,
+      });
+      if (typeof landing.res === "object") return await refuse(call.tool, landing.res.refused);
+      if (landing.res === 1 && autoRunEnabled() && !run.ctx.asAgent) {
+        if (run.autoRuns >= BRIDGE_MAX.autoRuns) return await refuse(call.tool, `بلغ التشغيل حدّ التغييرات (${BRIDGE_MAX.autoRuns})`);
+        const out = await tool.run({ ...tctx, approved: "auto" }, args);
+        if (out.failed) return await refuse(call.tool, out.content);
+        const autoRun = { tool: tool.name, label: tool.label, args, result: out.content, display: out.display, artifactIds: out.artifactIds ?? [], undo: out.undo ?? null, spaceIds: out.spaceIds ?? [] };
+        await note(call.tool, "ran", { autoRun: JSON.parse(JSON.stringify(autoRun)) });
+        return { status: "ok", data: out.data ?? out.content };
+      }
+      // Needs a person's «نفّذ» (or the agent's responsible person / the space's manager): not here.
+      if (run.pending >= BRIDGE_MAX.pending) return await refuse(call.tool, `بلغ التشغيل حدّ ما ينتظر الموافقة (${BRIDGE_MAX.pending})`);
+      const pending = { tool: tool.name, label: tool.label, args: JSON.parse(JSON.stringify(args)), tier: landing.res, ...(run.ctx.asAgent && landing.target ? { approvalSpaceId: landing.target } : {}) };
+      await note(call.tool, "needs_approval", { pending });
+      return { status: "needs_approval", label: tool.label.replace(/…$/, ""), message: "لم يُنفَّذ: يحتاج موافقة، ويُعرض بعد انتهاء التشغيل" };
+    } catch (e) {
+      const error = e instanceof Denied ? "غير موجود أو لا تملك صلاحيته" : e instanceof Error ? e.message : String(e);
+      await note(call.tool, "error", { detail: error });
+      return { status: "error", error };
+    }
+  },
+});
+
+// ---------------------------------------------------------------- the skill page
+
+/**
+ * A skill's made tools for its page: each declaration, the saved versions, and the last runs. Only
+ * the skill's owner, or (a space skill) someone who can read that space.
+ */
+export const details = query({
+  args: { skillId: v.string() },
+  handler: async (ctx, { skillId }) => {
+    const me = await requireActive(ctx);
+    const id = ctx.db.normalizeId("skills", skillId);
+    const s = id ? await ctx.db.get(id) : null;
+    if (!s) throw new Denied();
+    if (s.spaceId) await assertCan(ctx, me.userId, s.spaceId, "read");
+    else if (s.ownerId !== me.userId) throw new Denied();
+    const tools = ((s.files ?? []) as SkillFile[]).filter((f) => f.tool).map((f) => ({ file: f.name, ...(f.tool as ToolDecl) }));
+    const versions = (await ctx.db.query("skillVersions").withIndex("by_skill", (q) => q.eq("skillId", s._id)).collect())
+      .sort((a, b) => b.version - a.version)
+      .slice(0, 20);
+    const runs = await ctx.db.query("toolRuns").withIndex("by_skill", (q) => q.eq("skillId", s._id)).order("desc").take(s.spaceId ? 50 : 10);
+    // A space skill: only my own runs of it (what colleagues ran stays theirs).
+    const visible = (s.spaceId ? runs.filter((r) => r.userId === me.userId) : runs).slice(0, 10);
+    const names = new Map<string, string>();
+    for (const uid of new Set([...versions.map((x) => x.by), ...visible.map((r) => r.userId)])) {
+      const u = await ctx.db.get(uid as Id<"users">);
+      names.set(uid, (u as Doc<"users"> | null)?.name ?? (u as Doc<"users"> | null)?.email ?? "");
+    }
+    return {
+      version: s.version ?? 1,
+      tools,
+      versions: versions.map((x) => ({ version: x.version, at: x.at, by: names.get(x.by) ?? "", tools: (x.files as SkillFile[]).filter((f) => f.tool).map((f) => f.tool!.name) })),
+      runs: visible.map((r) => ({
+        at: r.startedAt,
+        tool: r.tool,
+        version: r.version,
+        state: r.state,
+        ok: r.ok ?? null,
+        by: names.get(r.userId) ?? "",
+        calls: r.calls.length,
+        refused: r.calls.filter((c) => c.outcome === "refused").length,
+        pending: r.pending.length,
+      })),
+    };
+  },
+});
+

@@ -3,8 +3,9 @@
 // in the editor each can be removed (saved with the skill as keepFiles).
 
 import { useState } from "react";
+import type { ToolDecl } from "./MadeTool";
 
-export type SkillFile = { name: string; kind: "script" | "example" | "reference"; content: string; inputs?: string[] };
+export type SkillFile = { name: string; kind: "script" | "example" | "reference"; content: string; inputs?: string[]; tool?: ToolDecl };
 
 const KIND = { script: "سكربت", example: "نموذج المخرج", reference: "مرجع" } as const;
 

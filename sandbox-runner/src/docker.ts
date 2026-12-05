@@ -13,6 +13,7 @@
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { checkBridge, openBridge } from "./bridge";
 import { effectiveLimits, type Config, type Limits } from "./config";
 
 export const MARKER = "@@ONESPACE_RESULT@@";
@@ -22,7 +23,8 @@ const LABEL = "onespace.sandbox=1";
 const STARTUP_GRACE_MS = 8_000;
 
 export type InputFile = { name: string; b64: string };
-export type RunRequest = { code: string; files?: InputFile[]; limits?: Partial<Limits> };
+/** `bridge`: the run may call OneSpace (not the network) through /bridge/bridge.sock (bridge.ts). */
+export type RunRequest = { code: string; files?: InputFile[]; limits?: Partial<Limits>; bridge?: { url: string; token: string } };
 export type OutputFile = { name: string; size: number; sha256: string; b64: string };
 export type RunResult = {
   ok: boolean;
@@ -181,6 +183,8 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
   if (req.code.length > 512 * 1024) throw new BadRequest("code is too long");
   const files = Array.isArray(req.files) ? req.files : [];
   if (files.length > 100) throw new BadRequest("too many input files");
+  const bridgeSpec = checkBridge(req.bridge);
+  if (typeof bridgeSpec === "string") throw new BadRequest(bridgeSpec);
   const limits = effectiveLimits(req.limits, cfg);
   const runtime = await resolveRuntime(cfg);
 
@@ -189,6 +193,7 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
   const name = `onespace-sbx-${crypto.randomUUID()}`;
   const started = Date.now();
   const base = { limits, runtime, image: cfg.image };
+  let bridge: Awaited<ReturnType<typeof openBridge>> | null = null;
   try {
     // Inputs and code: owned by the runner, world-readable (the container user only reads them).
     chmodSync(dir, 0o755);
@@ -211,6 +216,8 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
     writeFileSync(join(codeDir, "main.py"), req.code, { mode: 0o444 });
     chmodSync(inputDir, 0o555);
     chmodSync(codeDir, 0o555);
+    // The bridge: a unix socket in this run's own directory, mounted read-only. Still no network.
+    if (bridgeSpec) bridge = await openBridge(dir, bridgeSpec);
 
     const outputBytes = limits.outputMb * 1024 * 1024;
     const args = [
@@ -239,6 +246,7 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
       "--tmpfs", "/dev/shm:rw,nosuid,nodev,noexec,size=1m,mode=1777",
       "--mount", `type=bind,source=${inputDir},target=/input,readonly`,
       "--mount", `type=bind,source=${codeDir},target=/code,readonly`,
+      ...(bridge ? ["--mount", `type=bind,source=${bridge.dir},target=/bridge,readonly`] : []),
       "--env", `SANDBOX_TIMEOUT_MS=${limits.timeoutMs}`,
       "--env", `SANDBOX_OUTPUT_MAX=${outputBytes}`,
       "--env", `SANDBOX_EXPECT=${JSON.stringify(expectations(limits, runtime))}`,
@@ -323,6 +331,7 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
       ...base,
     };
   } finally {
+    await bridge?.close().catch(() => {});
     await docker(["rm", "-f", name]).catch(() => {});
     try {
       chmodSync(dir, 0o755);
