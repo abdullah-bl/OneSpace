@@ -189,14 +189,40 @@ section { padding-block: clamp(56px, 8vw, 96px); }
   font-variant-numeric: tabular-nums;
 }
 
-/* systems list */
-.systems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
-.system { display: flex; gap: 14px; padding-block: 18px; border-block-start: 1px solid var(--line); }
-.system .icon { flex: none; margin: 0; background: var(--surface); border: 1px solid var(--line); color: var(--ink); }
-.system h3 { font-size: 16px; font-weight: 700; }
-.system p { color: var(--muted); font-size: 15px; }
-.system .examples { color: var(--faint); font-size: 13px; margin-block-start: 4px; }
-@media (max-width: 760px) { .systems { grid-template-columns: 1fr; } }
+
+/* diagram: where OneSpace sits (inline SVG, generated; a wide and a narrow drawing) */
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: clamp(12px, 3vw, 28px); }
+.diagram svg { display: block; width: 100%; height: auto; max-width: 1000px; margin-inline: auto; }
+.diagram .dg-narrow { display: none; max-width: 420px; }
+@media (max-width: 680px) {
+  .diagram .dg-wide { display: none; }
+  .diagram .dg-narrow { display: block; }
+}
+.diagram figcaption { color: var(--faint); font-size: 13px; margin-block-start: 16px; max-width: 80ch; }
+.diagram text { font-family: var(--font-sans); fill: var(--ink); }
+.dg-t { font-size: 13px; font-weight: 500; }
+.dg-s { font-size: 11.5px; fill: var(--muted) !important; }
+.dg-h { font-family: var(--font-display) !important; font-size: 14px; font-weight: 600; }
+.dg-big { font-size: 22px; }
+.dg-ink { fill: var(--ink) !important; }
+.dg-on-dark { fill: #fff !important; }
+.dg-on-dark.dg-s { fill: #cfcfcf !important; }
+.dg-on-primary { fill: var(--primary-ink) !important; }
+.dg-warn { fill: var(--warning) !important; }
+.dg-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+.dg-pill { fill: var(--sunken); stroke: var(--line); }
+.dg-box-soon { fill: transparent; stroke: var(--control); stroke-dasharray: 5 4; }
+.dg-sso { fill: var(--primary); }
+.dg-center { fill: var(--ink); }
+.dg-line { fill: none; stroke: var(--primary); stroke-width: 1.6; }
+.dg-soon-line { stroke: var(--faint); stroke-dasharray: 5 4; }
+.dg-head { fill: var(--primary); }
+.dg-head-soon { fill: var(--faint); }
+
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 32px; margin: 32px 0 0; }
+.facts dt { font-weight: 700; margin-block-end: 4px; }
+.facts dd { margin: 0; color: var(--muted); font-size: 15px; }
+@media (max-width: 860px) { .facts { grid-template-columns: 1fr; } }
 
 /* security: list with checks + a table of roles */
 .security-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 64px); align-items: start; }
