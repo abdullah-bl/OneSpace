@@ -17,6 +17,7 @@ import { ProvidersView } from "./ProvidersView";
 import { SourcesView } from "./SourcesView";
 import { ToolsView } from "./ToolsView";
 import { SyncView } from "./SyncView";
+import { OperationsView } from "./OperationsView";
 
 type Page = { key: string; label: string; icon: IconName; hint: string; adminOnly?: boolean };
 // label/hint are getters: worded in the current language when read (no t() at import time).
@@ -49,6 +50,7 @@ const GROUPS: { title: string; pages: Page[] }[] = [
   ]),
   group("adminConsole.group.ai", [
     page("agents", "adminConsole.page.agents", "adminConsole.hint.agents", "bot"),
+    page("operations", "ops.page", "ops.hint", "clock"),
     page("tools", "adminConsole.page.tools", "adminConsole.hint.tools", "code"),
     page("providers", "adminConsole.page.providers", "adminConsole.hint.providers", "chip"),
     page("sources", "adminConsole.page.sources", "adminConsole.hint.sources", "database"),
@@ -68,6 +70,7 @@ export function AdminConsole({ page, isAdmin, spaces, go }: { page: string; isAd
   else if (current.key === "users") body = <UsersAdmin />;
   else if (current.key === "spaces") body = <SpacesAdmin />;
   else if (current.key === "agents") body = <AgentsView spaces={spaces} />;
+  else if (current.key === "operations") body = <OperationsView />;
   else if (current.key === "levels") body = <LevelsView />;
   else if (current.key === "providers") body = <ProvidersView />;
   else if (current.key === "tools") body = <ToolsView />;

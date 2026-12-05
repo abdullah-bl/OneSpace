@@ -20,9 +20,11 @@
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { actorFor, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, requireActive, taskRoleAllows, type Actor, type SpaceRole } from "./access";
-import { wakeForTask } from "./agentMembers";
-import { workDepth } from "./triggers";
+import { actorFor, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, requireActive, roleAllows, taskRoleAllows, type Actor, type SpaceRole } from "./access";
+import { memberAgentOf, wakeForTask } from "./agentMembers";
+import { MAX_DEPTH, workDepth } from "./triggers";
+import { replyArrived } from "./lasting";
+import { waitShape } from "./lib/waiting";
 import { writeAudit } from "./audit";
 import { notify, type NotifyKind } from "./notifications";
 import { arabic, msg, type Msg } from "./lib/say";
@@ -113,7 +115,7 @@ async function linkTarget(ctx: Ctx, type: LinkType, id: string): Promise<{ space
 
 type Assignee = { userId: Id<"users">; name: string | null; active: boolean };
 
-function summary(task: Doc<"tasks">, extra: { spaceName: string; assignees: Assignee[]; isAssignee: boolean; canManage: boolean; canComment: boolean }) {
+function summary(task: Doc<"tasks">, extra: { spaceName: string; assignees: Assignee[]; isAssignee: boolean; canManage: boolean; canComment: boolean; wait: ReturnType<typeof waitShape> | null }) {
   return {
     _id: task._id,
     spaceId: task.spaceId,
@@ -128,6 +130,8 @@ function summary(task: Doc<"tasks">, extra: { spaceName: string; assignees: Assi
     linkCount: task.links.length,
     nextStatuses: nextStatuses(task.status, extra.isAssignee, extra.canManage),
     canAttach: (extra.isAssignee || extra.canManage) && task.status !== "done",
+    // plans/21 §4: an agent's task with no turn for a long while (lasting.stuckTick flags it once).
+    stuck: !!task.stuckAt && !task.waiting && task.status !== "done",
     ...extra,
   };
 }
@@ -147,6 +151,8 @@ async function shapeMany(ctx: Ctx, me: Actor, rows: { task: Doc<"tasks">; space:
         isAssignee: assigneesOf(task).includes(me.userId) && canBeAssignee(role),
         canManage: taskRoleAllows(role, "manage"),
         canComment: taskRoleAllows(role, "comment"),
+        // plans/21 §4: what the agent working on it waits for (a reply, a date, an event).
+        wait: task.waiting ? waitShape(task.waiting, task.waiting.askedOf ? await nameOf(ctx, names, task.waiting.askedOf) : null) : null,
       }),
     );
   }
@@ -335,11 +341,35 @@ export const create = mutation({
 
 type CreateArgs = { spaceId: Id<"spaces">; title: string; body?: string; assigneeIds?: Id<"users">[]; assigneeId?: Id<"users">; due?: number; priority?: Doc<"tasks">["priority"] };
 
+/** A shared space a member agent writes in (member role), for a task it hands to another agent. */
+async function agentSpace(ctx: Ctx, me: Actor, spaceId: Id<"spaces"> | string) {
+  const access = await assertTaskCan(ctx, me.userId, spaceId, "view");
+  if (!roleAllows(access.role, "write")) throw new OneBaseError("لا يسند الوكيل مهمة إلا في مساحة هو عضو فيها");
+  return access;
+}
+
+/**
+ * What an agent may hand on: only to other member agents (members of the space, checked by
+ * requireAssignable), and only while its chain of agent-made work is under the depth limit
+ * (triggers.MAX_DEPTH). Asking a person is ask_person, not a task.
+ */
+async function requireAgentHandoff(ctx: Ctx, me: Actor, space: Doc<"spaces">, assigneeIds: Id<"users">[]) {
+  for (const id of assigneeIds) {
+    if (id === me.userId) throw new OneBaseError("لا يسند الوكيل مهمة إلى نفسه");
+    if (!isAgentUser(await ctx.db.get(id)) || !(await memberAgentOf(ctx, id))) throw new OneBaseError(`يسند الوكيل المهام إلى وكلاء أعضاء في «${space.name}» فقط؛ لسؤال شخص استخدم ask_person`);
+  }
+  if ((await workDepth(ctx, me.userId)) >= MAX_DEPTH) throw new OneBaseError(`بلغت سلسلة العمل بين الوكلاء حدّها (${MAX_DEPTH})؛ أبلغ المسؤول بدل إسناد مهمة جديدة`);
+}
+
 /** A new task in a shared space, by its manager (the screen and the create_task tool). */
 async function createAs(ctx: MutationCtx, me: Actor, { spaceId, title, body, assigneeIds: picked, assigneeId, due, priority }: CreateArgs) {
   {
-    const { space } = await assertTaskCan(ctx, me.userId, spaceId, "manage");
+    // plans/21 §3 (another agent): a member agent hands work to another member agent of a space both
+    // write in; a person's task is created by the space's manager, as on the screen.
+    const agent = isAgentUser(me.user);
+    const { space } = agent ? await agentSpace(ctx, me, spaceId) : await assertTaskCan(ctx, me.userId, spaceId, "manage");
     const assigneeIds = await requireAssignable(ctx, space, { assigneeIds: picked, assigneeId });
+    if (agent) await requireAgentHandoff(ctx, me, space, assigneeIds);
     const now = Date.now();
     const t = cleanTitle(title);
     const taskId = await ctx.db.insert("tasks", {
@@ -436,7 +466,7 @@ async function setStatusAs(ctx: MutationCtx, me: Actor, { taskId, status }: { ta
       throw new OneBaseError("لا يمكنك نقل المهمة إلى هذه الحالة");
     }
     const now = Date.now();
-    await ctx.db.patch(task._id, { status, updatedAt: now, closedAt: status === "done" ? now : undefined });
+    await ctx.db.patch(task._id, { status, updatedAt: now, closedAt: status === "done" ? now : undefined, ...(status === "done" ? { waiting: undefined, waitOn: undefined, waitUntil: undefined } : {}) });
     if (status === "review") {
       await notifyMany(ctx, me, space, task, await managersOf(ctx, space._id), "task.review", msg("note.taskReview", { title: task.title }), msg("note.sentForReview", { who: who(me), space: space.name }));
     } else if (status === "done") {
@@ -526,6 +556,8 @@ async function commentAs(ctx: MutationCtx, me: Actor, { taskId, body, mentions }
     }
     const others = [...assigneesOf(task), ...(await managersOf(ctx, space._id))].filter((u) => !mentioned.has(u));
     await notifyMany(ctx, me, space, task, others, "task.comment", msg("note.taskComment", { who: who(me), title: task.title }), preview);
+    // plans/21 §4: the answer to a member agent's question wakes it on this task.
+    await replyArrived(ctx, task, me, text);
     return id;
   }
 }
@@ -624,6 +656,17 @@ async function managedSpaces(ctx: Ctx, me: Actor, scopeSpaceIds: string[]) {
   return out;
 }
 
+/** plans/21: the shared spaces in the turn's scope where a member agent writes (member role). */
+async function agentSpaces(ctx: Ctx, me: Actor, scopeSpaceIds: string[]) {
+  const out: Doc<"spaces">[] = [];
+  for (const sid of scopeSpaceIds) {
+    try {
+      out.push((await agentSpace(ctx, me, sid)).space);
+    } catch {}
+  }
+  return out;
+}
+
 /** Tasks in the turn's scope this person can see (any role in their space). */
 async function visibleTasks(ctx: Ctx, me: Actor, scopeSpaceIds: string[]) {
   const out: { task: Doc<"tasks">; space: Doc<"spaces"> }[] = [];
@@ -671,8 +714,9 @@ export async function checkTaskCall(ctx: Ctx, c: ToolCall): Promise<TaskPlan> {
   if (!me) throw new Denied();
   const a = c.args ?? {};
   if (c.tool === "create_task") {
-    const spaces = await managedSpaces(ctx, me, c.scopeSpaceIds);
-    if (!spaces.length) throw new OneBaseError("لا تدير أي مساحة مشتركة هنا؛ المهام ينشئها ويسندها مدير المساحة");
+    const agent = isAgentUser(me.user);
+    const spaces = agent ? await agentSpaces(ctx, me, c.scopeSpaceIds) : await managedSpaces(ctx, me, c.scopeSpaceIds);
+    if (!spaces.length) throw new OneBaseError(agent ? "لست عضواً في مساحة مشتركة هنا تسند فيها مهمة" : "لا تدير أي مساحة مشتركة هنا؛ المهام ينشئها ويسندها مدير المساحة");
     const space = a.space
       ? pickOne(spaces, String(a.space), (x) => x._id, (x) => x.name, "مساحة تديرها")
       : spaces.find((x) => x._id === c.chatSpaceId) ?? (spaces.length === 1 ? spaces[0]! : null);
@@ -680,6 +724,7 @@ export async function checkTaskCall(ctx: Ctx, c: ToolCall): Promise<TaskPlan> {
     const title = cleanTitle(String(a.title ?? ""));
     const people = await peopleIn(ctx, space, a.assignees);
     if (people.length > MAX_ASSIGNEES) throw new OneBaseError(`لا تُسند المهمة لأكثر من ${MAX_ASSIGNEES} شخصاً`);
+    if (agent) await requireAgentHandoff(ctx, me, space, people.map((p) => p.userId));
     const due = parseDue(a.due) ?? undefined;
     const priority = PRIORITIES.includes(a.priority) ? (a.priority as Doc<"tasks">["priority"]) : "normal";
     const lines = [msg("taskLine.in", { space: space.name }), msg("taskLine.to", { people: names(people) }), ...(due ? [msg("taskLine.due", { due: day(due) })] : []), msg("taskLine.priority", { priority: priorityMsg(priority) })];

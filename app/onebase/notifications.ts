@@ -26,7 +26,9 @@ export type NotifyKind =
   | "chat.shared"
   | "chat.handoff"
   | "agent.waiting"
-  | "agent.skipped";
+  | "agent.skipped"
+  | "agent.question"
+  | "agent.stuck";
 
 /** Publishes one notification to `userId`. Internal helper; callers decide who may receive it. */
 export async function notify(

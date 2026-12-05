@@ -110,5 +110,7 @@ export const agentsTables = {
   })
     .index("by_thread", ["threadId", "createdAt"])
     .index("by_message", ["messageId"])
-    .index("by_agent_state", ["asAgent", "state"]),
+    .index("by_agent_state", ["asAgent", "state"])
+    // «التشغيل» (lasting.ts): a member agent's actions today, allowed or asked.
+    .index("by_user", ["userId", "createdAt"]),
 };

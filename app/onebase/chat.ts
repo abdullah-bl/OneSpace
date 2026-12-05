@@ -39,7 +39,7 @@ export { makingRequest };
 import { writeAudit } from "./audit";
 import { langOf, type Lang } from "./account";
 import { searchDocuments, type Hit } from "./search";
-import { MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
+import { AGENT_TASK_TOOLS, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
 
 /** Tools that answer about the asker alone: not offered in a chat the space's members read (plans/14). */
 const SHARED_CHAT_BLOCKED = new Set(["my_records"]);
@@ -66,6 +66,8 @@ const envNum = (k: string, d: number) => {
   return Number.isFinite(n) && n > 0 ? n : d;
 };
 
+/** A tool run that became a card waiting for a person (not refused). */
+const WAITING_SUMMARY = "بانتظار تأكيد المستخدم";
 export const ABSTAIN_TEXT = "لم أجد هذا في المستندات المتاحة لك.";
 const ABSTAIN_RE = /لم\s*(أ|ا)جد|لا\s*(أ|ا)علم|لا\s*تتوفر|غير\s*متوفر|لا\s*تحتوي\s*المصادر|لا\s*تذكر\s*المصادر/;
 /** A proposed write action can be confirmed for this long (PROPOSAL_TTL_MS overrides, e.g. in tests). */
@@ -1297,7 +1299,10 @@ export const turnContext = internalQuery({
     if (asAgent)
       context.push(
         `أنت «${agent.config.name}»، وكيل عضو في مساحة العمل، وتعمل باسمك أنت لا باسم أحد. ترى فقط المساحات التي أُضفت إليها. ` +
-          "ما فوّضه لك مدير النظام يُنفَّذ مباشرة حين تستدعي أداته؛ وكل إنشاء أو تعديل غيره يُعرض على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولا يُنفَّذ قبل ذلك. اطلب ما تحتاجه بالأداة المناسبة، ونتيجة كل استدعاء تخبرك هل نُفّذ أم ينتظر الموافقة.",
+          "ما فوّضه لك مدير النظام يُنفَّذ مباشرة حين تستدعي أداته؛ وكل إنشاء أو تعديل غيره يُعرض على المسؤول عنك أو على مدير المساحة ليوافق عليه، ولا يُنفَّذ قبل ذلك. اطلب ما تحتاجه بالأداة المناسبة، ونتيجة كل استدعاء تخبرك هل نُفّذ أم ينتظر الموافقة." +
+          (meta.taskId
+            ? " تعمل على مهمة تبقى حتى تُغلق: إن احتجت جواباً من شخص فاسأله بأداة ask_person، وإن كان عليك انتظار موعد أو حدث فاستخدم wait_until، ثم أنهِ ردّك؛ ستعود إلى هذه المهمة نفسها حين يصل الرد أو يحين الموعد أو يقع الحدث. ولتسليم عمل لوكيل آخر أنشئ له مهمة بأداة create_task."
+            : ""),
       );
     // Skills (plans/09 §2): one line each, mine and the chat's space's; use_skill loads one.
     if (!meta.test) {
@@ -1384,7 +1389,13 @@ export const turnContext = internalQuery({
         draft: agent.draft,
         name: agent.config.name,
         instructions: agent.config.instructions,
-        allowedTools: [...levelTools(level, agentTools(agent.config)).filter((t) => !(shared && SHARED_CHAT_BLOCKED.has(t))), ...(memory ? MEMORY_TOOLS : []), ...PERSONAL_TOOLS.filter((t) => shared || t !== "notify_colleague")],
+        allowedTools: [
+          ...levelTools(level, agentTools(agent.config)).filter((t) => !(shared && SHARED_CHAT_BLOCKED.has(t))),
+          ...(memory ? MEMORY_TOOLS : []),
+          ...PERSONAL_TOOLS.filter((t) => shared || t !== "notify_colleague"),
+          // plans/21 §4: a member agent working on a task may ask a person and wait (lasting.ts).
+          ...(asAgent && meta.taskId ? AGENT_TASK_TOOLS : []),
+        ],
         modelRole,
         maxSteps: agent.config.maxSteps,
         grounding: groundingOf(agent.config),
@@ -1639,7 +1650,9 @@ export const finishTurn = internalMutation({
         await writeAudit(ctx, { userId: turn.userId, action: "ai.autorun", resourceType: "proposal", resourceId: proposalId, spaceId: spaceId ?? undefined, detail: { tool: r.tool, tier: 1, agentId: turn.agentId ?? null, ...(r.rule ? { rule: r.rule.id, ruleText: ruleText(r.rule) } : {}) } });
       }
     }
-    await ctx.db.patch(a.turnId, { state: "done", messageId, finishedAt: now, label: undefined, ...(a.decisions?.length ? { decisions: a.decisions } : {}) });
+    // plans/21 «التشغيل»: what a member agent was refused in this turn (a write waiting for a person is not refused).
+    const refusedCalls = turn.asAgent ? a.toolRuns.filter((t) => !t.ok && t.summary !== WAITING_SUMMARY).length : 0;
+    await ctx.db.patch(a.turnId, { state: "done", messageId, finishedAt: now, label: undefined, ...(a.decisions?.length ? { decisions: a.decisions } : {}), ...(refusedCalls ? { refused: refusedCalls } : {}) });
     // plans/12: check the citations once the answer is shown (marks appear when it finishes, like the title).
     if (a.citations.length && !a.abstained) await ctx.scheduler.runAfter(0, internal.decisions.checkCitations, { messageId, turnId: a.turnId, text: a.text, ...(a.question ? { question: a.question } : {}) });
     // Audit (plans/02): who asked, with which agent, which spaces' content entered the answer,
@@ -2310,7 +2323,7 @@ export const runTurn = internalAction({
             content = c.asAgent
               ? agentWaits(p.askWhy === "outside" ? "بدأ هذا العمل من محتوى خارجي، وما لا يمكن التراجع عنه ينتظر موافقة" : undefined)
               : "عُرض هذا الإجراء على المستخدم ليؤكده بزر «نفّذ»، ولم يُنفَّذ بعد. أخبره بجملة أو جملتين بما سيحدث إن أكّده، بصيغة المستقبل. لا تصف ناتجه ولا محتواه كأنه موجود (لا «الملف يحتوي…» ولا «أنشأت…»)، فقد لا يُنفَّذ أو يفشل.";
-            toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: "بانتظار تأكيد المستخدم" });
+            toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: WAITING_SUMMARY });
           } else if (p.kind === "auto") {
             if (tool!.name === "run_analysis" && sandboxRuns >= MAX_SANDBOX_RUNS) {
               content = `بلغت هذه الإجابة حدّ التشغيلات (${MAX_SANDBOX_RUNS}). أجب بما لديك.`;
@@ -2328,7 +2341,7 @@ export const runTurn = internalAction({
               if (claimed && "ask" in claimed) {
                 proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) });
                 content = agentWaits(claimed.ask);
-                toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: "بانتظار تأكيد المستخدم" });
+                toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: WAITING_SUMMARY });
                 messages.push({ role: "tool", tool_call_id: tc.id, content });
                 continue;
               }

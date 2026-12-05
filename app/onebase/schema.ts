@@ -163,8 +163,33 @@ export default defineSchema({
     scheduleId: v.optional(v.id("schedules")),
     depth: v.optional(v.number()),
     fromOutside: v.optional(v.boolean()),
+    // plans/21 §4 (lasting work, lasting.ts): the agent working on it waits for a person's reply to
+    // its question, a date, or an event in the space (the trigger shapes). That reply, date or event
+    // queues its next turn in the task's thread. `waitOn` ("reply" | "date" | "event:<kind>") and
+    // `waitUntil` copy the kind and the date to the top level so the cron and the event hook find
+    // waiting tasks by index.
+    waiting: v.optional(
+      v.object({
+        kind: v.union(v.literal("reply"), v.literal("date"), v.literal("event")),
+        agentUserId: v.id("users"),
+        askedOf: v.optional(v.id("users")), // reply: the person asked
+        commentId: v.optional(v.id("taskComments")), // reply: the question
+        until: v.optional(v.number()), // date
+        event: v.optional(v.object({ kind: v.string(), listId: v.optional(v.id("lists")), column: v.optional(v.string()), value: v.optional(v.string()) })),
+        note: v.optional(v.string()), // what it waits for, in its own words (shown on the card)
+        since: v.number(),
+      }),
+    ),
+    waitOn: v.optional(v.string()),
+    waitUntil: v.optional(v.number()),
+    // When a member agent's turn last started on it, and when the stuck check flagged it (once,
+    // cleared by the next turn): «التشغيل» and the stuck notification read these.
+    agentAt: v.optional(v.number()),
+    stuckAt: v.optional(v.number()),
   })
-    .index("by_space", ["spaceId"]),
+    .index("by_space", ["spaceId"])
+    .index("by_wait_until", ["waitUntil"])
+    .index("by_space_wait", ["spaceId", "waitOn"]),
 
   taskComments: defineTable({
     taskId: v.id("tasks"),
@@ -693,6 +718,8 @@ export default defineSchema({
     // plans/21 §2: started from outside content (an incoming call or message, an event: triggers set
     // it). The agent's delegation then asks for anything without «تراجع», even under an allow.
     fromOutside: v.optional(v.boolean()),
+    // plans/21 «التشغيل»: a member agent's calls refused in this turn (by its delegation, its role or a connector).
+    refused: v.optional(v.number()),
     steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))), // live step timeline (plans/07 §D)
     // Decision-model calls for this turn (plans/12): kind, time, the output or why code decided.
     decisions: v.optional(v.array(v.object({ kind: v.string(), ms: v.number(), ok: v.boolean(), why: v.optional(v.string()), out: v.optional(v.any()) }))),

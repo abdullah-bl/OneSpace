@@ -241,4 +241,10 @@ export const tasksAr = {
   "schedules.note": "بتوقيت الرياض. تُفحص صلاحياتك في كل تشغيل، وإن فقدت الوصول تتوقف ويصلك إشعار بالسبب.",
   "schedules.save": "حفظ",
   "schedules.schedule": "جدولة",
+  "tasks.wait.reply": "ينتظر ردّ {name}",
+  "tasks.wait.date": "ينتظر حتى {date}",
+  "tasks.wait.event": "ينتظر حدثاً في المساحة",
+  "tasks.wait.fact": "الوكيل",
+  "tasks.stuck": "متوقفة",
+  "tasks.stuckHint": "لم يعمل عليها الوكيل منذ مدة ولا ينتظر شيئاً",
 } as const;
