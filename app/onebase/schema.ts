@@ -379,6 +379,29 @@ export default defineSchema({
     at: v.number(),
   }).index("by_user", ["userId", "at"]),
 
+  // ---- plans/23 step 4: a sandbox session per chat and person (the runner keeps the container) ----
+  // What the app knows of a runner session, so it can send only the files the session lacks, tell
+  // the model when the session restarted, and end the sessions a change of access makes stale. The
+  // key is the opaque hash the runner sees (lib/sandboxSessionKey.ts); nothing here is sent to it.
+  sandboxSessions: defineTable({
+    key: v.string(),
+    userId: v.id("users"),
+    threadId: v.optional(v.string()),
+    taskId: v.optional(v.string()),
+    /** Spaces whose files this session loaded since it (re)started: what it holds came from them. */
+    spaceIds: v.array(v.id("spaces")),
+    /** The files the runner said the session holds in /input after the last run (with the stored bytes they came from). */
+    files: v.array(v.object({ name: v.string(), sha256: v.string(), storageId: v.optional(v.string()) })),
+    runs: v.number(),
+    startedAt: v.number(),
+    lastRunAt: v.number(),
+    /** The last run ended the session (timeout, out of memory…), or the app ended it: the next run is new. */
+    ended: v.optional(v.string()),
+  })
+    .index("by_key", ["key"])
+    .index("by_user", ["userId"])
+    .index("by_thread", ["threadId"]),
+
   // ---- Phase 5: sandbox runs ----
 
   // Every sandbox execution: what ran, on which inputs (hashes),

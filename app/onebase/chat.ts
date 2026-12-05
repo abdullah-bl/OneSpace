@@ -66,6 +66,7 @@ import { exportTarget } from "./tools/export_document";
 import { autoRunEnabled, type Resolution, type Tier } from "./tiers";
 import { deleteArtifactRows, outputIndex, readableArtifact, requireActor, staleMsg, updateArtifact } from "./artifacts";
 import { deleteFileRows } from "./files";
+import { endSessions } from "./sandboxSessions";
 import { listIndex, undoLists } from "./lists";
 import { ownSkill, skillFilesText, skillIndex, undoSkills, type SkillFile } from "./skills";
 
@@ -663,6 +664,8 @@ export const deleteThread = mutation({
     for (const t of await ctx.db.query("turns").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect()) await ctx.db.delete(t._id);
     for (const p of await ctx.db.query("proposals").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect()) await ctx.db.delete(p._id);
     await ctx.db.delete(meta._id);
+    // plans/23: its sandbox sessions (every person who ran code in it) end with it.
+    await endSessions(ctx, { threadId }, "chatDeleted");
   },
 });
 

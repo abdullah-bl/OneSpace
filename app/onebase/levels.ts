@@ -9,6 +9,7 @@ import { mutation, query } from "./_generated/server";
 import { Denied, requireActive, requireAdmin, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { keyed, msg } from "./lib/say";
+import { endSessions } from "./sandboxSessions";
 import { asLevel, levelOf, levelSource, MAX_SUBAGENTS, usedToday } from "./lib/levels";
 import { COMPANION_TOOLS, currentToolName, tools as registry } from "./tools";
 
@@ -146,6 +147,7 @@ export const assign = mutation({
     for (const a of await ctx.db.query("levelAssignments").withIndex("by_user", (q) => q.eq("userId", uid)).collect()) await ctx.db.delete(a._id);
     if (lid) await ctx.db.insert("levelAssignments", { userId: uid, levelId: lid, by: me.userId, at: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "level.assign", resourceType: "user", resourceId: uid, detail: { levelId: lid } });
+    await endSessions(ctx, { userId: uid }, "levelChanged");
   },
 });
 

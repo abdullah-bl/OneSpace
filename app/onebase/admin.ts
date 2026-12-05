@@ -10,6 +10,7 @@ import { writeAudit } from "./audit";
 import { assignIdentifiers } from "./identifiers";
 import { seedStarters } from "./agents";
 import { keyed, msg } from "./lib/say";
+import { endSessions } from "./sandboxSessions";
 
 const wsRole = v.union(v.literal("admin"), v.literal("member"));
 
@@ -189,6 +190,7 @@ export const disable = mutation({
     await ctx.db.patch(userId, { status: "disabled" });
     await ctx.auth.endSessions(userId); // signed out everywhere at once, with this commit
     await writeAudit(ctx, { userId: me.userId, action: "user.disable", resourceType: "user", resourceId: userId, detail: { email: user.email ?? null } });
+    await endSessions(ctx, { userId }, "deactivated");
   },
 });
 
@@ -296,6 +298,8 @@ export const updateSpace = mutation({
     if (everyone !== undefined) changes.everyone = everyone;
     if (sensitive !== undefined) changes.sensitive = sensitive;
     await ctx.db.patch(spaceId, changes);
+    // plans/23: a session that loaded this space's files could save them anywhere; now they may not leave it.
+    if (sensitive === true && !space.sensitive) await endSessions(ctx, { spaceId }, "spaceSensitive");
     await writeAudit(ctx, {
       userId: me.userId,
       action: "space.update",

@@ -9,6 +9,7 @@ import { actorFor, assertCan, Denied, isAgentUser, readableSpaceIds, requireActi
 import { memberRole } from "./schema";
 import { writeAudit } from "./audit";
 import { keyed, msg } from "./lib/say";
+import { endSessions } from "./sandboxSessions";
 
 const AGENT_NOT_MANAGER = () => keyed(msg("srv.spaces.agentNotManager"));
 
@@ -136,6 +137,7 @@ export const setMemberRole = mutation({
     if (existing.role === "manager" && (await managerCount(ctx, spaceId)) <= 1) throw new OneBaseError(keyed(msg("srv.spaces.lastManager")));
     await ctx.db.patch(existing._id, { role });
     await writeAudit(ctx, { userId: me.userId, action: "member.role", resourceType: "user", resourceId: userId, spaceId, detail: { from: existing.role, role } });
+    await endSessions(ctx, { userId, spaceId }, "roleChanged");
   },
 });
 
@@ -148,5 +150,7 @@ export const removeMember = mutation({
     if (existing.role === "manager" && (await managerCount(ctx, spaceId)) <= 1) throw new OneBaseError(keyed(msg("srv.spaces.lastManager")));
     await ctx.db.delete(existing._id);
     await writeAudit(ctx, { userId: me.userId, action: "member.remove", resourceType: "user", resourceId: userId, spaceId, detail: { role: existing.role } });
+    // plans/23: what their sandbox sessions loaded from this space was read with access they no longer have.
+    await endSessions(ctx, { userId, spaceId }, "leftSpace");
   },
 });

@@ -30,4 +30,7 @@ export const sandboxAr = {
   "sandbox.gvisorRequiredRun": "تحليل الملفات متوقف: يشترط هذا الخادم gVisor وهو غير مثبّت. أبلغ مدير المنصة.",
   "sandbox.copy": "انسخ",
   "sandbox.copied": "نُسخ",
+  // plans/23 step 4: a chat's session started again (idle, age, a timeout…): what was in memory is gone.
+  "sandbox.sessionRestarted": "بدأت جلسة التحليل من جديد: المتغيرات والملفات المحمّلة من قبل لم تعد موجودة، فحمّلها مرة أخرى.",
+  "sandbox.sessionEndedByRun": "انتهت جلسة التحليل مع هذا التشغيل، والتشغيل التالي يبدأ جلسة جديدة.",
 } as const;
