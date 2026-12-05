@@ -124,6 +124,27 @@ export async function imagePresent(image: string): Promise<boolean> {
   return (await docker(["image", "inspect", "--format", "{{.Id}}", image])).code === 0;
 }
 
+/** What the run image says about itself (image/Dockerfile's labels). */
+export type ImageInfo = { version: number | null; features: string[] };
+
+/** Reads the run image's own version and features from its labels, not from its tag; null when the
+ *  image isn't there. An image built before the labels existed has neither: version null, no features. */
+export async function imageInfo(image: string): Promise<ImageInfo | null> {
+  const r = await docker(["image", "inspect", "--format", "{{json .Config.Labels}}", image]);
+  if (r.code !== 0) return null;
+  return parseImageLabels(r.stdout);
+}
+
+export function parseImageLabels(json: string): ImageInfo {
+  let labels: Record<string, unknown> = {};
+  try {
+    labels = JSON.parse(json.trim() || "null") ?? {};
+  } catch {}
+  const v = Number(labels["onespace.sandbox.version"]);
+  const features = String(labels["onespace.sandbox.features"] ?? "").split(/[\s,]+/).filter(Boolean);
+  return { version: Number.isInteger(v) && v > 0 ? v : null, features };
+}
+
 /** Removes containers left behind by a previous runner process (crash, kill -9). */
 export async function removeStaleContainers() {
   const r = await docker(["ps", "-aq", "--filter", `label=${LABEL}`]);

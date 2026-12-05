@@ -7,11 +7,11 @@ import { effectiveLimits, loadConfig } from "../src/config";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MARKER, RuntimeUnavailable, dockerAvailable, dockerEnv, expectations, imagePresent, resolveRuntime, safeInputName, setDockerHost } from "../src/docker";
-import { startServer } from "../src/server";
+import { MARKER, RuntimeUnavailable, dockerAvailable, dockerEnv, expectations, imagePresent, parseImageLabels, resolveRuntime, safeInputName, setDockerHost } from "../src/docker";
+import { RUNNER_PROTOCOL, startServer } from "../src/server";
 
 const SECRET = "test-secret-" + crypto.randomUUID();
-const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:5";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:6";
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
 const canRun = (await dockerAvailable()) && (await imagePresent(IMAGE));
@@ -91,6 +91,38 @@ describe.skipIf(!canRun)("HTTP service", () => {
     const none = await fetch(`${base}/run`, { method: "POST", body: "{}" });
     expect(none.status).toBe(401);
     expect((await run("")).status).toBe(400);
+  });
+  test("health says the runner's protocol and the image's own version, features and check", async () => {
+    const h: any = await (await fetch(`${base}/health`)).json();
+    expect(h.runner).toBe(RUNNER_PROTOCOL);
+    expect(typeof h.runtime).toBe("string");
+    // The image read from its labels (image/Dockerfile), not from its tag.
+    expect(h.imageVersion).toBeGreaterThanOrEqual(6);
+    expect(h.features).toEqual(expect.arrayContaining(["checks", "bridge"]));
+    expect(h.checks).toBe(true);
+    // Secret-free: nothing but these fields.
+    expect(Object.keys(h).sort()).toEqual(["checks", "docker", "features", "image", "imageVersion", "ok", "runner", "runtime"]);
+    expect(JSON.stringify(h)).not.toContain(SECRET);
+  });
+});
+
+describe("health without the container parts", () => {
+  test("image labels: version and features, and an image from before the labels", () => {
+    expect(parseImageLabels(`{"onespace.sandbox.version":"6","onespace.sandbox.features":"checks bridge"}`)).toEqual({ version: 6, features: ["checks", "bridge"] });
+    expect(parseImageLabels("null")).toEqual({ version: null, features: [] });
+    expect(parseImageLabels("{}")).toEqual({ version: null, features: [] });
+    expect(parseImageLabels(`{"onespace.sandbox.version":"x"}`)).toEqual({ version: null, features: [] });
+    expect(parseImageLabels("not json")).toEqual({ version: null, features: [] });
+  });
+  test("a runner whose image is missing still answers /health with its protocol", async () => {
+    const port = 30000 + Math.floor(Math.random() * 20000);
+    const srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: "onespace-sandbox:no-such-tag", SANDBOX_INSTANCE: `health-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
+    try {
+      const h: any = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+      expect(h).toMatchObject({ ok: false, image: false, runner: RUNNER_PROTOCOL, imageVersion: null, features: [], checks: false });
+    } finally {
+      srv.stop(true);
+    }
   });
 });
 

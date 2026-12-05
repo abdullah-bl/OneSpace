@@ -11,6 +11,7 @@ import { adminAr } from "./parts/admin.ar";
 import { agentsAr } from "./parts/agents.ar";
 import { serverAr } from "./parts/server.ar";
 import { connectorsAr } from "./parts/connectors.ar";
+import { sandboxAr } from "./parts/sandbox.ar";
 
 export const ar = {
   "app.name": "مساحة",
@@ -763,6 +764,7 @@ export const ar = {
   ...agentsAr,
   ...serverAr,
   ...connectorsAr,
+  ...sandboxAr,
 } as const;
 
 export type Key = keyof typeof ar;

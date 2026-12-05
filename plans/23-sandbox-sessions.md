@@ -1,6 +1,6 @@
 # 23 — The code sandbox: `python`, a session per chat, gVisor, and knowing when it's stale
 
-Status: proposal, 2026-12-06. Open decisions are marked **[decide]**.
+Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Step 1 (know when it's stale) built on `feat/sandbox-health`: runner protocol 1, image 6 (its version and features are labels the runner reads), `/health` reports both, «بيئة التحليل» on the admin overview, `run_tool` refuses up front on a runner without the bridge, and `docker compose up -d --build` builds the run image. Sessions therefore move to image 7.
 
 ## Why
 
@@ -45,7 +45,7 @@ How the products people compare us to do it (from what they have published):
 
 ## How it works in the runner
 
-- **Image 6.** `entry.py` gains a session mode: a loop that reads one cell at a time from a unix socket in the session's own folder, runs it with `exec` in one shared namespace, and writes back stdout, stderr, the error and which `/output` files changed. A run's time limit ends the whole session (SIGKILL on the container), never just the cell. **[decide]** our own loop, or `ipykernel` (more dependencies, but rich display and interrupt).
+- **Image 7** (6 is step 1's labels). `entry.py` gains a session mode: a loop that reads one cell at a time from a unix socket in the session's own folder, runs it with `exec` in one shared namespace, and writes back stdout, stderr, the error and which `/output` files changed. A run's time limit ends the whole session (SIGKILL on the container), never just the cell. **[decide]** our own loop, or `ipykernel` (more dependencies, but rich display and interrupt).
 - **Runner API.** `POST /sessions/:key/run` (same body and result as `/run`, plus `session`), `DELETE /sessions/:key`, `GET /sessions` (key, owner, age, idle, memory; no content). `/run` stays for one-shot runs. The key is an opaque hash made by the app; the runner never sees names.
 - **Isolation check per session.** `entry.py`'s kernel check runs when the session starts; a session that fails it never runs a cell.
 - **Restarts.** The runner keeps sessions in memory only. When the runner restarts, it ends every session container with its label (the per-instance label from `SANDBOX_INSTANCE`), and the next run says `session: "new"`.
@@ -62,7 +62,7 @@ How the products people compare us to do it (from what they have published):
 
 1. **Know when it's stale** (What 8, 9). Small, and it would have caught 2026-12-05.
 2. **gVisor** (What 6): the deploy files, `--host-uds=open`, the admin status. The container tests run under `runsc` when the host has it, and skip it otherwise.
-3. **Sessions in the runner** (image 6, the API, limits, eviction, restart cleanup).
+3. **Sessions in the runner** (image 7, the API, limits, eviction, restart cleanup).
 4. **Sessions in the app** (`run_analysis`, keys, ending sessions, audit, i18n).
 5. **`python`, and running apart from saving** (What 10, 11): the new name and arguments, `run_analysis` as an old name, the preview of unsaved outputs, `save` through delegation, the new tool description, i18n.
 6. **The warm pool** (What 7).
@@ -92,7 +92,7 @@ How the products people compare us to do it (from what they have published):
 ## Open decisions
 
 - **[decide]** Idle limit: 20 minutes, or longer for agents' tasks that wait.
-- **[decide]** Our own loop or `ipykernel` in image 6.
+- **[decide]** Our own loop or `ipykernel` in image 7.
 - **[decide]** Whether production refuses `runc` or only warns.
 - **[decide]** How long an unsaved output waits in the session before it is gone (with the session, or kept for the chat).
 - **[decide]** Whether an agent's task keeps one session for the whole task, including while it waits (`wait_until`), or starts a new one after each wait.
