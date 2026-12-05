@@ -3,7 +3,9 @@
 // asks before a run that needs the bridge). A fake runner answers /health; no Docker needed.
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { bridgeReady, EXPECTED_IMAGE, EXPECTED_RUNNER, forgetSandboxStatus, judgeHealth, sandboxStatus, UPDATE_COMMAND } from "../onebase/lib/sandboxHealth";
+import { bridgeReady, EXPECTED_IMAGE, EXPECTED_RUNNER, forgetSandboxStatus, GVISOR_DOC, judgeHealth, sandboxStatus, UPDATE_COMMAND } from "../onebase/lib/sandboxHealth";
+import { callSandbox, SandboxUnavailable } from "../onebase/lib/sandboxClient";
+import { unkey } from "../src/i18n/msg";
 import { arabic, msg, wordIn } from "../src/i18n/msg";
 
 const current = { ok: true, docker: true, image: true, runtime: "runsc", runner: EXPECTED_RUNNER, imageVersion: EXPECTED_IMAGE, features: ["checks", "bridge"], checks: true };
@@ -67,6 +69,35 @@ describe("judgeHealth", () => {
     expect(judgeHealth(current, { configured: false })).toMatchObject({ state: "unconfigured", bridge: false, runtime: null });
   });
 
+  test("gVisor required (SANDBOX_REQUIRE_GVISOR) but the runtime is runc: required but missing", () => {
+    const s = judgeHealth({ ...current, ok: false, runtime: "runc", requireGvisor: true, gvisor: null }, on);
+    expect(s).toMatchObject({ state: "gvisorMissing", requireGvisor: true, weak: true, runtime: "runc", gvisorBridge: null, doc: GVISOR_DOC });
+    // Even on an old image the missing gVisor is what stops runs.
+    expect(judgeHealth({ ...current, runtime: "runc", requireGvisor: true, imageVersion: EXPECTED_IMAGE - 1 }, on).state).toBe("gvisorMissing");
+    // Required and met.
+    expect(judgeHealth({ ...current, requireGvisor: true, gvisor: { bridge: true, hostUds: "open", by: "runtimeArgs" } }, on)).toMatchObject({ state: "working", requireGvisor: true, weak: false, gvisorBridge: true });
+    // Not reachable still wins: nothing is known about the runtime.
+    expect(judgeHealth({ ...current, ok: false, runtime: null, requireGvisor: true }, on).state).toBe("unreachable");
+  });
+
+  test("under gVisor: whether the made tools' connection gets through (--host-uds=open)", () => {
+    expect(judgeHealth({ ...current, gvisor: { bridge: false, hostUds: "none", by: "runtimeArgs" } }, on)).toMatchObject({ state: "working", weak: false, gvisorBridge: false });
+    expect(judgeHealth({ ...current, gvisor: { bridge: null, hostUds: null, by: "selfTest", error: "image missing" } }, on).gvisorBridge).toBeNull();
+    // A runner from before step 2 says nothing: not required, nothing known.
+    expect(judgeHealth(current, on)).toMatchObject({ requireGvisor: false, gvisorBridge: null });
+    // A gvisor field on a runc runtime is ignored.
+    expect(judgeHealth({ ...current, runtime: "runc", gvisor: { bridge: false } }, on).gvisorBridge).toBeNull();
+  });
+
+  test("the gVisor sentences name SETUP.md, in both languages", () => {
+    for (const key of ["sandbox.weakBody", "sandbox.gvisorMissingBody", "sandbox.gvisorNoBridge"] as const) {
+      const m = msg(key, { runtime: "runc", doc: GVISOR_DOC, flag: "--host-uds=open" });
+      expect(arabic(m)).toContain("deploy/SETUP.md");
+      expect(wordIn("en", m)).toContain("deploy/SETUP.md");
+    }
+    expect(wordIn("en", msg("sandbox.gvisorNoBridge", { flag: "--host-uds=open", doc: GVISOR_DOC }))).toContain("--host-uds=open");
+  });
+
   test("the out-of-date sentence names the command, in both languages", () => {
     const m = msg("sandbox.outOfDate", { command: UPDATE_COMMAND });
     expect(arabic(m)).toContain(UPDATE_COMMAND);
@@ -81,6 +112,8 @@ describe("sandboxStatus and bridgeReady against a fake runner", () => {
   const srv = Bun.serve({
     port: 0,
     fetch(req) {
+      // /run on a runner that requires gVisor and lacks it (sandbox-runner/src/server.ts).
+      if (new URL(req.url).pathname === "/run") return Response.json({ error: "gVisor (runsc) is required here", reason: "gvisorRequired" }, { status: 503 });
       if (new URL(req.url).pathname !== "/health") return new Response("no", { status: 404 });
       hits++;
       return Response.json(reply);
@@ -131,6 +164,18 @@ describe("sandboxStatus and bridgeReady against a fake runner", () => {
     delete process.env.SANDBOX_URL;
     expect((await sandboxStatus()).state).toBe("unconfigured");
     expect(await bridgeReady()).toBe(true);
+  });
+
+  test("a runner that requires gVisor and lacks it: the status says so, and a run is refused in the reader's language", async () => {
+    reply = { ...current, ok: false, runtime: "runc", requireGvisor: true, gvisor: null };
+    expect((await sandboxStatus()).state).toBe("gvisorMissing");
+    // The run reaches the runner, which refuses with its reason; the app words it.
+    expect(await bridgeReady()).toBe(true);
+    const err = await callSandbox({ code: "print(1)", files: [], limits: {} }).catch((e) => e);
+    expect(err).toBeInstanceOf(SandboxUnavailable);
+    const { msg: m } = unkey(err.message);
+    expect(m).toEqual({ key: "sandbox.gvisorRequiredRun" });
+    expect(wordIn("en", m!)).toContain("requires gVisor");
   });
 
   test("the status carries no secret", async () => {

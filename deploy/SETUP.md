@@ -54,6 +54,58 @@ docker compose ps              # app and sandbox: running / healthy; sandbox-ima
 
 Open `http://<server>:8090`.
 
+## 4b. gVisor: stronger isolation for analysis runs (recommended)
+
+Without it each analysis run is a plain Docker container (`runc`): it shares the host's kernel. gVisor
+(`runsc`) puts its own kernel in between, so a kernel exploit in model-written code doesn't reach the
+host. The runner uses it as soon as Docker lists it (`SANDBOX_RUNTIME=auto`, the default). Needs Linux
+5.6 or later, x86_64 or ARM64. On Ubuntu/Debian:
+
+```bash
+# 1. Install runsc from gVisor's apt repository
+sudo apt-get update && sudo apt-get install -y apt-transport-https ca-certificates curl gnupg
+curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+sudo apt-get update && sudo apt-get install -y runsc
+
+# 2. Register it with Docker, allowed to connect to the runner's sockets
+sudo runsc install -- --host-uds=open
+sudo systemctl restart docker      # restarts the running containers too; Compose starts them again
+```
+
+`--host-uds=open` is required: a tool made in a skill talks to OneSpace through a socket the runner
+opens for each run, and without the flag gVisor refuses to connect to it (plain analysis would still
+run; made tools would not). Step 2 writes this into `/etc/docker/daemon.json`; to write it by hand
+instead, merge this in and restart Docker:
+
+```json
+{
+  "runtimes": {
+    "runsc": {
+      "path": "/usr/bin/runsc",
+      "runtimeArgs": ["--host-uds=open"]
+    }
+  }
+}
+```
+
+Check it:
+
+```bash
+docker info --format '{{json .Runtimes.runsc}}'   # shows "runtimeArgs":["--host-uds=open"]
+docker run --rm --runtime=runsc hello-world
+docker compose restart sandbox                   # the runner looks for runsc when it starts
+docker compose logs sandbox | grep gVisor        # "gVisor: the bridge works; host-uds open, …"
+```
+
+**إدارة المنصة ← نظرة عامة ← بيئة التحليل** then shows «العزل: runsc». To refuse every analysis run
+when gVisor is missing (instead of only warning), set `SANDBOX_REQUIRE_GVISOR=on` in `.env` and run
+`docker compose up -d`. Without a package manager, see gVisor's install guide
+(https://gvisor.dev/docs/user_guide/install/) for the release archive; step 2 is the same. (Checked
+against gVisor release-20261130.0: the install guide, `runsc install`, and the `host-uds` flag's
+values `none|open|create|all`. Used this way on the development server: runsc release-20261130.0
+from the apt repository at `/usr/bin/runsc`, `runtimeArgs: ["--host-uds=open"]`.)
+
 ## 5. The first admin
 
 Sign-up is closed: people don't create their own accounts. On the server, run:
@@ -179,12 +231,12 @@ docker compose up -d --build   # rebuilds what changed: the app, the runner and 
 **إدارة المنصة ← نظرة عامة ← بيئة التحليل** says whether the analysis environment works. When it says
 «قديمة» (out of date), the runner or the analysis image is older than the app needs (plain analysis
 still runs; tools made in skills don't): run the command above in `deploy/`. It also shows the
-isolation runtime: `runc` is plain Docker, weaker than gVisor (`runsc`, see Security notes).
+isolation runtime: `runc` is plain Docker, weaker than gVisor (`runsc`, step 4b).
 
 ## 12. Security notes
 
 - **The sandbox runner is effectively root on the host.** It uses the Docker socket, so never publish its port. Keep `SANDBOX_SECRET` long and private.
-- **Each analysis run** has no network, a read-only root filesystem and a non-root user, with every capability dropped and memory, CPU and time limits. For stronger isolation, install gVisor (`runsc`). The runner uses it automatically when Docker has it.
+- **Each analysis run** has no network, a read-only root filesystem and a non-root user, with every capability dropped and memory, CPU and time limits. For stronger isolation, install gVisor (`runsc`, step 4b). The runner uses it automatically when Docker has it; `SANDBOX_REQUIRE_GVISOR=on` refuses runs without it.
 - **Secrets stay on the server.** API keys, connection strings and auth headers entered in the app are kept there and never shown again, in the browser or to the model.
 - **Disabling an employee** signs them out of every device at once. A temporary password ends their other sessions too.
 - **The audit log** («سجل التدقيق») records admin actions (including added employees and temporary passwords), file access in sensitive spaces, every data-source query and every assistant action.

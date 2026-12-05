@@ -7,15 +7,20 @@ import { effectiveLimits, loadConfig } from "../src/config";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MARKER, RuntimeUnavailable, dockerAvailable, dockerEnv, expectations, imagePresent, parseImageLabels, resolveRuntime, safeInputName, setDockerHost } from "../src/docker";
+import { MARKER, RuntimeUnavailable, dockerAvailable, dockerEnv, engineRuntimes, expectations, gvisorRequiredError, imagePresent, parseImageLabels, resolveRuntime, safeInputName, setDockerHost } from "../src/docker";
+import { bridgeSelfTest, checkGvisor, hostUdsFromArgs } from "../src/gvisor";
 import { RUNNER_PROTOCOL, startServer } from "../src/server";
 
 const SECRET = "test-secret-" + crypto.randomUUID();
 const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:6";
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
-const canRun = (await dockerAvailable()) && (await imagePresent(IMAGE));
+const hasDocker = await dockerAvailable();
+const canRun = hasDocker && (await imagePresent(IMAGE));
 if (!canRun) console.warn(`[sandbox-runner tests] Docker or image ${IMAGE} missing: container tests skipped`);
+// gVisor: the engine lists runsc. Without it the "under gVisor" tests skip (the rest run under runc).
+const hasRunsc = hasDocker && Object.hasOwn((await engineRuntimes().catch(() => ({ runtimes: {} }))).runtimes, "runsc");
+if (canRun && !hasRunsc) console.warn("[sandbox-runner tests] the engine has no runsc: the gVisor container tests skipped");
 
 describe("config and input names", () => {
   test("a secret is required", () => {
@@ -83,6 +88,16 @@ async function leftoverContainers() {
 
 const T = 60_000;
 
+/** Python (needs `os`, `socket`): the network interfaces the kernel reports, under runc and gVisor
+ *  alike. gVisor has no /sys/class/net, so the interface list comes from if_nameindex() (as entry.py's
+ *  own check does); where /sys/class/net exists it must agree. */
+const IFACES = `res["ifaces"] = sorted(n for _, n in socket.if_nameindex())
+res["sys_class_net"] = sorted(os.listdir("/sys/class/net")) if os.path.isdir("/sys/class/net") else None`;
+function expectLoopbackOnly(res: { ifaces: unknown; sys_class_net: unknown }) {
+  expect(res.ifaces).toEqual(["lo"]);
+  if (res.sys_class_net !== null) expect(res.sys_class_net).toEqual(["lo"]);
+}
+
 describe.skipIf(!canRun)("HTTP service", () => {
   test("health is public, /run needs the shared secret", async () => {
     const h: any = await (await fetch(`${base}/health`)).json();
@@ -101,7 +116,11 @@ describe.skipIf(!canRun)("HTTP service", () => {
     expect(h.features).toEqual(expect.arrayContaining(["checks", "bridge"]));
     expect(h.checks).toBe(true);
     // Secret-free: nothing but these fields.
-    expect(Object.keys(h).sort()).toEqual(["checks", "docker", "features", "image", "imageVersion", "ok", "runner", "runtime"]);
+    expect(Object.keys(h).sort()).toEqual(["checks", "docker", "features", "gvisor", "image", "imageVersion", "ok", "requireGvisor", "runner", "runtime"]);
+    expect(h.requireGvisor).toBe(false);
+    // Under runsc: whether the bridge works there; otherwise nothing to say.
+    if (h.runtime === "runsc") expect(h.gvisor).toMatchObject({ bridge: true });
+    else expect(h.gvisor).toBeNull();
     expect(JSON.stringify(h)).not.toContain(SECRET);
   });
 });
@@ -126,6 +145,118 @@ describe("health without the container parts", () => {
   });
 });
 
+describe("gVisor: the setting and the bridge check (plans/23 step 2)", () => {
+  test("SANDBOX_REQUIRE_GVISOR is off by default, on/off only, and can't be on with runc", () => {
+    expect(loadConfig({ SANDBOX_SECRET: SECRET }).requireGvisor).toBe(false);
+    for (const v of ["on", "true", "1", "YES"]) expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_REQUIRE_GVISOR: v }).requireGvisor).toBe(true);
+    for (const v of ["off", "false", "0", "no", ""]) expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_REQUIRE_GVISOR: v }).requireGvisor).toBe(false);
+    expect(() => loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_REQUIRE_GVISOR: "maybe" })).toThrow("SANDBOX_REQUIRE_GVISOR");
+    expect(() => loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_RUNTIME: "runc" })).toThrow();
+    expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_RUNTIME: "runsc" }).runtime).toBe("runsc");
+  });
+
+  test("required: refused unless the runtime is runsc, with a reason the app can word", () => {
+    expect(gvisorRequiredError({ requireGvisor: false }, "runc")).toBeNull();
+    expect(gvisorRequiredError({ requireGvisor: true }, "runsc")).toBeNull();
+    const e = gvisorRequiredError({ requireGvisor: true }, "runc")!;
+    expect(e).toBeInstanceOf(RuntimeUnavailable);
+    expect(e.reason).toBe("gvisorRequired");
+    expect(e.message).toContain("runc");
+    expect(e.message).toContain("deploy/SETUP.md");
+  });
+
+  test("--host-uds read from runsc's runtimeArgs the way runsc's flag parser takes them", () => {
+    expect(hostUdsFromArgs(["--host-uds=open"])).toBe("open");
+    expect(hostUdsFromArgs(["-host-uds=all"])).toBe("all");
+    expect(hostUdsFromArgs(["--platform=systrap", "--host-uds", "create"])).toBe("create");
+    expect(hostUdsFromArgs(["--host-uds=open", "--host-uds=none"])).toBe("none"); // the last one wins
+    expect(hostUdsFromArgs(["--fsgofer-host-uds"])).toBe("open"); // deprecated, means open
+    expect(hostUdsFromArgs(["--fsgofer-host-uds=false"])).toBeNull();
+    expect(hostUdsFromArgs(["--host-uds=sometimes"])).toBeNull();
+    expect(hostUdsFromArgs(["--debug"])).toBeNull();
+    expect(hostUdsFromArgs([])).toBeNull();
+    expect(hostUdsFromArgs(undefined)).toBeNull();
+  });
+
+  test("the check: from the args when they say, else the self-test run", async () => {
+    const cfg = loadConfig({ SANDBOX_SECRET: SECRET });
+    let ran = 0;
+    const selfTest = async () => (ran++, { ok: true });
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => ["--host-uds=open"], selfTest })).toEqual({ bridge: true, hostUds: "open", by: "runtimeArgs" });
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => ["--host-uds=all"], selfTest })).toMatchObject({ bridge: true, by: "runtimeArgs" });
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => ["--host-uds=none"], selfTest })).toEqual({ bridge: false, hostUds: "none", by: "runtimeArgs" });
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => ["--host-uds=create"], selfTest })).toMatchObject({ bridge: false, hostUds: "create" });
+    expect(ran).toBe(0);
+    // runtimeArgs say nothing (e.g. a wrapper script, or none at all), or the engine can't be asked: run it.
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => undefined, selfTest })).toEqual({ bridge: true, hostUds: null, by: "selfTest" });
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => { throw new Error("no engine"); }, selfTest })).toMatchObject({ bridge: true, by: "selfTest" });
+    expect(ran).toBe(2);
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => [], selfTest: async () => ({ ok: false, error: "BRIDGE-FAILED" }) })).toEqual({ bridge: false, hostUds: null, by: "selfTest", error: "BRIDGE-FAILED" });
+    expect(await checkGvisor(cfg, { runtimeArgs: async () => [], selfTest: async () => ({ ok: null, error: "image missing" }) })).toEqual({ bridge: null, hostUds: null, by: "selfTest", error: "image missing" });
+  });
+
+  test.skipIf(!hasDocker)("required and the runtime isn't runsc: /health ok:false, runs refused with the reason", async () => {
+    if (hasRunsc) return; // this host has gVisor: nothing to refuse
+    const port = 30000 + Math.floor(Math.random() * 20000);
+    let checked = 0;
+    const srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_INSTANCE: `require-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }), {
+      checkGvisor: async () => (checked++, { bridge: true, hostUds: "open", by: "runtimeArgs" }),
+    });
+    try {
+      const h: any = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+      expect(h).toMatchObject({ ok: false, docker: true, requireGvisor: true, gvisor: null });
+      expect(h.runtime).not.toBe("runsc");
+      expect(checked).toBe(0); // no runsc: nothing to check
+      const r = await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${SECRET}` }, body: JSON.stringify({ code: "print(1)" }) });
+      expect(r.status).toBe(503);
+      expect(await r.json()).toMatchObject({ reason: "gvisorRequired" });
+    } finally {
+      srv.stop(true);
+    }
+  });
+});
+
+// Runs only where the engine lists runsc (this suite's other container tests then run under it too,
+// since SANDBOX_RUNTIME=auto picks it). Skipped on a host without gVisor.
+describe.skipIf(!canRun || !hasRunsc)("under gVisor (runsc)", () => {
+  let srv: Awaited<ReturnType<typeof startServer>> | undefined;
+  let url = "";
+  beforeAll(async () => {
+    const port = 30000 + Math.floor(Math.random() * 20000);
+    srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_RUNTIME: "runsc", SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_INSTANCE: `gvisor-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
+    url = `http://127.0.0.1:${port}`;
+  });
+  afterAll(() => srv?.stop(true));
+
+  test(
+    "/health: runsc, required and met, and the bridge works (--host-uds=open)",
+    async () => {
+      const h: any = await (await fetch(`${url}/health`)).json();
+      expect(h).toMatchObject({ ok: true, runtime: "runsc", requireGvisor: true, gvisor: { bridge: true } });
+    },
+    T,
+  );
+
+  test(
+    "the self-test run reaches the bridge socket; the isolation check passes; still no network",
+    async () => {
+      const cfg = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_IMAGE: IMAGE, SANDBOX_RUNTIME: "runsc" });
+      expect(await bridgeSelfTest(cfg)).toEqual({ ok: true });
+      const res = await fetch(`${url}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${SECRET}` },
+        body: JSON.stringify({ code: `import json, os, socket\nres = {}\n${IFACES}\ntry:\n    socket.create_connection(("1.1.1.1", 443), timeout=3); res["internet"] = "connected"\nexcept Exception as e:\n    res["internet"] = type(e).__name__\nprint(json.dumps(res))` }),
+      });
+      const r: any = await res.json();
+      expect(r).toMatchObject({ ok: true, runtime: "runsc" });
+      const out = JSON.parse(r.stdout.trim().split("\n").pop());
+      expectLoopbackOnly(out);
+      expect(out.internet).not.toBe("connected");
+    },
+    T,
+  );
+});
+
 describe.skipIf(!canRun)("isolation", () => {
   test(
     "no network at all: only loopback, no DNS, no internet, no host or Docker bridge",
@@ -134,7 +265,7 @@ describe.skipIf(!canRun)("isolation", () => {
       const res = await probe(
         `
 import os, socket
-res["ifaces"] = sorted(os.listdir("/sys/class/net"))
+${IFACES}
 def tcp(host, port):
     try:
         s = socket.create_connection((host, port), timeout=3); s.close(); return "connected"
@@ -151,6 +282,7 @@ res["onebase"] = tcp("172.17.0.1", 8090)
 `,
       );
       expect(res.ifaces).toEqual(["lo"]);
+      expectLoopbackOnly(res);
       expect(res.dns).not.toBe("resolved");
       for (const k of ["internet", "bridge", "host_runner", "onebase"]) expect(res[k]).not.toBe("connected");
     },
@@ -250,7 +382,7 @@ def tcp(host, port):
         return type(e).__name__
 res["app_tcp"] = tcp("127.0.0.1", ${app!.port})
 res["host_tcp"] = tcp("172.17.0.1", ${app!.port})
-res["ifaces"] = sorted(os.listdir("/sys/class/net"))
+${IFACES}
 res["bridge_writable"] = os.access("/bridge", os.W_OK)
 `,
         { bridge: { url: appUrl, token: TOKEN }, files: [{ name: "arguments.json", content: JSON.stringify({ n: 3 }) }] },
@@ -262,9 +394,23 @@ res["bridge_writable"] = os.access("/bridge", os.W_OK)
       expect(res.app_tcp).not.toBe("connected");
       expect(res.host_tcp).not.toBe("connected");
       expect(res.ifaces).toEqual(["lo"]);
+      expectLoopbackOnly(res);
       expect(res.bridge_writable).toBe(false);
       expect(seen.map((x) => x.body.op)).toEqual(["read", "write", "connect"]);
       expect(seen.every((x) => x.auth === TOKEN)).toBe(true);
+    },
+    T,
+  );
+
+  test(
+    "the gVisor bridge self-test (gvisor.ts) answers true under any runtime that lets the socket through",
+    async () => {
+      const cfg = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: "1", ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) });
+      expect(await bridgeSelfTest(cfg)).toEqual({ ok: true });
+      // No image: nothing known, with the reason.
+      const none = await bridgeSelfTest({ ...cfg, image: "onespace-sandbox:no-such-tag" });
+      expect(none.ok).toBeNull();
+      expect(none.error).toBeTruthy();
     },
     T,
   );

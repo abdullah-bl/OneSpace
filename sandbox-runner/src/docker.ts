@@ -24,6 +24,12 @@ const CONTAINER_UID = "10001:10001";
 const LABEL = `onespace.sandbox=${(process.env.SANDBOX_INSTANCE ?? "1").replace(/[^\w.-]/g, "_")}`;
 /** Time Docker needs to create/start/stop a container, on top of the code's own limit. */
 const STARTUP_GRACE_MS = 8_000;
+/**
+ * Under gVisor the container's pids cgroup counts gVisor's own threads (its kernel and file proxy),
+ * not only the code's processes: on the dev host a run with --pids-limit 33 or less did not start at
+ * all (2026-12-06, runsc release-20261130.0). So runsc gets this much on top of the run's pids limit.
+ */
+export const GVISOR_PIDS_OVERHEAD = 64;
 
 export type InputFile = { name: string; b64: string };
 /** `bridge`: the run may call OneSpace (not the network) through /bridge/bridge.sock (bridge.ts). */
@@ -82,7 +88,31 @@ async function docker(args: string[], timeoutMs = 30_000): Promise<{ code: numbe
 
 let runtimeCache: [Config["runtime"], string] | null = null;
 
-export class RuntimeUnavailable extends Error {}
+export class RuntimeUnavailable extends Error {
+  /** A machine-readable reason the app can word for people ("gvisorRequired"). */
+  reason?: string;
+}
+
+/** The engine's runtimes as `docker info` lists them: each with its path and, when the daemon config
+ *  gives them, the `runtimeArgs` the engine passes to it (where runsc's --host-uds shows). */
+export async function engineRuntimes(): Promise<{ defaultRuntime: string; runtimes: Record<string, { path?: string; runtimeArgs?: unknown } | undefined> }> {
+  const r = await docker(["info", "--format", "{{.DefaultRuntime}}\t{{json .Runtimes}}"]);
+  if (r.code !== 0) throw new RuntimeUnavailable(`container engine unavailable: ${r.stderr.trim().slice(0, 200)}`);
+  const [defaultRuntime, json] = r.stdout.trim().split("\t");
+  let runtimes: Record<string, any> = {};
+  try {
+    runtimes = JSON.parse(json ?? "{}") ?? {};
+  } catch {}
+  return { defaultRuntime: defaultRuntime ?? "", runtimes };
+}
+
+/** SANDBOX_REQUIRE_GVISOR=on and the runtime isn't runsc: the refusal, or null when runs may go. */
+export function gvisorRequiredError(cfg: Pick<Config, "requireGvisor">, runtime: string | null): RuntimeUnavailable | null {
+  if (!cfg.requireGvisor || runtime === "runsc") return null;
+  const e = new RuntimeUnavailable(`gVisor (runsc) is required here (SANDBOX_REQUIRE_GVISOR=on), but the runtime is ${runtime ?? "unknown"}; install it as deploy/SETUP.md says`);
+  e.reason = "gvisorRequired";
+  return e;
+}
 
 /**
  * The OCI runtime to use, always one the engine lists (engines may accept an unknown --runtime and
@@ -91,13 +121,7 @@ export class RuntimeUnavailable extends Error {}
  */
 export async function resolveRuntime(cfg: Pick<Config, "runtime">): Promise<string> {
   if (runtimeCache?.[0] === cfg.runtime) return runtimeCache[1];
-  const r = await docker(["info", "--format", "{{.DefaultRuntime}}\t{{json .Runtimes}}"]);
-  if (r.code !== 0) throw new RuntimeUnavailable(`container engine unavailable: ${r.stderr.trim().slice(0, 200)}`);
-  const [defaultRuntime, json] = r.stdout.trim().split("\t");
-  let runtimes: Record<string, unknown> = {};
-  try {
-    runtimes = JSON.parse(json ?? "{}") ?? {};
-  } catch {}
+  const { defaultRuntime, runtimes } = await engineRuntimes();
   const listed = (name: string | undefined): name is string => !!name && Object.hasOwn(runtimes, name);
   let runtime: string;
   if (cfg.runtime === "auto") {
@@ -211,6 +235,8 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
   if (typeof bridgeSpec === "string") throw new BadRequest(bridgeSpec);
   const limits = effectiveLimits(req.limits, cfg);
   const runtime = await resolveRuntime(cfg);
+  const required = gvisorRequiredError(cfg, runtime);
+  if (required) throw required;
 
   mkdirSync(cfg.workdir, { recursive: true, mode: 0o700 });
   const dir = mkdtempSync(join(cfg.workdir, "run-"));
@@ -258,7 +284,7 @@ export async function runInContainer(cfg: Config, req: RunRequest): Promise<RunR
       "--memory", `${limits.memoryMb}m`,
       "--memory-swap", `${limits.memoryMb}m`,
       "--cpus", String(limits.cpus),
-      "--pids-limit", String(limits.pids),
+      "--pids-limit", String(runtime === "runsc" ? limits.pids + GVISOR_PIDS_OVERHEAD : limits.pids),
       "--ulimit", "nofile=256:256",
       "--ulimit", "core=0:0",
       "--ipc", "none",

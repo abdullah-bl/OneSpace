@@ -1,14 +1,15 @@
 // sandbox-runner: a small local HTTP service and the only process with Docker access.
 // OneBase calls it with a shared secret; it never sees the database, only the files sent per run.
 //
-//   GET  /health  → { ok, docker, image, runtime, runtimeError?, runner, imageVersion, features, checks }
+//   GET  /health  → { ok, docker, image, runtime, runtimeError?, requireGvisor, gvisor, runner, imageVersion, features, checks }
 //                   (no secret needed, no details leaked)
 //   POST /run     → RunResult                                 (Authorization: Bearer $SANDBOX_SECRET)
 //        body: { code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb } }
 
 import { timingSafeEqual } from "node:crypto";
 import { loadConfig, type Config } from "./config";
-import { BadRequest, RuntimeUnavailable, dockerAvailable, imageInfo, removeStaleContainers, resolveRuntime, runInContainer, setDockerHost } from "./docker";
+import { BadRequest, RuntimeUnavailable, dockerAvailable, gvisorRequiredError, imageInfo, removeStaleContainers, resolveRuntime, runInContainer, setDockerHost } from "./docker";
+import { checkGvisor, type GvisorCheck } from "./gvisor";
 
 /**
  * This runner's API version. Bump it whenever the API changes (a route, or a request or result field
@@ -43,9 +44,35 @@ function semaphore(n: number) {
   };
 }
 
-export async function startServer(cfg: Config = loadConfig()) {
+/** Re-check an undecided gVisor check (bridge: null, e.g. the image wasn't built yet) at most this often. */
+const GVISOR_RECHECK_MS = 60_000;
+
+export async function startServer(cfg: Config = loadConfig(), opts: { checkGvisor?: typeof checkGvisor } = {}) {
   setDockerHost(cfg.dockerHost);
   await removeStaleContainers().catch(() => {});
+  // Under runsc: does the bridge work (--host-uds=open)? Checked once at start-up; an undecided answer
+  // is asked again in the background from /health. Without runsc, `gvisor` stays null.
+  const check = opts.checkGvisor ?? checkGvisor;
+  let gvisor: GvisorCheck | null = null;
+  let gvisorAt = 0;
+  let gvisorRunning: Promise<void> | null = null;
+  const recheckGvisor = () =>
+    (gvisorRunning ??= (async () => {
+      try {
+        if ((await resolveRuntime(cfg).catch(() => null)) === "runsc") gvisor = await check(cfg);
+        else gvisor = null;
+      } finally {
+        gvisorAt = Date.now();
+        gvisorRunning = null;
+      }
+    })());
+  await recheckGvisor();
+  // (TypeScript can't see the closure's assignment.)
+  const first = gvisor as GvisorCheck | null;
+  if (first) {
+    const bridge = first.bridge === null ? `unknown (${first.error ?? "self-test did not run"})` : first.bridge ? "works" : "BLOCKED: runsc needs --host-uds=open (deploy/SETUP.md)";
+    console.log(`gVisor: the bridge ${bridge}; host-uds ${first.hostUds ?? "not in runtimeArgs"}, by ${first.by}`);
+  }
   const limit = semaphore(Math.max(1, cfg.maxConcurrency));
   const maxBody = Math.ceil(cfg.maxInputMb * 1024 * 1024 * 1.4) + 2 * 1024 * 1024;
   return Bun.serve({
@@ -68,12 +95,19 @@ export async function startServer(cfg: Config = loadConfig()) {
             runtimeError = e instanceof RuntimeUnavailable ? e.message : "runtime check failed";
           }
         }
+        if (gvisor?.bridge === null && !gvisorRunning && Date.now() - gvisorAt > GVISOR_RECHECK_MS) void recheckGvisor();
+        const required = runtime !== null && !!gvisorRequiredError(cfg, runtime);
         return json({
-          ok: docker && image && runtime !== null,
+          ok: docker && image && runtime !== null && !required,
           docker,
           image,
           runtime,
           ...(runtimeError ? { runtimeError } : {}),
+          // SANDBOX_REQUIRE_GVISOR: on, runs are refused unless the runtime is runsc.
+          requireGvisor: cfg.requireGvisor,
+          // Under runsc: whether a script can reach the bridge socket (--host-uds=open), and how that
+          // was found (gvisor.ts). null when the runtime isn't runsc.
+          gvisor: runtime === "runsc" ? gvisor : null,
           runner: RUNNER_PROTOCOL,
           // From the image's own labels: null for an image built before they existed.
           imageVersion: info?.version ?? null,
@@ -94,7 +128,7 @@ export async function startServer(cfg: Config = loadConfig()) {
           return json(await limit(() => runInContainer(cfg, body)));
         } catch (e) {
           if (e instanceof BadRequest) return json({ error: e.message }, 400);
-          if (e instanceof RuntimeUnavailable) return json({ error: e.message }, 503);
+          if (e instanceof RuntimeUnavailable) return json({ error: e.message, ...(e.reason ? { reason: e.reason } : {}) }, 503);
           console.error("run failed:", e);
           return json({ error: "run failed" }, 500);
         }

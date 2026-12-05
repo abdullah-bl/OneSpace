@@ -412,7 +412,7 @@ function useSandboxStatus() {
   return { s, again: () => run(true) };
 }
 
-const SANDBOX_TONE = { working: undefined, outOfDate: "warning", unreachable: "negative", unconfigured: "warning" } as const;
+const SANDBOX_TONE = { working: undefined, outOfDate: "warning", unreachable: "negative", unconfigured: "warning", gvisorMissing: "negative" } as const;
 
 /** The stat beside «مزوّدو النماذج»: the state and the runtime. */
 function SandboxStat({ s }: { s: SandboxStatus | null }) {
@@ -451,12 +451,19 @@ function Command({ text }: { text: string }) {
   );
 }
 
-/** What to do when it isn't working: what is old and the command that fixes it. Nothing when it works. */
+/**
+ * What to do when it isn't working: what is old and the command that fixes it; gVisor required but
+ * missing; or, while it works, weaker isolation (runc) or gVisor without the made tools' connection,
+ * each pointing to the install steps in SETUP.md. Nothing when it works under gVisor.
+ */
 function SandboxNotice({ s, again }: { s: SandboxStatus | null; again: () => void }) {
-  if (!s || s.state === "working") return null;
+  if (!s) return null;
+  const noBridge = s.gvisorBridge === false;
+  if (s.state === "working" && !s.weak && !noBridge) return null;
+  const doc = ltr(s.doc);
   return (
     <section className="card flex items-start gap-3 p-4 text-sm">
-      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${s.state === "unreachable" ? "bg-negative" : "bg-warning"}`} />
+      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${s.state === "unreachable" || s.state === "gvisorMissing" ? "bg-negative" : "bg-warning"}`} />
       <div className="min-w-0 flex-1">
         <p className="font-medium">
           {tt("sandbox.title")}: {tt(`sandbox.state.${s.state}`)}
@@ -472,7 +479,12 @@ function SandboxNotice({ s, again }: { s: SandboxStatus | null; again: () => voi
         )}
         {s.state === "unreachable" && <p className="mt-1 text-muted">{tt("sandbox.unreachableBody", { command: ltr("docker compose ps") })}</p>}
         {s.state === "unconfigured" && <p className="mt-1 text-muted">{tt("sandbox.unconfiguredBody")}</p>}
-        {s.weak && <p className="mt-1 text-xs text-muted">{tt("sandbox.runtime", { runtime: s.runtime ?? "" })} · {tt("sandbox.runtimeWeak")}</p>}
+        {s.state === "gvisorMissing" ? (
+          <p className="mt-1 text-muted">{tt("sandbox.gvisorMissingBody", { runtime: ltr(s.runtime ?? ""), doc })}</p>
+        ) : (
+          s.weak && <p className="mt-1 text-muted">{tt("sandbox.weakBody", { runtime: ltr(s.runtime ?? ""), doc })}</p>
+        )}
+        {noBridge && <p className="mt-1 text-muted">{tt("sandbox.gvisorNoBridge", { flag: ltr("--host-uds=open"), doc })}</p>}
       </div>
       <button className="btn-secondary h-8 text-xs" onClick={again}>
         {tt("adminConsole.overview.check")}

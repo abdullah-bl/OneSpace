@@ -49,6 +49,10 @@ services:
       SANDBOX_SECRET: ${SANDBOX_SECRET:?set SANDBOX_SECRET in .env}
       SANDBOX_HOST: 0.0.0.0
       SANDBOX_IMAGE: *sandbox-image
+      # gVisor (runsc) when Docker lists it, else plain Docker (runc). Install it: SETUP.md step 4b.
+      SANDBOX_RUNTIME: auto
+      # on: refuse every run unless the runtime is gVisor (default off: the admin console only warns).
+      SANDBOX_REQUIRE_GVISOR: ${SANDBOX_REQUIRE_GVISOR:-off}
       # Run inputs are written here and bind-mounted into each run's container by the host's
       # Docker, so the path must be the same inside this container and on the host.
       SANDBOX_WORKDIR: /var/lib/onespace-sandbox

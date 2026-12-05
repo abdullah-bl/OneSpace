@@ -34,6 +34,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 | `SANDBOX_IMAGE` | `onespace-sandbox:6` | the run image; its real version is read from its labels |
 | `SANDBOX_DOCKER_HOST` | — (the docker CLI's default) | engine API socket, e.g. `unix:///run/kiri/docker.sock` (see *Other engines*) |
 | `SANDBOX_RUNTIME` | `auto` | `auto` uses gVisor (`runsc`) when the engine lists it, else the engine's default; `runc`/`runsc` are refused (503, `/health` `ok: false`) if the engine doesn't list them |
+| `SANDBOX_REQUIRE_GVISOR` | `off` | `on`: every run is refused (503, `reason: "gvisorRequired"`) and `/health` says `ok: false` unless the runtime is `runsc`; can't be combined with `SANDBOX_RUNTIME=runc` |
 | `SANDBOX_MAX_CONCURRENCY` | `2` | containers at once; extra runs wait |
 | `SANDBOX_INSTANCE` | `1` | this runner's container label; give each runner on one Docker host its own |
 | `SANDBOX_MAX_TIMEOUT_MS` / `_MEMORY_MB` / `_CPUS` / `_PIDS` / `_OUTPUT_MB` | 120000 / 2048 / 2 / 256 / 50 | ceilings; request limits are clamped to them |
@@ -64,12 +65,16 @@ limit). OneSpace decides every call, as whoever runs the tool, with the same che
 
 The runner must reach the app at that `url`: OneBase uses `SANDBOX_BRIDGE_URL`, else its public URL
 (`ONEBASE_URL` / `APP_ORIGIN`) + `/sandbox/bridge`. Under gVisor, a host unix socket needs runsc's
-`--host-uds=open` (in the runtime's `runtimeArgs`); without it the script's calls fail and say so.
+`--host-uds=open` (in the runtime's `runtimeArgs`); without it the script's calls fail and say so,
+and `/health`'s `gvisor.bridge` is `false` (see *gVisor*).
 
 ## API
 
-- `GET /health` → `{ ok, docker, image, runtime, runner, imageVersion, features, checks }` (no secret needed,
-  nothing secret in it). `runner` is this runner's API version (`RUNNER_PROTOCOL` in `src/server.ts`;
+- `GET /health` → `{ ok, docker, image, runtime, requireGvisor, gvisor, runner, imageVersion, features, checks }` (no secret needed,
+  nothing secret in it). `gvisor` is `null` unless the runtime is `runsc`; then
+  `{ bridge, hostUds, by, error? }`: whether a script can reach the bridge socket under gVisor
+  (`true`/`false`, `null` when unknown), the `--host-uds` value Docker passes to runsc (`null` when its
+  `runtimeArgs` don't say), and `by: "runtimeArgs" | "selfTest"` (see *gVisor*). `runner` is this runner's API version (`RUNNER_PROTOCOL` in `src/server.ts`;
   bump it when the API changes). `imageVersion` and `features` are read from the run image's own labels
   (`onespace.sandbox.version`, `onespace.sandbox.features` in `image/Dockerfile`), not from its tag:
   `null` / `[]` for an image built before them. `checks`: the image runs the isolation check. The app
@@ -105,13 +110,38 @@ with the files from `/output`. The runner kills the container if it outlives the
 caps what it reads from the container, removes the container and the run directory, and on start
 removes containers left by a crashed runner (label `onespace.sandbox=<SANDBOX_INSTANCE>`, so only its own).
 
-### gVisor (optional hardening)
+### gVisor (plans/23 step 2: the default where it can run)
 
-Install `runsc` and register it with Docker (`sudo runsc install && sudo systemctl restart docker`).
+Install `runsc` and register it with Docker **with `--host-uds=open`** (exact commands:
+`deploy/SETUP.md` step 4b):
+
+```bash
+sudo runsc install -- --host-uds=open    # writes runtimes.runsc.runtimeArgs in /etc/docker/daemon.json
+sudo systemctl restart docker
+```
+
 With `SANDBOX_RUNTIME=auto` (default) the runner detects it from `docker info` and passes
 `--runtime runsc`; `/health` reports which runtime is in use. gVisor puts a user-space kernel
 between the code and the host kernel, which covers kernel exploits that seccomp/namespaces don't.
-Not installed on the development machine (runs used `runc`); the tests pass with either.
+
+The bridge (and later each session's socket) is a host unix socket; gVisor connects to one only with
+`--host-uds=open` (or `all`). At start-up under runsc the runner reads runsc's `runtimeArgs` from
+`docker info`; when they don't name `--host-uds` (a wrapper script, a hand-made config), it runs one
+tiny self-test container whose script connects to a bridge socket (`src/gvisor.ts`). The result is
+`/health`'s `gvisor` and one log line (`gVisor: the bridge works; …` or `BLOCKED: runsc needs
+--host-uds=open`). An undecided self-test (e.g. the image wasn't built yet) is retried from `/health`
+at most once a minute. `SANDBOX_REQUIRE_GVISOR=on` refuses runs on anything but runsc.
+
+Under runsc the container's pids cgroup also counts gVisor's own threads: a run with `--pids-limit`
+33 or less did not start at all on the development machine. The runner therefore adds
+`GVISOR_PIDS_OVERHEAD` (64) to the pids limit under runsc; inside, the code's limit still holds (the
+fork-bomb test passes under runsc). `entry.py` reads the interfaces with `socket.if_nameindex()`
+(gVisor has no `/sys/class/net`).
+
+Tried on the development machine (2026-12-06, runsc release-20261130.0 from the apt repository,
+registered as `runsc` with `runtimeArgs: ["--host-uds=open"]`): every runner test passes under runsc,
+the bridge included. On a host without runsc the "under gVisor (runsc)" tests skip; every other
+container test runs under whichever runtime `auto` picks.
 
 ## Other engines (kiri)
 
