@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
+import { t } from "./i18n";
 
 export type MenuItem =
   | { label: string; icon?: IconName; onSelect: () => void; danger?: boolean; disabled?: boolean; hint?: string }
@@ -218,13 +219,13 @@ export async function ask(message: string, opts: AskOptions = {}): Promise<boole
 
 /** Asks for a line of text; resolves the trimmed text, or null when cancelled or empty. */
 export async function askText(message: string, initial = "", opts: AskOptions = {}): Promise<string | null> {
-  const r = await open({ message, input: initial, confirmLabel: "حفظ", ...opts });
+  const r = await open({ message, input: initial, confirmLabel: t("common.save"), ...opts });
   return r.ok && r.value.trim() ? r.value.trim() : null;
 }
 
 /** Shows a message with one button. */
 export async function tell(message: string, detail?: string): Promise<void> {
-  await open({ message, detail, notice: true, confirmLabel: "حسناً" });
+  await open({ message, detail, notice: true, confirmLabel: t("common.ok") });
 }
 
 export function ConfirmHost() {
@@ -278,11 +279,11 @@ export function ConfirmHost() {
         <div className="mt-5 flex justify-end gap-2">
           {!req.notice && (
             <button type="button" className="btn-secondary" onClick={() => close(false)}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           )}
           <button ref={okRef} type="submit" className={req.danger ? "btn-danger" : "btn-primary"}>
-            {req.confirmLabel ?? "تأكيد"}
+            {req.confirmLabel ?? t("common.confirm")}
           </button>
         </div>
       </form>

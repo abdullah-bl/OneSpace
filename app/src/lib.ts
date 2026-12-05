@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { anyApi } from "onebase/browser";
 import type { api as Api } from "../onebase/_generated/api";
+import { locale, t } from "./i18n";
 
 /** Typed function references without pulling server code into the bundle. */
 export const api = anyApi as unknown as typeof Api;
@@ -18,12 +19,12 @@ export type SpaceInfo = {
 
 /** The space's kind, as a label and an icon name (icons.tsx). */
 export function badge(space: { kind: string; everyone: boolean }) {
-  if (space.kind === "personal") return { icon: "lock" as const, label: "خاصة" };
-  if (space.everyone) return { icon: "globe" as const, label: "للجميع" };
-  return { icon: "users" as const, label: "مشتركة" };
+  if (space.kind === "personal") return { icon: "lock" as const, label: t("space.private") };
+  if (space.everyone) return { icon: "globe" as const, label: t("space.everyone") };
+  return { icon: "users" as const, label: t("space.shared") };
 }
 
-export const spaceName = (s: { kind: string; name: string }) => (s.kind === "personal" ? "مساحتي" : s.name);
+export const spaceName = (s: { kind: string; name: string }) => (s.kind === "personal" ? t("space.mine") : s.name);
 
 /** Uploads a file the way the browser does: an upload URL from the backend, then POST the bytes. */
 export async function uploadBytes(getUrl: () => Promise<string>, file: File): Promise<string> {
@@ -54,7 +55,7 @@ export function formatSize(n: number) {
 }
 
 export function formatDate(ms: number) {
-  return new Date(ms).toLocaleString("ar-SA-u-nu-latn", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(ms).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function errorText(err: unknown) {

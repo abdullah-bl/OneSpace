@@ -5,9 +5,10 @@
 
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "onebase/react";
-import { api, type SpaceInfo } from "./lib";
+import { api, errorText, type SpaceInfo } from "./lib";
 import { Icon, type IconName } from "./icons";
-import { ask } from "./ui";
+import { ask, tell } from "./ui";
+import { t as tt } from "./i18n";
 import { SpacesAdmin, UsersAdmin } from "./AdminView";
 import { AgentsView } from "./AgentsView";
 import { LevelsView } from "./LevelsView";
@@ -309,6 +310,35 @@ function PublicPolicy() {
   );
 }
 
+/** plans/22: the language for everyone who hasn't chosen their own (Arabic unless changed here). */
+function WorkspaceLanguage() {
+  const me = useQuery(api.account.me);
+  const set = useMutation(api.account.setWorkspaceLanguage);
+  if (!me) return null;
+  return (
+    <section>
+      <h2 className="section-title mb-3">{tt("admin.lang.title")}</h2>
+      <div className="card flex flex-wrap items-center gap-3 p-4 text-sm">
+        <p className="min-w-0 flex-1 text-muted">{tt("admin.lang.body")}</p>
+        <span className="inline-flex rounded-md border border-line p-0.5" role="radiogroup" aria-label={tt("admin.lang.title")}>
+          {(["ar", "en"] as const).map((l) => (
+            <button
+              key={l}
+              lang={l}
+              role="radio"
+              aria-checked={me.workspaceLang === l}
+              className={`h-8 rounded px-3 ${me.workspaceLang === l ? "bg-active text-ink" : "text-muted hover:text-ink"}`}
+              onClick={() => void set({ lang: l }).catch((e) => void tell(errorText(e)))}
+            >
+              {l === "ar" ? "العربية" : "English"}
+            </button>
+          ))}
+        </span>
+      </div>
+    </section>
+  );
+}
+
 function Overview({ go }: { go: (p: string) => void }) {
   const o = useQuery(api.admin.overview);
   const [days, setDays] = useState(7);
@@ -380,6 +410,7 @@ function Overview({ go }: { go: (p: string) => void }) {
         )}
       </section>
       <PublicPolicy />
+      <WorkspaceLanguage />
       <UsagePanel u={u} days={days} setDays={setDays} />
     </div>
   );
