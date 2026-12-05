@@ -10,6 +10,7 @@ import { v } from "onebase/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertTaskCan, namedReader, requireActive, threadAllows } from "./access";
+import { arabic, isMsg, type Msg } from "./lib/say";
 
 export type NotifyKind =
   | "task.assigned"
@@ -31,11 +32,17 @@ export type NotifyKind =
 export async function notify(
   ctx: MutationCtx,
   userId: Id<"users">,
-  n: { kind: NotifyKind; title: string; body?: string; taskId?: Id<"tasks">; spaceId?: Id<"spaces">; threadId?: string; scheduleId?: string; dedupeKey?: string },
+  n: { kind: NotifyKind; title: string | Msg; body?: string | Msg; taskId?: Id<"tasks">; spaceId?: Id<"spaces">; threadId?: string; scheduleId?: string; dedupeKey?: string },
 ) {
   // plans/21: a member agent has no feed (it never signs in); what concerns it reaches its responsible person.
   if ((await ctx.db.get(userId))?.kind === "agent") return;
   const metadata: Record<string, string> = {};
+  // plans/22: a keyed title/body is kept as its key and values and worded when read (the reader's
+  // language, not the writer's); the stored text is its Arabic, for rows read without a key.
+  if (isMsg(n.title)) metadata.titleMsg = JSON.stringify(n.title);
+  if (isMsg(n.body)) metadata.bodyMsg = JSON.stringify(n.body);
+  const title = isMsg(n.title) ? arabic(n.title) : n.title;
+  const body = isMsg(n.body) ? arabic(n.body) : n.body;
   if (n.taskId) metadata.taskId = n.taskId;
   if (n.spaceId) metadata.spaceId = n.spaceId;
   if (n.threadId) metadata.threadId = n.threadId;
@@ -44,11 +51,21 @@ export async function notify(
     subject: userId,
     kind: n.kind,
     severity: n.kind === "task.closed" ? "success" : n.kind === "schedule.failed" || n.kind === "schedule.stopped" ? "warning" : "info",
-    title: n.title,
-    ...(n.body ? { body: n.body } : {}),
+    title,
+    ...(body ? { body } : {}),
     metadata,
     ...(n.dedupeKey ? { dedupeKey: n.dedupeKey } : {}),
   });
+}
+
+function parseMsg(s: string | undefined): Msg | null {
+  if (!s) return null;
+  try {
+    const m: unknown = JSON.parse(s);
+    return isMsg(m) ? m : null;
+  } catch {
+    return null;
+  }
 }
 
 async function visibleFeed(ctx: QueryCtx, limit: number) {
@@ -56,7 +73,7 @@ async function visibleFeed(ctx: QueryCtx, limit: number) {
   const rows = await ctx.components.notes.list({ subject: me.userId, limit });
   const out = [];
   for (const r of rows) {
-    const meta = (r.metadata ?? {}) as { taskId?: string; spaceId?: string; threadId?: string; scheduleId?: string };
+    const meta = (r.metadata ?? {}) as { taskId?: string; spaceId?: string; threadId?: string; scheduleId?: string; titleMsg?: string; bodyMsg?: string };
     if (meta.taskId) {
       try {
         const id = ctx.db.normalizeId("tasks", meta.taskId);
@@ -88,6 +105,9 @@ async function visibleFeed(ctx: QueryCtx, limit: number) {
       severity: r.severity,
       title: r.title,
       body: r.body ?? null,
+      // plans/22: worded on the screen in the reader's language; null on rows written before keys.
+      titleMsg: parseMsg(meta.titleMsg),
+      bodyMsg: parseMsg(meta.bodyMsg),
       taskId: meta.taskId ?? null,
       spaceId: meta.spaceId ?? null,
       threadId: meta.threadId ?? null,

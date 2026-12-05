@@ -2,6 +2,15 @@
 // a key missing there shows this text. Counts use `<key>.one|two|few|many|other` (Arabic plural
 // rules, via tn()). Never «مقاطع/مقطع».
 
+import { spacesAr } from "./parts/spaces.ar";
+import { tasksAr } from "./parts/tasks.ar";
+import { outputsAr } from "./parts/outputs.ar";
+import { libraryAr } from "./parts/library.ar";
+import { helpAr } from "./parts/help.ar";
+import { adminAr } from "./parts/admin.ar";
+import { agentsAr } from "./parts/agents.ar";
+import { serverAr } from "./parts/server.ar";
+
 export const ar = {
   "app.name": "مساحة",
 
@@ -20,6 +29,30 @@ export const ar = {
   "common.retry": "أعد المحاولة",
   "common.percent": "{n}٪",
   "common.sep": "، ",
+  "common.uploadFailed": "فشل الرفع",
+  "common.close": "إغلاق",
+  "common.edit": "تعديل",
+  "common.add": "إضافة",
+  "common.remove": "إزالة",
+  "common.search": "بحث",
+  "common.yes": "نعم",
+  "common.no": "لا",
+  "common.back": "رجوع",
+  "common.more": "المزيد",
+  "common.open": "افتح",
+  "common.saved": "حُفظ",
+  "common.name": "الاسم",
+  "common.unsavedLeave": "عندك تعديلات لم تُحفظ. تخرج وتتركها؟",
+  "common.leaveWithoutSaving": "اخرج بلا حفظ",
+
+  "size.bytes": "{n} بايت",
+  "size.kb": "{n} ك.ب",
+  "size.mb": "{n} م.ب",
+  "size.gb": "{n} ج.ب",
+
+  "status.pending": "بانتظار التفعيل",
+  "status.active": "مفعّل",
+  "status.disabled": "معطّل",
 
   "space.mine": "مساحتي",
   "space.private": "خاصة",
@@ -29,6 +62,10 @@ export const ar = {
   "role.admin": "مدير مساحة العمل",
   "role.member": "عضو",
   "role.employee": "موظف",
+  "role.owner": "صاحب المساحة",
+  "role.manager": "مدير المساحة",
+  "role.reader": "قارئ",
+  "role.everyone": "قارئ (للجميع)",
 
   "time.now": "الآن",
   "time.minAgo": "قبل {n} د",
@@ -132,6 +169,7 @@ export const ar = {
   "nav.tasks": "المهام",
   "nav.lists": "القوائم",
   "nav.mentions": "الإشارات",
+  "nav.waiting": "بانتظارك",
   "nav.admin": "إدارة المنصة",
   "nav.pinned": "المثبّتة",
   "nav.recent": "الأخيرة",
@@ -552,6 +590,16 @@ export const ar = {
   "summary.fix": "صحّح الملخص",
   "summary.linePerItem": "(سطر لكل بند)",
   "summary.keepNote": "تبقى سطورك في الملخص حين يُحدَّث لاحقاً، ما لم تغيّرها رسالة أحدث.",
+
+  // Areas moved in step 2 and server text (step 3), one file each under parts/.
+  ...spacesAr,
+  ...tasksAr,
+  ...outputsAr,
+  ...libraryAr,
+  ...helpAr,
+  ...adminAr,
+  ...agentsAr,
+  ...serverAr,
 } as const;
 
 export type Key = keyof typeof ar;

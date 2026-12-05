@@ -25,6 +25,7 @@ import { onCompleteArgs } from "onebase/components/work-queue";
 import { actorFor, assertCan, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, Denied, isAgentUser, isSharedThread, requireActive, requireUserId, roleAllows, taskRoleAllows, threadAllows, type Actor, type ThreadUse } from "./access";
 import { agentTools, effectiveScope, groundingOf, MAX_STEPS_LIMIT, MIN_STEPS, narrowByMentions, resolveAgent } from "./agents";
 import { notify } from "./notifications";
+import { keyed, msg, plainError, toolLabel, unkey } from "./lib/say";
 import { mentionInChat } from "./mentions";
 import { canDecide, memberAgentOf, resolveMemberAgent, tellDeciders } from "./agentMembers";
 import { queueTurn } from "./lib/turns";
@@ -80,7 +81,6 @@ const appTurnBudgetMs = () => Number(process.env.APP_TURN_BUDGET_MS ?? 480_000);
 const appTurnMaxCompletion = () => Number(process.env.APP_TURN_MAX_COMPLETION_TOKENS ?? 40_000);
 const MAX_SANDBOX_RUNS = 3;
 const STOP_NOTE = "\n\n*(أُوقفت الإجابة)*";
-const STOPPED_BEFORE_START = "أوقفتَ الإجابة قبل أن تبدأ";
 /** Said with the last-round nudge, so a cut-short answer says what is left instead of inventing a reason. */
 const UNFINISHED_NOTE =
   "إن بقي من طلب المستخدم شيء لم تنفّذه بأداة (نشر، إنشاء، تعديل)، فقل ذلك صراحةً في جملة: ما الذي بقي، واطلب منه أن يكتب «أكمل» لتتمّه. لا تخترع سبباً ولا تقل إنه يحتاج خطوة يدوية منه.";
@@ -476,13 +476,13 @@ export const setShared = mutation({
     if (!meta || !(await threadAllows(ctx, me.userId, meta, "read"))) throw new Denied();
     if (shared) {
       if (meta.userId !== me.userId) throw new Denied();
-      if (!meta.spaceId || meta.test || meta.scheduleId || meta.taskId) throw new OneBaseError("هذه المحادثة لا تُشارك");
+      if (!meta.spaceId || meta.test || meta.scheduleId || meta.taskId) throw new OneBaseError(keyed(msg("refuse.cantShare")));
       const { space } = await assertCan(ctx, me.userId, meta.spaceId, "write");
-      if (space.kind !== "shared") throw new OneBaseError("المشاركة في المساحات المشتركة فقط");
+      if (space.kind !== "shared") throw new OneBaseError(keyed(msg("refuse.shareSharedOnly")));
       // Every question so far must stay inside the space: an @mention of another space's file
       // would show its name to the members.
       for (const t of await ctx.db.query("turns").withIndex("by_thread", (q) => q.eq("threadId", threadId)).collect())
-        if (!(await mentionsInSpace(ctx, t.mentions, space._id))) throw new OneBaseError("في المحادثة إشارة إلى ملف أو مساحة من خارج هذه المساحة، فلا يمكن مشاركتها");
+        if (!(await mentionsInSpace(ctx, t.mentions, space._id))) throw new OneBaseError(keyed(msg("refuse.shareOutside")));
     } else if (!(await canManageThread(ctx, me.userId, meta))) throw new Denied();
     if (!!meta.shared === shared) return;
     await ctx.db.patch(meta._id, { shared: shared || undefined });
@@ -512,7 +512,7 @@ export const editSummary = mutation({
   handler: async (ctx, { threadId, sections }) => {
     const me = await requireActive(ctx);
     const meta = await useThread(ctx, me.userId, threadId, "write");
-    if (!meta.summary) throw new OneBaseError("لا ملخص لهذه المحادثة بعد");
+    if (!meta.summary) throw new OneBaseError(keyed(msg("refuse.noSummary")));
     const clean = cleanSections(sections);
     const text = renderSummary(clean);
     const now = Date.now();
@@ -528,7 +528,7 @@ export const rename = mutation({
     const me = await requireActive(ctx);
     const meta = await ownThread(ctx, me.userId, threadId);
     const name = title.replace(/\s+/g, " ").trim().slice(0, 80);
-    if (!name) throw new OneBaseError("اكتب عنواناً");
+    if (!name) throw new OneBaseError(keyed(msg("refuse.writeTitle")));
     await ctx.db.patch(meta._id, { title: name, titlePending: undefined });
   },
 });
@@ -541,7 +541,7 @@ export const setPinned = mutation({
     const meta = await ownThread(ctx, me.userId, threadId);
     if (pinned) {
       const count = (await ctx.db.query("threadMeta").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect()).filter((r) => r.pinnedAt && r._id !== meta._id).length;
-      if (count >= MAX_PINNED) throw new OneBaseError(`يمكن تثبيت ${MAX_PINNED} محادثة على الأكثر`);
+      if (count >= MAX_PINNED) throw new OneBaseError(keyed(msg("refuse.maxPinned", { n: MAX_PINNED })));
     }
     await ctx.db.patch(meta._id, { pinnedAt: pinned ? Date.now() : undefined });
   },
@@ -564,7 +564,7 @@ export const setAgent = mutation({
   handler: async (ctx, { threadId, agentId }) => {
     const me = await requireActive(ctx);
     const meta = await useThread(ctx, me.userId, threadId, "write");
-    if (meta.test) throw new OneBaseError("محادثة اختبار: الوكيل ثابت");
+    if (meta.test) throw new OneBaseError(keyed(msg("refuse.testChatAgent")));
     const r = await checkAgent(ctx, me.userId, agentId);
     await ctx.db.patch(meta._id, { agentId: agentId ? (r.agentId ?? undefined) : undefined });
   },
@@ -719,7 +719,7 @@ export const messages = query({
           skill: mm?.agentId ? { agentId: mm.agentId, name: agentNames.get(mm.agentId) ?? "وكيل", routed: !!mm.routed } : null,
           userSkill: mm?.skillName ?? null,
           attached: m.role === "user" ? (attached.get(m.id) ?? []) : [],
-          steps: (mm?.steps ?? []).map((st) => ({ label: st.label, state: st.state, ms: st.ms ?? null, detail: st.detail ?? null })),
+          steps: (mm?.steps ?? []).map((st) => ({ ...shown(st.label), state: st.state, ms: st.ms ?? null, detail: st.detail ?? null })),
           parts: mm?.parts ?? [],
           ms: mm?.ms ?? null,
           id: m.id,
@@ -751,11 +751,13 @@ export const messages = query({
         id: last._id,
         mine: last.userId === me.userId,
         state: last.state,
-        label: last.label ?? null,
+        label: last.label ? unkey(last.label).plain : null,
+        labelMsg: last.label ? unkey(last.label).msg : null,
         streamId: last.streamId ?? null,
-        error: last.error ?? null,
+        error: last.error ? unkey(last.error).plain : null,
+        errorMsg: last.error ? unkey(last.error).msg : null,
         ahead,
-        steps: (last.steps ?? []).map((st) => ({ label: st.label, state: st.state, ms: st.ms ?? null, detail: st.detail ?? null, startedAt: st.startedAt })),
+        steps: (last.steps ?? []).map((st) => ({ ...shown(st.label), state: st.state, ms: st.ms ?? null, detail: st.detail ?? null, startedAt: st.startedAt })),
       };
     }
     const agent = await resolveAgent(ctx, me.userId, meta);
@@ -843,7 +845,7 @@ const MAX_MENTIONS = 10;
  * turn's scope (turnContext intersects them with what the turn may touch anyway).
  */
 async function checkMentions(ctx: MutationCtx, userId: Id<"users">, meta: Doc<"threadMeta">, mentions: { kind: "file" | "space" | "agent"; id: string }[]) {
-  if (mentions.length > MAX_MENTIONS) throw new OneBaseError("إشارات كثيرة في رسالة واحدة");
+  if (mentions.length > MAX_MENTIONS) throw new OneBaseError(keyed(msg("refuse.tooManyMentions")));
   const out: { kind: "file" | "space"; id: string }[] = [];
   // A shared chat is seen by the space's members: it may point only inside its own space.
   const inside = isSharedThread(meta) ? meta.spaceId! : null;
@@ -861,7 +863,7 @@ async function checkMentions(ctx: MutationCtx, userId: Id<"users">, meta: Doc<"t
       if (inside && file.spaceId !== inside) throw outside();
       out.push({ kind: "file", id: file._id });
     } else {
-      if (meta.test) throw new OneBaseError("محادثة اختبار: الوكيل ثابت");
+      if (meta.test) throw new OneBaseError(keyed(msg("refuse.testChatAgent")));
       const r = await checkAgent(ctx, userId, m.id);
       await ctx.db.patch(meta._id, { agentId: r.agentId ?? undefined });
     }
@@ -875,7 +877,7 @@ async function assertIdle(ctx: MutationCtx, threadId: string) {
     .withIndex("by_thread", (q) => q.eq("threadId", threadId))
     .filter((q) => q.or(q.eq(q.field("state"), "queued"), q.eq(q.field("state"), "running")))
     .first();
-  if (busy) throw new OneBaseError("انتظر حتى تكتمل الإجابة الحالية");
+  if (busy) throw new OneBaseError(keyed(msg("refuse.busy")));
 }
 
 /** plans/16: the request asks to tell, send to, or hand something to someone («خلّ محمد…», «أرسلها للمدير»). */
@@ -955,9 +957,9 @@ export const notifyFromTool = internalMutation({
 });
 
 const HANDOFF_NOTE = {
-  self: (who: string) => `${who} تولّى طلبك بنفسه`,
-  done: (who: string) => `${who} أنهى طلبك`,
-  assistant: (who: string) => `${who} سلّم طلبك للمساعد`,
+  self: (who: string) => msg("note.handoffSelf", { who }),
+  done: (who: string) => msg("note.handoffDone", { who }),
+  assistant: (who: string) => msg("note.handoffAssistant", { who }),
 } as const;
 
 /**
@@ -978,7 +980,7 @@ export const handoff = mutation({
     if (!mine) throw new Denied();
     const now = Date.now();
     if (action === "assistant") {
-      if (mine.state === "assistant" && mine.turnId) throw new OneBaseError("سلّمتها للمساعد من قبل");
+      if (mine.state === "assistant" && mine.turnId) throw new OneBaseError(keyed(msg("refuse.alreadyHanded")));
       await assertIdle(ctx, row.threadId);
       const agent = await resolveAgent(ctx, me.userId, meta);
       if ("error" in agent) throw new OneBaseError(agent.error);
@@ -1015,7 +1017,7 @@ async function handToAgents(ctx: MutationCtx, me: Actor, meta: Doc<"threadMeta">
     if (!isAgentUser(await ctx.db.get(t.userId))) continue;
     const agent = await resolveMemberAgent(ctx, t.userId);
     if ("error" in agent) throw new OneBaseError(`${agent.error}: لا يستطيع أخذ هذه الرسالة`);
-    if (!(await threadAllows(ctx, t.userId, meta, "write"))) throw new OneBaseError(`«${agent.config.name}» قارئ في هذه المساحة، فلا يعمل فيها`);
+    if (!(await threadAllows(ctx, t.userId, meta, "write"))) throw new OneBaseError(keyed(msg("refuse.agentReader", { name: agent.config.name })));
     const author = me.user.name || me.user.email || "زميل";
     const turnId = await queueTurn(ctx, { threadId: meta.threadId, userId: t.userId, text: `طلب ${author} مني: ${text}`.slice(0, MAX_QUESTION), agentId: agent.agentId, agentVersion: agent.version, handoffOf: messageId, skipLimit: true });
     const turn = await ctx.db.get(turnId);
@@ -1043,8 +1045,8 @@ export const send = mutation({
     const me = await requireActive(ctx);
     let meta = await useThread(ctx, me.userId, threadId, "write");
     const question = text.trim();
-    if (!question) throw new OneBaseError("اكتب سؤالاً");
-    if (question.length > MAX_QUESTION) throw new OneBaseError("السؤال أطول من اللازم");
+    if (!question) throw new OneBaseError(keyed(msg("refuse.writeQuestion")));
+    if (question.length > MAX_QUESTION) throw new OneBaseError(keyed(msg("refuse.questionLong")));
     await assertIdle(ctx, threadId);
     const narrow = await checkMentions(ctx, me.userId, meta, mentions ?? []);
     meta = (await ctx.db.get(meta._id))!;
@@ -1053,9 +1055,9 @@ export const send = mutation({
     // @المساعد chip) or «@المساعد» / «@ai» typed in the text. Anything else is the team's, whatever
     // the client sends, so an old page or a typed message can't make it answer uncalled.
     if (isSharedThread(meta) && !(to === "assistant" || callsAssistant(question))) {
-      if ((people?.length ?? 0) > 20) throw new OneBaseError("إشارات كثيرة في رسالة واحدة");
+      if ((people?.length ?? 0) > 20) throw new OneBaseError(keyed(msg("refuse.tooManyMentions")));
       const recipients = people?.length ? await teamRecipients(ctx, me.userId, meta, people) : [];
-      if (people?.length && !recipients.length) throw new OneBaseError("من ذكرتهم لا يرون هذه المحادثة");
+      if (people?.length && !recipients.length) throw new OneBaseError(keyed(msg("refuse.mentionedCantSee")));
       const messageId = await ctx.components.chat.saveMessage({ threadId, role: "user", text: question });
       const rowId = await ctx.db.insert("messageMeta", { messageId, threadId, userId: me.userId, citations: [], toolRuns: [], abstained: false, team: { to: recipients.map((userId) => ({ userId, state: "pending" as const })) } });
       await handToAgents(ctx, me, meta, rowId, messageId, question);
@@ -1074,7 +1076,7 @@ export const send = mutation({
     // A shared chat (plans/14): tell the people following it that a colleague asked.
     if (isSharedThread(meta)) {
       const space = await ctx.db.get(meta.spaceId!);
-      const title = `${me.user.name || "زميل"} سأل في «${meta.title === "محادثة جديدة" ? question.slice(0, 50) : meta.title}»`;
+      const title = msg("note.chatAsked", { who: me.user.name || msg("common.colleague"), title: meta.title === "محادثة جديدة" ? question.slice(0, 50) : meta.title });
       const body = `${space?.name ?? "المساحة"}: ${question.replace(/\s+/g, " ").slice(0, 140)}`;
       for (const uid of await followersOf(ctx, meta)) {
         if (uid === me.userId) continue;
@@ -1099,9 +1101,9 @@ export const retry = mutation({
     const prev = await ctx.db.query("turns").withIndex("by_thread", (q) => q.eq("threadId", threadId)).order("desc").first();
     // plans/16: an answer belongs to whoever asked for it. Retrying someone else's question would
     // run it again with my permissions, so only the asker retries; anyone else asks themselves.
-    if (prev && prev.userId !== me.userId) throw new OneBaseError("تعيد المحاولة على سؤالك أنت فقط؛ اسأل المساعد بنفسك إن أردت");
+    if (prev && prev.userId !== me.userId) throw new OneBaseError(keyed(msg("refuse.retryOwn")));
     const question = prev?.userMessageId ? all.find((m) => m.id === prev.userMessageId) : all.filter((m) => m.role === "user" && m.text).at(-1);
-    if (!question?.text) throw new OneBaseError("لا يوجد سؤال لإعادته");
+    if (!question?.text) throw new OneBaseError(keyed(msg("refuse.noQuestion")));
     const agent = await resolveAgent(ctx, me.userId, meta);
     if ("error" in agent) throw new OneBaseError(agent.error);
     const turnId = await queueTurn(ctx, { threadId, userId: me.userId, text: question.text, agentId: agent.agentId, agentVersion: agent.version, mentions: prev?.mentions, saveUser: false, userMessageId: prev?.userMessageId, handoffOf: prev?.handoffOf, skipLimit: !!prev?.afterProposal, afterProposal: prev?.afterProposal, skillId: prev?.skillId, effort: prev?.effort });
@@ -1417,7 +1419,7 @@ export const startTurn = internalMutation({
     const turn = await ctx.db.get(turnId);
     if (!turn || turn.state !== "queued") return null;
     const { streamId } = await ctx.components.chat.createStream({ threadId: turn.threadId });
-    await ctx.db.patch(turnId, { state: "running", streamId, startedAt: Date.now(), label: "يجهّز الإجابة…" });
+    await ctx.db.patch(turnId, { state: "running", streamId, startedAt: Date.now(), label: keyed(msg("step.preparing")) });
     return streamId;
   },
 });
@@ -1455,15 +1457,21 @@ export const stop = mutation({
     const responsible = !!turn?.asAgent && (await memberAgentOf(ctx, turn.userId))?.responsibleId === me.userId;
     if (!responsible && !(await threadAllows(ctx, me.userId, meta, "write"))) throw new Denied();
     if (!turn || (turn.state !== "queued" && turn.state !== "running")) return { stopped: false };
-    if (turn.userId !== me.userId && !responsible && !(await canManageThread(ctx, me.userId, meta))) throw new OneBaseError("هذه إجابة لسؤال زميلك");
+    if (turn.userId !== me.userId && !responsible && !(await canManageThread(ctx, me.userId, meta))) throw new OneBaseError(keyed(msg("refuse.colleagueAnswer")));
     if (turn.state === "queued") {
-      await ctx.db.patch(turn._id, { state: "failed", error: STOPPED_BEFORE_START, finishedAt: Date.now(), label: undefined });
+      await ctx.db.patch(turn._id, { state: "failed", error: keyed(msg("turn.stoppedBeforeStart")), finishedAt: Date.now(), label: undefined });
     } else {
-      await ctx.db.patch(turn._id, { stopRequested: true, label: "يتوقف…" });
+      await ctx.db.patch(turn._id, { stopRequested: true, label: keyed(msg("step.stopping")) });
     }
     return { stopped: true };
   },
 });
+
+/** A stored label as the screen gets it: its Arabic text, and its key when it has one (plans/22). */
+const shown = (label: string) => {
+  const u = unkey(label);
+  return { label: u.plain, labelMsg: u.msg };
+};
 
 /** Step timeline: a step starts (it is also the live label). Returns its index. */
 export const stepStart = internalMutation({
@@ -1549,7 +1557,7 @@ export const finishTurn = internalMutation({
       const team = await ctx.db.query("messageMeta").withIndex("by_message", (q) => q.eq("messageId", turn.handoffOf!)).unique();
       if (team && team.userId !== turn.userId && (await threadAllows(ctx, team.userId, meta, "read"))) {
         const who = (await namesOf(ctx, [turn.userId])).get(turn.userId) ?? "زميل";
-        const title = turn.asAgent ? `أنجز ${who} طلبك` : `أنجز المساعد طلبك الذي سلّمه ${who}`;
+        const title = turn.asAgent ? msg("note.agentDid", { who }) : msg("note.assistantDid", { who });
         await notify(ctx, team.userId, { kind: "chat.handoff", title, body: `«${meta.title}»`, threadId: turn.threadId, ...(meta.spaceId ? { spaceId: meta.spaceId } : {}) });
       }
     }
@@ -1639,8 +1647,9 @@ async function scheduledDone(ctx: MutationCtx, turn: Doc<"turns">, text: string 
   if (!sch || sch.userId !== turn.userId) return;
   await ctx.db.patch(sch._id, { lastStatus: text === null ? "failed" : "done", updatedAt: Date.now() });
   if (!(await actorFor(ctx, turn.userId))) return;
-  const body = text === null ? "تعذّر التشغيل هذه المرة." : (proposed ? `ينتظر ${proposed} إجراء تأكيدك. ` : "") + text.replace(/\s+/g, " ").slice(0, 140);
-  await notify(ctx, turn.userId, { kind: text === null ? "schedule.failed" : "schedule.result", title: `مهمة مجدولة: ${sch.title}`, body, threadId: turn.threadId });
+  const said = text === null ? "" : text.replace(/\s+/g, " ").slice(0, 140);
+  const body = text === null ? msg("note.scheduleFailedBody") : proposed ? msg("note.scheduleWaiting", { n: proposed, text: said }) : said;
+  await notify(ctx, turn.userId, { kind: text === null ? "schedule.failed" : "schedule.result", title: msg("note.scheduleResult", { title: sch.title }), body, threadId: turn.threadId });
 }
 
 /** The fast model's name for a new chat (only while the thread still has its provisional title). */
@@ -1753,7 +1762,7 @@ export const runTurn = internalAction({
     let routerDeep: boolean | undefined;
     let wantSplit = false;
     if (pre.route && pre.route.candidates.length > 1) {
-      const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: "يختار الوكيل…" });
+      const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: keyed(msg("step.choosingAgent")) });
       const pick = await pickSkill(pre.route, { ctx, purpose: "route", turnId });
       routedTo = pick.agentId;
       routerDeep = pick.deep;
@@ -1767,7 +1776,7 @@ export const runTurn = internalAction({
     if (!c) return null;
     if (pre.route && c.agent) await ctx.runMutation(internal.chat.setTurnAgent, { turnId, agentId: c.agent.agentId ?? undefined, agentVersion: c.agent.version });
     if (c.skill) {
-      const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: `يطبّق مهارتك /${c.skill.name}` });
+      const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: keyed(msg("step.applyingSkill", { name: c.skill.name })) });
       await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: true });
     }
     if (c.agentError || !c.agent) {
@@ -1781,7 +1790,7 @@ export const runTurn = internalAction({
     // A «يفكّر…» step while the model reasons, closed when its answer or tool call starts.
     let thinkStep: number | null = null;
     const onThinking = async () => {
-      if (thinkStep === null) thinkStep = await ctx.runMutation(internal.chat.stepStart, { turnId, label: "يفكّر…" });
+      if (thinkStep === null) thinkStep = await ctx.runMutation(internal.chat.stepStart, { turnId, label: keyed(msg("step.thinking")) });
     };
     const endThinking = async () => {
       if (thinkStep === null) return;
@@ -1888,7 +1897,7 @@ export const runTurn = internalAction({
       if (c.afterRun) {
         const run = c.afterRun;
         toolRuns.push({ name: run.tool, label: run.label, args: null, ok: true, summary: run.result.slice(0, 200) });
-        await ctx.runMutation(internal.chat.setLabel, { turnId, label: "يكتب الإجابة…" });
+        await ctx.runMutation(internal.chat.setLabel, { turnId, label: keyed(msg("step.writing")) });
         const res = await chat({
           track: { ctx, purpose: "answer", turnId },
           role: agent.modelRole,
@@ -1919,11 +1928,11 @@ export const runTurn = internalAction({
       // in parallel (each by its own agent, read tools only, within what this user can read), and
       // this agent writes one answer from their results. The level caps how many parts.
       if (wantSplit && pre.route && c.level.subagents >= 2) {
-        const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: "يقسّم المهمة…" });
+        const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: keyed(msg("step.splitting")) });
         const plan = await planParts(pre.route, c.level.subagents, { ctx, purpose: "plan", turnId });
         await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: true, detail: plan.length ? `${plan.length} أجزاء` : "مهمة واحدة" });
         if (plan.length) {
-          await ctx.runMutation(internal.chat.setLabel, { turnId, label: "يعمل على الأجزاء…" });
+          await ctx.runMutation(internal.chat.setLabel, { turnId, label: keyed(msg("step.workingParts")) });
           parts = await Promise.all(plan.map((part, k) => runPart(ctx, { turnId, k, part, question: c.question, think, signal: stopper.signal, sources, touch, autoRuns })));
           if (await stopped(true)) throw new Error("stopped");
           // The parts did the reading and analysis: the merge writes (and may create a file), it
@@ -1969,7 +1978,7 @@ export const runTurn = internalAction({
         agent.lightRouting && agent.modelRole === "main" && c.turn.effort !== "deep" && !c.skill && !parts.length && !pasted && !c.focused && !c.asked && c.question.length <= LIGHT_MAX_CHARS && (hasHistory || c.question.length <= LIGHT_ALONE_CHARS);
       let route: Route | null = null;
       if (openCase || (searchable && hasHistory) || lightCandidate) {
-        if (hasHistory) await ctx.runMutation(internal.chat.setLabel, { turnId, label: "يفهم السؤال…" });
+        if (hasHistory) await ctx.runMutation(internal.chat.setLabel, { turnId, label: keyed(msg("step.understanding")) });
         route = await routeTurn(c.question, c.history, c.summary, { track: { ctx, turnId }, log: logDecision });
       }
       const making = !c.focused && (route && openCase ? !route.needsFiles : makingRequest(c.question));
@@ -1980,7 +1989,7 @@ export const runTurn = internalAction({
         const query = (route?.query && hasHistory ? route.query : await rewriteQuery(c.question, c.history, c.summary, { ctx, purpose: "rewrite", turnId })).slice(0, MAX_QUERY);
 
         // 2. Retrieval before the first generation: the safety net if the model calls no tool.
-        await ctx.runMutation(internal.chat.setLabel, { turnId, label: search.label });
+        await ctx.runMutation(internal.chat.setLabel, { turnId, label: toolLabel(search) });
         const r = await searchDocuments(ctx, { userId, spaceIds: c.spaceIds, fileIds: c.fileIds, query });
         // Open agents only see passages that are about the question (a lightweight relevance
         // check with the reranker), unless the question names its files (@file / file chat).
@@ -2013,7 +2022,7 @@ export const runTurn = internalAction({
       }
 
       // 4. Generate, streaming, with the agent's tools running as the user.
-      await ctx.runMutation(internal.chat.setLabel, { turnId, label: "يكتب الإجابة…" });
+      await ctx.runMutation(internal.chat.setLabel, { turnId, label: keyed(msg("step.writing")) });
       const specs: ToolSpec[] = [...allowed].map((n) => registry[n]!).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
       let prompt = c.question;
       if (parts.length)
@@ -2170,14 +2179,14 @@ export const runTurn = internalAction({
         const reads = await Promise.all(
           plans.map(async (p) => {
             if (p.kind !== "read") return null;
-            const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: p.tool!.label });
+            const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: toolLabel(p.tool!) });
             try {
               const out = await p.tool!.run(tctx, p.tc.args as any);
               await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: true });
               return { out };
             } catch (err) {
               await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: false });
-              return { err: err instanceof Error ? err.message : String(err) };
+              return { err: plainError(err) };
             }
           }),
         );
@@ -2248,7 +2257,7 @@ export const runTurn = internalAction({
               toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: "حدّ التشغيلات" });
             } else {
               if (tool!.name === "run_analysis") sandboxRuns++;
-              const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: tool!.label });
+              const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: toolLabel(tool!) });
               try {
                 const out = await tool!.run({ ...tctx, expectVersion: await baseVersionOf(tool!, tc.args), approved: "auto" }, tc.args as any);
                 if (out.failed) throw new Error(out.content);
@@ -2264,7 +2273,7 @@ export const runTurn = internalAction({
                 toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: true, summary: (out.display ?? out.content).slice(0, 200) });
                 await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: true, detail: out.display });
               } catch (err) {
-                const why = err instanceof Error ? err.message : String(err);
+                const why = plainError(err);
                 content = `فشلت الأداة ولم يتغيّر شيء: ${why}\nلا تقل للموظف إنك نفّذت هذا الإجراء؛ أخبره بما تعذّر ولماذا، وصحّح الاستدعاء إن أمكن.`;
                 toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: why.slice(0, 200) });
                 await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: false, detail: why.slice(0, 200) });
@@ -2273,7 +2282,7 @@ export const runTurn = internalAction({
           }
           messages.push({ role: "tool", tool_call_id: tc.id, content });
         }
-        await ctx.runMutation(internal.chat.setLabel, { turnId, label: "يكتب الإجابة…" });
+        await ctx.runMutation(internal.chat.setLabel, { turnId, label: keyed(msg("step.writing")) });
       }
       answer = stripMarkup(answer);
       if (!answer && autoRuns.length) answer = autoRuns.map((r) => `✅ ${r.display ?? r.label.replace(/…$/, "")}`).join("\n");
@@ -2323,7 +2332,7 @@ export function asksForSkill(question: string) {
  * plans/21 §5) is decided per call by code. A failure to decide refuses (never runs as a read).
  */
 async function callKind(tool: AppTool, t: ToolContext, args: unknown): Promise<"read" | "write" | { refused: string }> {
-  if (tool.classify) return await tool.classify(t, args as any).catch((e) => ({ refused: e instanceof Error ? e.message : String(e) }));
+  if (tool.classify) return await tool.classify(t, args as any).catch((e) => ({ refused: plainError(e) }));
   return tool.requiresConfirmation ? "write" : "read";
 }
 
@@ -2393,7 +2402,7 @@ async function runPart(
   const started = Date.now();
   const usage = { prompt: 0, completion: 0 };
   const partRead = new Set<string>(); // spaces this part's tools read (tiers.resolve, as in the main loop)
-  const i = await ctx.runMutation(internal.chat.stepStart, { turnId: o.turnId, label: `جزء ${o.k + 1}: ${o.part.goal.slice(0, 80)}` });
+  const i = await ctx.runMutation(internal.chat.stepStart, { turnId: o.turnId, label: keyed(msg("step.part", { n: o.k + 1, goal: o.part.goal.slice(0, 80) })) });
   const done = async (text: string, ok: boolean): Promise<PartOut> => {
     await ctx.runMutation(internal.chat.stepEnd, { turnId: o.turnId, index: i, ok, detail: `→ ${o.part.agent}` });
     return { agent: o.part.agent, goal: o.part.goal, text: text.slice(0, 8000), ok, ms: Date.now() - started, usage };
@@ -2464,7 +2473,7 @@ async function runPart(
               for (const sid of out.spaceIds ?? []) o.touch(sid);
               return out.content;
             } catch (err) {
-              return `فشل التشغيل: ${err instanceof Error ? err.message : String(err)}`;
+              return `فشل التشغيل: ${plainError(err)}`;
             }
           }
           try {
@@ -2474,7 +2483,7 @@ async function runPart(
             for (const sid of out.spaceIds ?? []) partRead.add(sid);
             return out.content + (added.length ? `\n\n${renderSources(added)}` : "");
           } catch (err) {
-            return `فشلت الأداة: ${err instanceof Error ? err.message : String(err)}`;
+            return `فشلت الأداة: ${plainError(err)}`;
           }
         }),
       );
@@ -2483,7 +2492,7 @@ async function runPart(
     }
   } catch (err) {
     if (o.signal.aborted) return await done("أُوقف.", false);
-    return await done(`تعذّر إنجاز هذا الجزء: ${err instanceof Error ? err.message : String(err)}`, false);
+    return await done(`تعذّر إنجاز هذا الجزء: ${plainError(err)}`, false);
   }
 }
 
@@ -2761,7 +2770,7 @@ export const confirmProposal = action({
       undo = out.undo;
     } catch (err) {
       ok = false;
-      result = err instanceof Error ? err.message.replace(/^.*Uncaught (OneBaseError: )?/, "") : String(err);
+      result = plainError(err).replace(/^.*Uncaught (OneBaseError: )?/, "");
     }
     await ctx.runMutation(internal.chat.finishProposal, { proposalId: proposal.id, ok, result, display, artifactIds, spaceIds, version, by: userId, ...(undo?.connector ? { undo: JSON.parse(JSON.stringify({ connector: undo.connector })) } : {}) });
     return { ok, result, artifactIds };
@@ -2782,7 +2791,7 @@ export const undo = mutation({
     if (!p || p.userId !== me.userId) throw new Denied();
     await useThread(ctx, me.userId, p.threadId, "write");
     const u = (p.undo ?? {}) as NonNullable<ToolResult["undo"]>;
-    if (!(p.auto || u.connector) || p.state !== "executed") throw new OneBaseError("لا يمكن التراجع عن هذا الإجراء");
+    if (!(p.auto || u.connector) || p.state !== "executed") throw new OneBaseError(keyed(msg("refuse.cantUndo")));
     if (u.connector) {
       // plans/21 §5: rows in an outside database, put back by an action (it reaches the network).
       // Marked undone now; a failure puts the card back and says why in the chat (undoFailed).
@@ -2868,7 +2877,7 @@ export const cancelProposal = mutation({
       if (p.userId !== me.userId) throw new Denied();
       await useThread(ctx, me.userId, p.threadId, "write");
     }
-    if (p.state !== "pending") throw new OneBaseError("لم يعد هذا الإجراء بانتظار التأكيد");
+    if (p.state !== "pending") throw new OneBaseError(keyed(msg("refuse.notPending")));
     await ctx.db.patch(p._id, { state: "cancelled", decidedAt: Date.now(), ...(p.asAgent ? { decidedBy: me.userId } : {}) });
     await writeAudit(ctx, { userId: me.userId, action: "ai.cancel", resourceType: "proposal", resourceId: p._id, detail: { tool: p.tool, agentId: p.agentId ?? null, ...(p.asAgent ? { agentUserId: p.userId } : {}) } });
   },

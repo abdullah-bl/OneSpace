@@ -6,13 +6,16 @@
 import { useEffect, useState } from "react";
 import { useAction, useQuery } from "onebase/react";
 import { api, errorText } from "./lib";
+import { joinList, t, tx, type Key } from "./i18n";
 
 type Variable = { name: string; reserved: string | null; column: string | null };
 type Analysis = { variables: Variable[]; unmatched: string[]; missingFonts: string[] };
 /** Editing: the template, and its current mapping (variable as written -> column key). */
 export type WordStart = { templateId: string; name: string; recordSetId: string; mapping: Record<string, string> };
 
-const RESERVED_LABEL: Record<string, string> = { serial: "الرقم التسلسلي", verifyCode: "رمز التحقق", issuedDate: "تاريخ الإصدار" };
+const RESERVED_LABEL: Record<string, Key> = { serial: "wordTpl.reserved.serial", verifyCode: "wordTpl.reserved.verifyCode", issuedDate: "wordTpl.reserved.issuedDate" };
+/** The reserved variables as the chips offer them, in the reader's language (the server reads both: onebase/lib/docxTemplate.ts RESERVED). */
+const RESERVED_VAR: Key[] = ["wordTpl.var.serial", "wordTpl.var.verifyCode", "wordTpl.var.issuedDate"];
 
 async function fileBase64(file: File) {
   const buf = new Uint8Array(await file.arrayBuffer());
@@ -93,11 +96,11 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
     <div className="card space-y-4 p-3 text-sm">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="label">اسم القالب</span>
-          <input className="input w-full" placeholder="مثلاً: شهادة إتمام دورة" value={name} onChange={(e) => setName(e.target.value)} />
+          <span className="label">{t("wordTpl.name")}</span>
+          <input className="input w-full" placeholder={t("wordTpl.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="block">
-          <span className="label">البيانات من</span>
+          <span className="label">{t("wordTpl.dataFrom")}</span>
           <select
             className="input w-full"
             value={recordSetId}
@@ -106,7 +109,7 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
               setMapping({});
             }}
           >
-            <option value="">اختر سجلاً…</option>
+            <option value="">{t("wordTpl.pickSet")}</option>
             {sets?.map((s) => (
               <option key={s._id} value={s._id}>
                 {s.name}
@@ -120,19 +123,19 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
         <>
           <div className="space-y-2 rounded-lg bg-sunken p-3">
             <p>
-              صمّم الشهادة في Word كما تريد، واكتب المتغيرات بين قوسين مزدوجين حيث تُكتب البيانات. انقر اسماً لنسخه:
+              {t("wordTpl.howTo")}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {set.columns
                 .filter((c) => c.key !== set.subjectColumn)
                 .map((c) => (
-                  <button key={c.key} type="button" className="rounded border border-line bg-surface px-2 py-0.5 text-xs" onClick={() => copy(c.header)} title="انسخ">
-                    {copied === c.header ? "نُسخ ✓" : `{{${c.header}}}`}
+                  <button key={c.key} type="button" className="rounded border border-line bg-surface px-2 py-0.5 text-xs" onClick={() => copy(c.header)} title={t("wordTpl.copy")}>
+                    {copied === c.header ? t("wordTpl.copied") : `{{${c.header}}}`}
                   </button>
                 ))}
-              {["الرقم_التسلسلي", "رمز_التحقق", "تاريخ_الإصدار"].map((r) => (
-                <button key={r} type="button" className="rounded border border-dashed border-line px-2 py-0.5 text-xs text-muted" onClick={() => copy(r)} title="يُملأ عند الإصدار">
-                  {copied === r ? "نُسخ ✓" : `{{${r}}}`}
+              {RESERVED_VAR.map((k) => t(k)).map((r) => (
+                <button key={r} type="button" className="rounded border border-dashed border-line px-2 py-0.5 text-xs text-muted" onClick={() => copy(r)} title={t("wordTpl.filledAtIssue")}>
+                  {copied === r ? t("wordTpl.copied") : `{{${r}}}`}
                 </button>
               ))}
             </div>
@@ -140,10 +143,10 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
 
           <div className="flex flex-wrap items-center gap-2">
             <label className="btn-primary cursor-pointer">
-              {file || start?.templateId ? "اختر ملفاً آخر" : "ارفع ملف وورد"}
+              {file || start?.templateId ? t("wordTpl.otherFile") : t("wordTpl.upload")}
               <input
                 type="file"
-                aria-label="ملف وورد"
+                aria-label={t("wordTpl.file")}
                 className="hidden"
                 accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 onChange={async (e) => {
@@ -159,27 +162,27 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
             {file && <span className="text-muted">{file.name}</span>}
             {!file && start?.templateId && (
               <button type="button" className="btn-ghost" onClick={() => download({ templateId: start.templateId as any }).then((r) => saveBase64(r.base64, r.fileName)).catch((e) => setError(errorText(e)))}>
-                نزّل الملف الحالي لتعديله
+                {t("wordTpl.downloadCurrent")}
               </button>
             )}
             {!hasFile && (
               <button type="button" className="btn-ghost" onClick={() => sample({ spaceId: spaceId as any, recordSetId: recordSetId as any, name }).then((r) => saveBase64(r.base64, r.fileName)).catch((e) => setError(errorText(e)))}>
-                ليس عندك ملف؟ نزّل نموذجاً جاهزاً
+                {t("wordTpl.downloadSample")}
               </button>
             )}
           </div>
         </>
       )}
 
-      {busy === "read" && <p className="text-muted">جارٍ قراءة الملف…</p>}
+      {busy === "read" && <p className="text-muted">{t("wordTpl.reading")}</p>}
 
       {a && (
         <div className="overflow-auto rounded border border-line">
           <table className="w-full text-xs">
             <thead className="bg-sunken">
               <tr>
-                <th className="th">المتغير في الملف</th>
-                <th className="th">يُملأ من</th>
+                <th className="th">{t("wordTpl.variable")}</th>
+                <th className="th">{t("wordTpl.filledFrom")}</th>
               </tr>
             </thead>
             <tbody>
@@ -188,15 +191,15 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
                   <td className="td" dir="auto">{`{{${x.name}}}`}</td>
                   <td className="td">
                     {x.reserved ? (
-                      <span className="text-muted">{RESERVED_LABEL[x.reserved]} (عند الإصدار)</span>
+                      <span className="text-muted">{t("wordTpl.atIssue", { name: RESERVED_LABEL[x.reserved] ? t(RESERVED_LABEL[x.reserved]!) : x.reserved })}</span>
                     ) : (
                       <select
                         className={`input h-8 ${x.column ? "" : "border-negative"}`}
-                        aria-label={`عمود ${x.name}`}
+                        aria-label={t("wordTpl.columnFor", { name: x.name })}
                         value={x.column ?? ""}
                         onChange={(e) => setMapping({ ...mapping, [x.name]: e.target.value })}
                       >
-                        <option value="">— اختر عموداً —</option>
+                        <option value="">{t("wordTpl.pickColumn")}</option>
                         {set?.columns.map((c) => (
                           <option key={c.key} value={c.key}>
                             {c.header}
@@ -210,7 +213,7 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
               {a.variables.length === 0 && (
                 <tr>
                   <td colSpan={2} className="td text-warning">
-                    لم نجد متغيرات في الملف. اكتب مثلاً {"{{الاسم}}"} حيث يُكتب الاسم.
+                    {t("wordTpl.noVariables", { example: `{{${t("wordTpl.exampleVar")}}}` })}
                   </td>
                 </tr>
               )}
@@ -218,18 +221,18 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
           </table>
         </div>
       )}
-      {a && a.unmatched.length > 0 && <p className="text-xs text-negative">اختر عموداً لكل متغير، أو صحّح اسمه في الملف.</p>}
+      {a && a.unmatched.length > 0 && <p className="text-xs text-negative">{t("wordTpl.unmatched")}</p>}
       {a && a.missingFonts.length > 0 && (
         <p className="rounded-lg bg-warning-soft p-2 text-xs">
-          الخطوط غير موجودة على الخادم وسيُستخدم بديل عنها: <b>{a.missingFonts.join("، ")}</b>. راجع المعاينة، أو اطلب تثبيتها.
+          {tx("wordTpl.missingFonts", { fonts: <b>{joinList(a.missingFonts)}</b> })}
         </p>
       )}
 
-      {busy === "preview" && <p className="text-muted">جارٍ إعداد المعاينة…</p>}
+      {busy === "preview" && <p className="text-muted">{t("wordTpl.previewing")}</p>}
       {image && (
         <figure className="space-y-1">
-          <figcaption className="text-xs text-muted">المعاينة: كما تُطبع، بأول صف من السجل ورقم ورمز تجريبيين.</figcaption>
-          <img src={image} alt="معاينة الشهادة" className="w-full border border-line" />
+          <figcaption className="text-xs text-muted">{t("wordTpl.previewCaption")}</figcaption>
+          <img src={image} alt={t("wordTpl.previewAlt")} className="w-full border border-line" />
         </figure>
       )}
 
@@ -252,12 +255,12 @@ export function WordTemplate({ spaceId, start, onDone }: { spaceId: string; star
             }
           }}
         >
-          {busy === "save" ? "جارٍ الحفظ…" : start?.templateId ? "احفظ نسخة جديدة" : "احفظ القالب"}
+          {busy === "save" ? t("common.saving") : start?.templateId ? t("wordTpl.saveVersion") : t("wordTpl.save")}
         </button>
         <button type="button" className="btn-ghost" onClick={onDone}>
-          إلغاء
+          {t("common.cancel")}
         </button>
-        <span className="text-xs text-muted">النسخة المحفوظة لا تُستخدم حتى تعتمدها.</span>
+        <span className="text-xs text-muted">{t("wordTpl.needsApproval")}</span>
       </div>
     </div>
   );

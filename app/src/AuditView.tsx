@@ -1,51 +1,52 @@
 import { useState } from "react";
 import { useQuery } from "onebase/react";
 import { api, formatDate, type SpaceInfo } from "./lib";
+import { t, type Key } from "./i18n";
 
-const ACTION_LABELS: Record<string, string> = {
-  "workspace.bootstrap": "تهيئة مساحة العمل",
-  "user.activate": "تفعيل موظف",
-  "user.reenable": "إعادة تفعيل موظف",
-  "user.disable": "تعطيل موظف",
-  "user.create": "إضافة موظف",
-  "user.password_issue": "كلمة مرور مؤقتة لموظف",
-  "user.password_change": "تغيير كلمة المرور",
-  "user.role": "تغيير دور في مساحة العمل",
-  "space.create": "إنشاء مساحة",
-  "chat.share": "مشاركة محادثة أو إخفاؤها",
-  "chat.delete": "حذف محادثة زميل",
-  "space.create_personal": "إنشاء مساحة خاصة",
-  "space.update": "تعديل إعدادات مساحة",
-  "member.add": "إضافة عضو",
-  "member.remove": "إزالة عضو",
-  "member.role": "تغيير دور عضو",
-  "file.upload": "رفع ملف",
-  "file.version": "نسخة جديدة",
-  "file.delete": "حذف ملف",
-  "file.move_out": "نقل ملف إلى خارج المساحة",
-  "file.move_in": "نقل ملف إلى المساحة",
-  "file.copy_out": "نسخ ملف من المساحة",
-  "file.copy_in": "نسخ ملف إلى المساحة",
-  "file.open": "فتح ملف حسّاس",
-  "file.download": "تنزيل ملف حسّاس",
-  "space.instructions": "تعديل تعليمات المساحة",
-  "task.assign": "إسناد مهمة",
-  "task.close": "إغلاق مهمة",
-  "task.reopen": "إعادة فتح مهمة",
-  "task.delete": "حذف مهمة",
-  "ai.turn": "سؤال للمساعد استخدم محتوى المساحة",
-  "ai.confirm": "تنفيذ إجراء اقترحه الوكيل",
-  "ai.cancel": "إلغاء إجراء اقترحه الوكيل",
-  "agent.create": "إنشاء وكيل",
-  "agent.draft": "تعديل مسودة وكيل",
-  "agent.discardDraft": "تجاهل مسودة وكيل",
-  "agent.publish": "نشر نسخة وكيل",
-  "agent.revert": "استرجاع نسخة سابقة من وكيل",
-  "agent.enable": "تفعيل وكيل",
-  "agent.disable": "تعطيل وكيل",
-  "agent.default": "تغيير الوكيل الافتراضي",
-  "agent.test": "تجربة وكيل",
-  "agent.testQuestions": "تعديل أسئلة اختبار وكيل",
+const ACTION_LABELS: Record<string, Key> = {
+  "workspace.bootstrap": "audit.act.workspaceBootstrap",
+  "user.activate": "audit.act.userActivate",
+  "user.reenable": "audit.act.userReenable",
+  "user.disable": "audit.act.userDisable",
+  "user.create": "audit.act.userCreate",
+  "user.password_issue": "audit.act.userPasswordIssue",
+  "user.password_change": "audit.act.userPasswordChange",
+  "user.role": "audit.act.userRole",
+  "space.create": "audit.act.spaceCreate",
+  "chat.share": "audit.act.chatShare",
+  "chat.delete": "audit.act.chatDelete",
+  "space.create_personal": "audit.act.spaceCreatePersonal",
+  "space.update": "audit.act.spaceUpdate",
+  "member.add": "audit.act.memberAdd",
+  "member.remove": "audit.act.memberRemove",
+  "member.role": "audit.act.memberRole",
+  "file.upload": "audit.act.fileUpload",
+  "file.version": "audit.act.fileVersion",
+  "file.delete": "audit.act.fileDelete",
+  "file.move_out": "audit.act.fileMoveOut",
+  "file.move_in": "audit.act.fileMoveIn",
+  "file.copy_out": "audit.act.fileCopyOut",
+  "file.copy_in": "audit.act.fileCopyIn",
+  "file.open": "audit.act.fileOpen",
+  "file.download": "audit.act.fileDownload",
+  "space.instructions": "audit.act.spaceInstructions",
+  "task.assign": "audit.act.taskAssign",
+  "task.close": "audit.act.taskClose",
+  "task.reopen": "audit.act.taskReopen",
+  "task.delete": "audit.act.taskDelete",
+  "ai.turn": "audit.act.aiTurn",
+  "ai.confirm": "audit.act.aiConfirm",
+  "ai.cancel": "audit.act.aiCancel",
+  "agent.create": "audit.act.agentCreate",
+  "agent.draft": "audit.act.agentDraft",
+  "agent.discardDraft": "audit.act.agentDiscardDraft",
+  "agent.publish": "audit.act.agentPublish",
+  "agent.revert": "audit.act.agentRevert",
+  "agent.enable": "audit.act.agentEnable",
+  "agent.disable": "audit.act.agentDisable",
+  "agent.default": "audit.act.agentDefault",
+  "agent.test": "audit.act.agentTest",
+  "agent.testQuestions": "audit.act.agentTestQuestions",
 };
 
 /** Workspace admin: everything with filters. Space manager: pick one of the spaces they manage. */
@@ -66,13 +67,13 @@ export function AuditView({ isAdmin, spaces }: { isAdmin: boolean; spaces: Space
   };
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <h1 className="page-title">سجل التدقيق</h1>
-      <p className="text-sm text-muted">من فعل ماذا، وفي أي مساحة، ومتى. لا يعرض محتوى الملفات، وأسماء الملفات في المساحات التي لا تقرؤها مخفية.</p>
+      <h1 className="page-title">{t("audit.title")}</h1>
+      <p className="text-sm text-muted">{t("audit.intro")}</p>
       <div className="card flex flex-wrap items-end gap-2 p-3 text-sm">
         <label className="space-y-1">
-          <div className="text-xs text-muted">المساحة</div>
+          <div className="text-xs text-muted">{t("audit.space")}</div>
           <select className="input" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
-            {isAdmin && <option value="">كل المساحات</option>}
+            {isAdmin && <option value="">{t("audit.allSpaces")}</option>}
             {spaceOptions.map((s) => (
               <option key={s._id} value={s._id}>
                 {s.name}
@@ -82,9 +83,9 @@ export function AuditView({ isAdmin, spaces }: { isAdmin: boolean; spaces: Space
         </label>
         {isAdmin && (
           <label className="space-y-1">
-            <div className="text-xs text-muted">المستخدم</div>
+            <div className="text-xs text-muted">{t("audit.user")}</div>
             <select className="input" value={userId} onChange={(e) => setUserId(e.target.value)}>
-              <option value="">الكل</option>
+              <option value="">{t("audit.all")}</option>
               {users?.map((u) => (
                 <option key={u._id} value={u._id}>
                   {u.name ?? u.email}
@@ -94,15 +95,15 @@ export function AuditView({ isAdmin, spaces }: { isAdmin: boolean; spaces: Space
           </label>
         )}
         <label className="space-y-1">
-          <div className="text-xs text-muted">من</div>
+          <div className="text-xs text-muted">{t("audit.from")}</div>
           <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </label>
         <label className="space-y-1">
-          <div className="text-xs text-muted">إلى</div>
+          <div className="text-xs text-muted">{t("audit.to")}</div>
           <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </label>
       </div>
-      {isAdmin || spaceId ? <AuditTable args={args} /> : <p className="text-sm text-muted">لا تدير أي مساحة.</p>}
+      {isAdmin || spaceId ? <AuditTable args={args} /> : <p className="text-sm text-muted">{t("audit.noSpaces")}</p>}
     </div>
   );
 }
@@ -114,29 +115,29 @@ export function AuditTable({ args }: { args: Record<string, unknown> }) {
       <table className="w-full">
         <thead className="bg-sunken">
           <tr>
-            <th className="th">الوقت</th>
-            <th className="th">المستخدم</th>
-            <th className="th">الإجراء</th>
-            <th className="th">المساحة</th>
-            <th className="th">التفاصيل</th>
+            <th className="th">{t("audit.time")}</th>
+            <th className="th">{t("audit.user")}</th>
+            <th className="th">{t("audit.action")}</th>
+            <th className="th">{t("audit.space")}</th>
+            <th className="th">{t("audit.details")}</th>
           </tr>
         </thead>
         <tbody>
           {rows === undefined && (
             <tr>
-              <td className="td text-faint" colSpan={5}>جارٍ التحميل…</td>
+              <td className="td text-faint" colSpan={5}>{t("common.loading")}</td>
             </tr>
           )}
           {rows?.length === 0 && (
             <tr>
-              <td className="td text-faint" colSpan={5}>لا سجلات</td>
+              <td className="td text-faint" colSpan={5}>{t("audit.empty")}</td>
             </tr>
           )}
           {rows?.map((r) => (
             <tr key={r._id} className="border-t border-rule">
               <td className="td whitespace-nowrap text-xs text-muted">{formatDate(r.at)}</td>
               <td className="td">{r.userName ?? "—"}</td>
-              <td className="td">{ACTION_LABELS[r.action] ?? r.action}</td>
+              <td className="td">{ACTION_LABELS[r.action] ? t(ACTION_LABELS[r.action]!) : r.action}</td>
               <td className="td">{r.spaceName ?? "—"}</td>
               <td className="td text-xs text-muted">
                 {Object.entries(r.detail)

@@ -55,8 +55,9 @@
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
-/* The side panel enters from the inline end (left in RTL). */
-@keyframes slide-in { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+/* The side panel enters from the inline end (left in RTL, right in LTR). */
+@keyframes slide-in { from { opacity: 0; transform: translateX(calc(-24px * var(--inline-sign, 1))); } to { opacity: 1; transform: none; } }
+html[dir="ltr"] { --inline-sign: -1; }
 @keyframes mask { from { transform: translateY(105%); } to { transform: none; } }
 
 @layer base {
@@ -158,7 +159,9 @@
 
 /* Slide decks (src/SlidesView.tsx): reveal.js layout, our type and colours. Slides are white with
    ink text and the one blue accent, like the rest of the app, in and out of full screen. */
-.os-deck .reveal { font-family: var(--font-sans); font-size: 40px; color: var(--color-ink); background: var(--color-surface); direction: rtl; }
+.os-deck .reveal { font-family: var(--font-sans); font-size: 40px; color: var(--color-ink); background: var(--color-surface); direction: ltr; }
+/* A deck reads in its own text's direction (SlidesView sets reveal's rtl), not the reader's. */
+.os-deck .reveal.rtl { direction: rtl; }
 .os-deck .reveal .slides { text-align: start; }
 .os-deck .reveal .slides section { line-height: 1.55; }
 .os-deck .reveal h1, .os-deck .reveal h2, .os-deck .reveal h3 { font-weight: 700; line-height: 1.25; margin: 0 0 0.6em; letter-spacing: 0; }

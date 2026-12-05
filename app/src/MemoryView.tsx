@@ -7,15 +7,16 @@ import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { relTime } from "./ChatView";
 import { ask, askText, EmptyState, Menu, PageHeader, tell } from "./ui";
+import { t, tx, type Key } from "./i18n";
 
 type Kind = "fact" | "preference" | "decision" | "term";
-export const MEMORY_KINDS: { key: Kind; label: string }[] = [
-  { key: "fact", label: "معلومة" },
-  { key: "preference", label: "تفضيل" },
-  { key: "decision", label: "قرار" },
-  { key: "term", label: "مصطلح" },
+export const MEMORY_KINDS: { key: Kind; label: Key }[] = [
+  { key: "fact", label: "memory.kind.fact" },
+  { key: "preference", label: "memory.kind.preference" },
+  { key: "decision", label: "memory.kind.decision" },
+  { key: "term", label: "memory.kind.term" },
 ];
-const kindLabel = (k: string) => MEMORY_KINDS.find((x) => x.key === k)?.label ?? "معلومة";
+const kindLabel = (k: string) => t(MEMORY_KINDS.find((x) => x.key === k)?.label ?? "memory.kind.fact");
 
 export function MemoryView() {
   const data = useQuery(api.memory.mine);
@@ -28,26 +29,26 @@ export function MemoryView() {
   const [kind, setKind] = useState<Kind>("preference");
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  if (data === undefined) return <p className="text-sm text-muted">جارٍ التحميل…</p>;
+  if (data === undefined) return <p className="text-sm text-muted">{t("common.loading")}</p>;
   const run = (p: Promise<unknown>) => p.catch((e) => void tell(errorText(e)));
   const items = q.trim() ? data.items.filter((m) => m.text.includes(q.trim())) : data.items;
 
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title="ذاكرتي"
-        subtitle="ما يتذكّره المساعد عنك وعن طريقة عملك، ليخصّص إجاباته دون أن تعيد الشرح كل مرة. لك وحدك: لا يراها أحد غيرك، ولا مدير المنصة."
+        title={t("memory.title")}
+        subtitle={t("memory.subtitle")}
         actions={
           data.items.length + data.suggestions.length > 0 && (
             <Menu
-              label="خيارات الذاكرة"
+              label={t("memory.menu")}
               items={[
                 {
-                  label: "امسح الذاكرة كلها",
+                  label: t("memory.clearAll"),
                   icon: "x",
                   danger: true,
                   onSelect: () =>
-                    void ask("مسح كل ما يتذكّره المساعد عنك؟ لا يمكن التراجع.", { danger: true, confirmLabel: "امسح" }).then((ok) => {
+                    void ask(t("memory.clearConfirm"), { danger: true, confirmLabel: t("memory.clearConfirmLabel") }).then((ok) => {
                       if (ok) void run(clear({}));
                     }),
                 },
@@ -57,7 +58,7 @@ export function MemoryView() {
         }
       />
 
-      {!data.enabled && <p className="alert-warning mb-4 text-sm">الذاكرة غير مفعّلة في مستواك: المساعد لا يقرأ هذه القائمة ولا يضيف إليها. تبقى محفوظة هنا، ويمكنك حذفها.</p>}
+      {!data.enabled && <p className="alert-warning mb-4 text-sm">{t("memory.disabled")}</p>}
 
       <form
         className="card mb-5 flex flex-wrap items-end gap-2 p-4"
@@ -70,27 +71,27 @@ export function MemoryView() {
         }}
       >
         <label className="min-w-0 flex-1 text-sm">
-          <span className="label">أضف ما تريد أن يتذكّره</span>
-          <input className="input w-full" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="مثال: أعمل في إدارة التدريب، وأفضّل الخطابات الرسمية بالتاريخ الهجري" />
+          <span className="label">{t("memory.addLabel")}</span>
+          <input className="input w-full" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder={t("memory.addPlaceholder")} />
         </label>
-        <select className="input w-auto" aria-label="النوع" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+        <select className="input w-auto" aria-label={t("memory.kindLabel")} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
           {MEMORY_KINDS.filter((k) => k.key !== "term").map((k) => (
             <option key={k.key} value={k.key}>
-              {k.label}
+              {t(k.label)}
             </option>
           ))}
         </select>
         <button className="btn-primary" disabled={text.trim().length < 3}>
-          <Icon name="plus" /> أضف
+          <Icon name="plus" /> {t("memory.add")}
         </button>
         {error && <p className="w-full text-sm text-negative">{error}</p>}
-        <p className="w-full text-xs text-faint">أو قل في أي محادثة: «تذكّر أن…». لا تُحفظ كلمات المرور ولا أرقام الهوية والحسابات.</p>
+        <p className="w-full text-xs text-faint">{t("memory.addHint")}</p>
       </form>
 
       {data.suggestions.length > 0 && (
         <section className="mb-6">
-          <h2 className="mb-2 text-sm font-medium">اقتراحات من محادثاتك</h2>
-          <p className="mb-2 text-xs text-muted">لاحظها المساعد في رسائلك. لا تُستخدم حتى توافق عليها.</p>
+          <h2 className="mb-2 text-sm font-medium">{t("memory.suggestions")}</h2>
+          <p className="mb-2 text-xs text-muted">{t("memory.suggestionsHint")}</p>
           <ul className="space-y-2">
             {data.suggestions.map((m) => (
               <li key={m._id} className="card flex flex-wrap items-center gap-3 border-dashed p-3">
@@ -99,14 +100,14 @@ export function MemoryView() {
                 </span>
                 {m.threadId && (
                   <a href={`#/chat/${m.threadId}`} className="text-xs text-muted hover:text-ink">
-                    من المحادثة
+                    {t("memory.fromChat")}
                   </a>
                 )}
                 <button className="btn-secondary h-8 text-xs" onClick={() => void run(review({ memoryId: m._id, accept: true }))}>
-                  <Icon name="check" size={14} /> احفظ
+                  <Icon name="check" size={14} /> {t("common.save")}
                 </button>
                 <button className="btn-ghost h-8 text-xs" onClick={() => void run(review({ memoryId: m._id, accept: false }))}>
-                  تجاهل
+                  {t("memory.dismiss")}
                 </button>
               </li>
             ))}
@@ -117,13 +118,13 @@ export function MemoryView() {
       <section>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-medium">
-            ما يتذكّره <span className="num text-muted">({data.items.length})</span>
+            {t("memory.list")} <span className="num text-muted">({data.items.length})</span>
           </h2>
-          {data.items.length > 8 && <input className="input ms-auto h-8 w-56 text-sm" placeholder="ابحث في الذاكرة…" value={q} onChange={(e) => setQ(e.target.value)} />}
+          {data.items.length > 8 && <input className="input ms-auto h-8 w-56 text-sm" placeholder={t("memory.searchPlaceholder")} value={q} onChange={(e) => setQ(e.target.value)} />}
         </div>
         {data.items.length === 0 ? (
-          <EmptyState icon="memory" title="لا شيء بعد">
-            اطلب منه في أي محادثة: «تذكّر أنني أفضّل الإجابات المختصرة»، أو أضف هنا.
+          <EmptyState icon="memory" title={t("memory.emptyTitle")}>
+            {t("memory.emptyBody")}
           </EmptyState>
         ) : (
           <ul className="divide-y divide-rule rounded-xl border border-line">
@@ -135,25 +136,25 @@ export function MemoryView() {
                     {m.text}
                   </p>
                   <p className="mt-0.5 text-xs text-faint">
-                    {m.how === "manual" ? "أضفتها" : m.how === "auto" ? "اقترحها المساعد ووافقت" : "طلبت حفظها"} · {relTime(m.updatedAt)}
-                    {m.origin && ` · تظهر ما دمت تقرأ «${m.origin}»`}
-                    {m.uses > 0 && <span className="num"> · استُخدمت {m.uses}</span>}
+                    {t(m.how === "manual" ? "memory.how.manual" : m.how === "auto" ? "memory.how.auto" : "memory.how.asked")} · {relTime(m.updatedAt)}
+                    {m.origin && ` · ${t("memory.origin", { origin: m.origin })}`}
+                    {m.uses > 0 && <span className="num"> · {t("memory.uses", { n: m.uses })}</span>}
                   </p>
                 </div>
                 <Menu
-                  label="خيارات"
+                  label={t("memory.options")}
                   items={[
                     {
-                      label: "تعديل",
+                      label: t("common.edit"),
                       icon: "pencil",
                       onSelect: () =>
-                        void askText("عدّل ما يتذكّره", m.text).then((t) => {
-                          if (t && t !== m.text) void run(update({ memoryId: m._id, text: t }));
+                        void askText(t("memory.editPrompt"), m.text).then((v) => {
+                          if (v && v !== m.text) void run(update({ memoryId: m._id, text: v }));
                         }),
                     },
-                    ...(m.threadId ? [{ label: "افتح المحادثة", icon: "chat" as const, onSelect: () => (location.hash = `#/chat/${m.threadId}`) }] : []),
+                    ...(m.threadId ? [{ label: t("memory.openChat"), icon: "chat" as const, onSelect: () => (location.hash = `#/chat/${m.threadId}`) }] : []),
                     "divider" as const,
-                    { label: "انسَ هذا", icon: "x", danger: true, onSelect: () => void run(remove({ memoryId: m._id })) },
+                    { label: t("memory.forget"), icon: "x", danger: true, onSelect: () => void run(remove({ memoryId: m._id })) },
                   ]}
                 />
               </li>
@@ -161,7 +162,7 @@ export function MemoryView() {
           </ul>
         )}
         <p className="mt-3 text-xs text-faint">
-          لا تريد ذاكرة في محادثة معيّنة؟ اختر «محادثة بلا ذاكرة» من قائمة المحادثة <Icon name="dots" size={12} className="inline" />.
+          {tx("memory.noMemoryHint", { icon: <Icon name="dots" size={12} className="inline" /> })}
         </p>
       </section>
     </div>
@@ -179,14 +180,14 @@ export function SpaceMemory({ spaceId }: { spaceId: string }) {
   const [text, setText] = useState("");
   const [kind, setKind] = useState<Kind>("decision");
   const [msg, setMsg] = useState("");
-  if (data === undefined) return <p className="text-sm text-muted">جارٍ التحميل…</p>;
+  if (data === undefined) return <p className="text-sm text-muted">{t("common.loading")}</p>;
   const run = (p: Promise<unknown>) => p.catch((e) => void tell(errorText(e)));
   const canAdd = data.canManage || data.canPropose;
   return (
     <div className="text-sm">
       {data.items.length === 0 && data.proposals.length === 0 && (
         <p className="text-muted">
-          {data.canManage ? "أضف قرارات الفريق واصطلاحاته ومصطلحاته، فيلتزم بها المساعد في كل محادثة هنا." : "لا شيء في ذاكرة هذه المساحة بعد."}
+          {data.canManage ? t("memory.space.emptyManager") : t("memory.space.empty")}
         </p>
       )}
       {data.items.length > 0 && (
@@ -199,18 +200,18 @@ export function SpaceMemory({ spaceId }: { spaceId: string }) {
               </span>
               {data.canManage && (
                 <Menu
-                  label="خيارات"
+                  label={t("memory.options")}
                   className="opacity-60 group-hover:opacity-100"
                   items={[
                     {
-                      label: "تعديل",
+                      label: t("common.edit"),
                       icon: "pencil",
                       onSelect: () =>
-                        void askText("عدّل", m.text).then((t) => {
-                          if (t && t !== m.text) void run(update({ memoryId: m._id, text: t }));
+                        void askText(t("memory.space.editPrompt"), m.text).then((v) => {
+                          if (v && v !== m.text) void run(update({ memoryId: m._id, text: v }));
                         }),
                     },
-                    { label: "احذف", icon: "x", danger: true, onSelect: () => void run(remove({ memoryId: m._id })) },
+                    { label: t("memory.space.delete"), icon: "x", danger: true, onSelect: () => void run(remove({ memoryId: m._id })) },
                   ]}
                 />
               )}
@@ -220,22 +221,22 @@ export function SpaceMemory({ spaceId }: { spaceId: string }) {
       )}
       {data.proposals.length > 0 && (
         <div className="mt-3 space-y-1.5 border-t border-rule pt-3">
-          <p className="text-xs font-medium text-muted">{data.canManage ? "مقترحات بانتظار موافقتك" : "مقترحاتك بانتظار المدير"}</p>
+          <p className="text-xs font-medium text-muted">{data.canManage ? t("memory.space.pendingManager") : t("memory.space.pendingMine")}</p>
           {data.proposals.map((m) => (
             <div key={m._id} className="rounded-lg border border-dashed border-line p-2">
               <p className="leading-6" dir="auto">
                 {m.text}
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                {m.by && <span className="text-faint">{m.mine ? "أنت" : m.by}</span>}
+                {m.by && <span className="text-faint">{m.mine ? t("memory.space.you") : m.by}</span>}
                 <span className="ms-auto" />
                 {data.canManage && (
                   <button className="btn-secondary h-7 px-2 text-xs" onClick={() => void run(review({ memoryId: m._id, accept: true }))}>
-                    اعتمد
+                    {t("memory.space.approve")}
                   </button>
                 )}
                 <button className="btn-ghost h-7 px-2 text-xs" onClick={() => void run(data.canManage ? review({ memoryId: m._id, accept: false }) : remove({ memoryId: m._id }))}>
-                  {data.canManage ? "ارفض" : "اسحب"}
+                  {data.canManage ? t("memory.space.reject") : t("memory.space.withdraw")}
                 </button>
               </div>
             </div>
@@ -253,31 +254,31 @@ export function SpaceMemory({ spaceId }: { spaceId: string }) {
                 .then((r) => {
                   setText("");
                   setAdding(false);
-                  setMsg(r.state === "proposed" ? "أُرسل لمديري المساحة" : "");
+                  setMsg(r.state === "proposed" ? t("memory.space.sent") : "");
                 })
                 .catch((err) => setMsg(errorText(err)));
             }}
           >
-            <textarea className="input h-auto w-full py-2" rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} placeholder="مثال: الميزانية تُكتب بالألف ريال" />
+            <textarea className="input h-auto w-full py-2" rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("memory.space.placeholder")} />
             <div className="flex flex-wrap items-center gap-2">
-              <select className="input h-8 w-auto text-xs" aria-label="النوع" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+              <select className="input h-8 w-auto text-xs" aria-label={t("memory.kindLabel")} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
                 {MEMORY_KINDS.map((k) => (
                   <option key={k.key} value={k.key}>
-                    {k.label}
+                    {t(k.label)}
                   </option>
                 ))}
               </select>
               <button className="btn-primary h-8" disabled={text.trim().length < 3}>
-                {data.canManage ? "أضف" : "اقترح"}
+                {data.canManage ? t("memory.add") : t("memory.space.propose")}
               </button>
               <button type="button" className="btn-ghost h-8" onClick={() => setAdding(false)}>
-                إلغاء
+                {t("common.cancel")}
               </button>
             </div>
           </form>
         ) : (
           <button className="btn-secondary mt-3 h-8" onClick={() => setAdding(true)}>
-            <Icon name="plus" size={14} /> {data.canManage ? "أضف إلى الذاكرة" : "اقترح إضافة"}
+            <Icon name="plus" size={14} /> {data.canManage ? t("memory.space.addTo") : t("memory.space.proposeAdd")}
           </button>
         ))}
       {msg && <p className="mt-2 text-xs text-muted">{msg}</p>}

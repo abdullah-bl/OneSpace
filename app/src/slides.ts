@@ -5,6 +5,7 @@
 // own page instead of the sandboxed frame: no byte the model wrote ever becomes markup or script.
 // Kept free of React so the server (export) and tests can use it.
 
+import { msg, wordIn, type Lang } from "./i18n/msg";
 import { renderAnswer } from "./markdown";
 
 export type Slide = { markdown: string; notes: string };
@@ -49,11 +50,12 @@ export function renderSlides(src: string): { html: string; notes: string }[] {
 /**
  * The deck as one Markdown document for Word / PDF / PowerPoint export: notes dropped, and every
  * slide opens with a `##` heading (the PowerPoint renderer starts a slide at each H1/H2), so a
- * slide that has none gets "شريحة n".
+ * slide that has none gets "شريحة n" ("Slide n" for `lang` "en"; Arabic by default, as the
+ * server exports without knowing the reader's language).
  */
-export function slidesToMarkdown(src: string): string {
+export function slidesToMarkdown(src: string, lang: Lang = "ar"): string {
   return splitSlides(src)
     .filter((s) => s.markdown)
-    .map((s, i) => (/^#{1,2}\s/.test(s.markdown) ? s.markdown : `## شريحة ${i + 1}\n\n${s.markdown}`))
+    .map((s, i) => (/^#{1,2}\s/.test(s.markdown) ? s.markdown : `## ${wordIn(lang, msg("slides.untitled", { n: i + 1 }))}\n\n${s.markdown}`))
     .join("\n\n");
 }

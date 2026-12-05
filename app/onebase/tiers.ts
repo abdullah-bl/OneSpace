@@ -17,6 +17,7 @@ import { homeSpaceOf, place, resolveSources, type SourceRef } from "./artifacts"
 import { placeForTier } from "./lists";
 import { checkTaskCall } from "./tasks";
 import { exportTarget } from "./tools/export_document";
+import { plainError } from "./lib/say";
 
 export type Tier = 1 | 2 | 3;
 /**
@@ -209,7 +210,7 @@ async function resolveWrite(
         }
       } catch (e) {
         if (e instanceof Denied) return { refused: READ_ONLY_REFUSAL };
-        if (e instanceof OneBaseError) return { refused: e.message };
+        if (e instanceof OneBaseError) return { refused: plainError(e) };
         return 2;
       }
     })();

@@ -8,6 +8,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { EmptyState, PageHeader, ask } from "./ui";
+import { joinList, t, tn } from "./i18n";
 
 type Draft = { levelId?: string; name: string; description: string; model: "main" | "fast"; deep: boolean; tools: string[] | null; sources: string[] | null; spaceIds: string[]; subagents: number; memory: boolean; dailyQuestions: number };
 const NEW: Draft = { name: "", description: "", model: "main", deep: false, tools: null, sources: null, spaceIds: [], subagents: 0, memory: true, dailyQuestions: 100 };
@@ -27,23 +28,23 @@ export function LevelsView() {
   const def = data.levels.find((l) => l.isDefault);
   const summary = (l: (typeof data.levels)[number]) =>
     [
-      l.model === "fast" ? "النموذج السريع فقط" : l.deep ? "النموذج الرئيس + تفكير عميق" : "النموذج الرئيس",
-      l.tools ? `${l.tools.length} أدوات` : "كل أدوات الوكيل",
-      ...(l.spaceIds.length ? [`لأعضاء ${l.spaceIds.map((id) => data.spaces.find((x) => x._id === id)?.name ?? "مساحة").join("، ")}`] : []),
-      ...(data.sources.length ? [l.sources ? (l.sources.length ? `${l.sources.length} من الموصّلات` : "بلا موصّلات") : "كل الموصّلات"] : []),
-      l.subagents >= 2 ? `حتى ${l.subagents} وكلاء للطلب` : "وكيل واحد للطلب",
-      ...(l.memory ? [] : ["بلا ذاكرة"]),
-      l.dailyQuestions ? `${l.dailyQuestions} سؤالاً يومياً` : "بلا حد يومي",
+      l.model === "fast" ? t("levels.summary.fastOnly") : l.deep ? t("levels.summary.mainDeep") : t("levels.summary.main"),
+      l.tools ? tn("agents.count.tools", l.tools.length) : t("levels.summary.allTools"),
+      ...(l.spaceIds.length ? [t("levels.summary.forMembers", { names: joinList(l.spaceIds.map((id) => data.spaces.find((x) => x._id === id)?.name ?? t("levels.spaceFallback"))) })] : []),
+      ...(data.sources.length ? [l.sources ? (l.sources.length ? t("levels.summary.someConnectors", { n: l.sources.length }) : t("levels.summary.noConnectors")) : t("levels.summary.allConnectors")] : []),
+      l.subagents >= 2 ? tn("levels.count.upToAgentsPerRequest", l.subagents) : t("levels.summary.oneAgent"),
+      ...(l.memory ? [] : [t("levels.summary.noMemory")]),
+      l.dailyQuestions ? tn("levels.count.dailyQuestions", l.dailyQuestions) : t("levels.summary.noDailyLimit"),
     ].join(" · ");
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="المستويات وحدود الاستخدام"
-        subtitle="ما يحصل عليه كل موظف: النموذج، والتفكير العميق، والأدوات، والموصّلات، وتقسيم الطلب على عدة وكلاء، وعدد الأسئلة في اليوم. من ليس له مستوى يأخذ المستوى الافتراضي، وبلا مستويات لا قيود على أحد."
+        title={t("levels.title")}
+        subtitle={t("levels.subtitle")}
         actions={
           <button className="btn-primary" onClick={() => setEditing({ ...NEW })}>
-            <Icon name="plus" /> مستوى جديد
+            <Icon name="plus" /> {t("levels.new")}
           </button>
         }
       />
@@ -53,62 +54,62 @@ export function LevelsView() {
         <section className="card animate-rise space-y-4 p-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
-              <span className="label">الاسم</span>
-              <input className="input w-full" value={editing.name} maxLength={40} onChange={(e) => set("name", e.target.value)} placeholder="أساسي" />
+              <span className="label">{t("common.name")}</span>
+              <input className="input w-full" value={editing.name} maxLength={40} onChange={(e) => set("name", e.target.value)} placeholder={t("levels.namePlaceholder")} />
             </label>
             <label className="text-sm">
-              <span className="label">الوصف</span>
-              <input className="input w-full" value={editing.description} maxLength={300} onChange={(e) => set("description", e.target.value)} placeholder="لعموم الموظفين" />
+              <span className="label">{t("levels.description")}</span>
+              <input className="input w-full" value={editing.description} maxLength={300} onChange={(e) => set("description", e.target.value)} placeholder={t("levels.descriptionPlaceholder")} />
             </label>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-sm">
-              <span className="label">النموذج</span>
+              <span className="label">{t("agents.model")}</span>
               <select className="input w-full" value={editing.model} onChange={(e) => set("model", e.target.value as Draft["model"])}>
-                <option value="main">الرئيس (أدق)</option>
-                <option value="fast">السريع فقط (أخف)</option>
+                <option value="main">{t("agents.model.mainOption")}</option>
+                <option value="fast">{t("levels.model.fastOnlyOption")}</option>
               </select>
             </label>
             <label className="text-sm">
-              <span className="label">تقسيم الطلب على وكلاء</span>
+              <span className="label">{t("levels.subagents")}</span>
               <select className="input w-full" value={editing.subagents} onChange={(e) => set("subagents", Number(e.target.value))}>
-                <option value={0}>لا</option>
+                <option value={0}>{t("common.no")}</option>
                 {Array.from({ length: data.maxSubagents - 1 }, (_, i) => i + 2).map((n) => (
                   <option key={n} value={n}>
-                    حتى {n} وكلاء
+                    {tn("levels.count.upToAgents", n)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="text-sm">
-              <span className="label">أسئلة في اليوم (0 = بلا حد)</span>
+              <span className="label">{t("levels.dailyQuestions")}</span>
               <input className="input w-full num" type="number" min={0} max={10000} value={editing.dailyQuestions} onChange={(e) => set("dailyQuestions", Number(e.target.value))} />
             </label>
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={editing.deep && editing.model === "main"} disabled={editing.model === "fast"} onChange={(e) => set("deep", e.target.checked)} />
-            يسمح بـ«تفكير عميق» {editing.model === "fast" && <span className="meta">(النموذج السريع لا يفكّر)</span>}
+            {t("levels.deep")} {editing.model === "fast" && <span className="meta">{t("levels.deepFastNote")}</span>}
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={editing.memory} onChange={(e) => set("memory", e.target.checked)} />
-            الذاكرة: يتذكّر المساعد ما يطلب الموظف حفظه، ويقرأ ذاكرة المساحة
+            {t("levels.memory")}
           </label>
           <fieldset className="space-y-2 text-sm">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={editing.tools === null} onChange={(e) => set("tools", e.target.checked ? null : data.tools.map((t) => t.name))} />
-              كل أدوات الوكيل الذي يُختار
+              <input type="checkbox" checked={editing.tools === null} onChange={(e) => set("tools", e.target.checked ? null : data.tools.map((x) => x.name))} />
+              {t("levels.allTools")}
             </label>
             {editing.tools !== null && (
               <div className="grid gap-1 ps-6 sm:grid-cols-2">
-                {data.tools.map((t) => (
-                  <label key={t.name} className="flex items-center gap-2">
+                {data.tools.map((tool) => (
+                  <label key={tool.name} className="flex items-center gap-2">
                     <input
                       type="checkbox"
-                      checked={editing.tools!.includes(t.name)}
-                      onChange={(e) => set("tools", e.target.checked ? [...editing.tools!, t.name] : editing.tools!.filter((x) => x !== t.name))}
+                      checked={editing.tools!.includes(tool.name)}
+                      onChange={(e) => set("tools", e.target.checked ? [...editing.tools!, tool.name] : editing.tools!.filter((x) => x !== tool.name))}
                     />
-                    {t.label}
-                    {t.writes && <span className="badge">كتابة</span>}
+                    {tool.label}
+                    {tool.writes && <span className="badge">{t("levels.writes")}</span>}
                   </label>
                 ))}
               </div>
@@ -116,8 +117,8 @@ export function LevelsView() {
           </fieldset>
           {data.spaces.length > 0 && (
             <fieldset className="space-y-2 text-sm">
-              <legend className="mb-1 font-medium">مستوى فريق</legend>
-              <p className="text-xs text-muted">يأخذه أعضاء هذه المساحات تلقائياً، ما لم يكن لأحدهم مستوى خاص. ومن كان في أكثر من فريق يأخذ الأسخى.</p>
+              <legend className="mb-1 font-medium">{t("levels.team")}</legend>
+              <p className="text-xs text-muted">{t("levels.teamHint")}</p>
               <div className="flex flex-wrap gap-1.5">
                 {data.spaces.map((sp) => {
                   const on = editing.spaceIds.includes(sp._id);
@@ -132,10 +133,10 @@ export function LevelsView() {
           )}
           {data.sources.length > 0 && (
             <fieldset className="space-y-2 text-sm">
-              <legend className="mb-1 font-medium">الموصّلات</legend>
+              <legend className="mb-1 font-medium">{t("levels.connectors")}</legend>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={editing.sources === null} onChange={(e) => set("sources", e.target.checked ? null : [])} />
-                كل المصادر المتاحة للموظف
+                {t("levels.allSources")}
               </label>
               {editing.sources !== null && (
                 <div className="grid gap-1 ps-6 sm:grid-cols-2">
@@ -143,7 +144,7 @@ export function LevelsView() {
                     <label key={d._id} className="flex items-center gap-2">
                       <input type="checkbox" checked={editing.sources!.includes(d._id)} onChange={(e) => set("sources", e.target.checked ? [...editing.sources!, d._id] : editing.sources!.filter((x) => x !== d._id))} />
                       {d.name}
-                      {!d.enabled && <span className="badge">معطّل</span>}
+                      {!d.enabled && <span className="badge">{t("status.disabled")}</span>}
                     </label>
                   ))}
                 </div>
@@ -160,18 +161,18 @@ export function LevelsView() {
                   .catch((e) => setError(errorText(e)))
               }
             >
-              حفظ
+              {t("levels.save")}
             </button>
             <button className="btn-ghost" onClick={() => setEditing(null)}>
-              إلغاء
+              {t("common.cancel")}
             </button>
           </div>
         </section>
       )}
 
       {data.levels.length === 0 && !editing ? (
-        <EmptyState icon="users" title="لا مستويات بعد" action={<button className="btn-secondary" onClick={() => setEditing({ ...NEW })}>أنشئ أول مستوى</button>}>
-          الآن لا قيود على أحد. أول مستوى تنشئه يصبح الافتراضي لكل من ليس له مستوى.
+        <EmptyState icon="users" title={t("levels.empty.title")} action={<button className="btn-secondary" onClick={() => setEditing({ ...NEW })}>{t("levels.empty.action")}</button>}>
+          {t("levels.empty.body")}
         </EmptyState>
       ) : (
         <ul className="card divide-y divide-rule">
@@ -180,22 +181,22 @@ export function LevelsView() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{l.name}</span>
-                  {l.isDefault && <span className="badge-primary">الافتراضي</span>}
-                  <span className="meta">{l.members} موظف</span>
+                  {l.isDefault && <span className="badge-primary">{t("levels.default")}</span>}
+                  <span className="meta">{tn("levels.count.employees", l.members)}</span>
                 </div>
                 <div className="meta">{summary(l)}</div>
                 {l.description && <div className="text-sm text-muted">{l.description}</div>}
               </div>
               {!l.isDefault && (
                 <button className="btn-ghost" onClick={() => run(setDefault({ levelId: l._id }))}>
-                  اجعله الافتراضي
+                  {t("agents.makeDefault")}
                 </button>
               )}
               <button className="btn-ghost" onClick={() => setEditing({ levelId: l._id, name: l.name, description: l.description, model: l.model, deep: l.deep, tools: l.tools, sources: l.sources, spaceIds: l.spaceIds, subagents: l.subagents, memory: l.memory, dailyQuestions: l.dailyQuestions })}>
-                تعديل
+                {t("common.edit")}
               </button>
-              <button className="btn-danger" onClick={() => void ask(`حذف مستوى «${l.name}»؟ يعود موظفوه إلى المستوى الافتراضي.`, { danger: true, confirmLabel: "حذف" }).then((ok) => { if (ok) void run(remove({ levelId: l._id })); })}>
-                حذف
+              <button className="btn-danger" onClick={() => void ask(t("levels.deleteConfirm", { name: l.name }), { danger: true, confirmLabel: t("common.delete") }).then((ok) => { if (ok) void run(remove({ levelId: l._id })); })}>
+                {t("common.delete")}
               </button>
             </li>
           ))}
@@ -204,16 +205,16 @@ export function LevelsView() {
 
       {data.levels.length > 0 && (
         <section className="space-y-2">
-          <h2 className="font-medium">الموظفون</h2>
-          <p className="text-xs text-muted">مستوى كل موظف واستخدامه اليوم (يتجدد الحد منتصف الليل).</p>
+          <h2 className="font-medium">{t("levels.employees")}</h2>
+          <p className="text-xs text-muted">{t("levels.employeesHint")}</p>
           <ul className="card divide-y divide-rule">
             {data.users.map((u) => (
               <li key={u._id} className="flex items-center gap-3 px-3 py-2 text-sm">
                 <span className="min-w-0 flex-1 truncate">{u.name}</span>
-                {u.effective.via === "team" && !u.levelId && <span className="badge">من فريقه: {u.effective.name}</span>}
+                {u.effective.via === "team" && !u.levelId && <span className="badge">{t("levels.fromTeam", { name: u.effective.name })}</span>}
                 <Usage used={u.usedToday} limit={u.effective.dailyQuestions} />
-                <select className="input w-56" aria-label={`مستوى ${u.name}`} value={u.levelId ?? ""} onChange={(e) => run(assign({ userId: u._id, levelId: e.target.value || null }))}>
-                  <option value="">{!u.levelId && u.effective.via === "team" ? `تلقائي («${u.effective.name}» من فريقه)` : def ? `الافتراضي («${def.name}»)` : "بلا قيود"}</option>
+                <select className="input w-56" aria-label={t("levels.levelOf", { name: u.name })} value={u.levelId ?? ""} onChange={(e) => run(assign({ userId: u._id, levelId: e.target.value || null }))}>
+                  <option value="">{!u.levelId && u.effective.via === "team" ? t("levels.auto", { name: u.effective.name }) : def ? t("levels.defaultNamed", { name: def.name }) : t("levels.unlimited")}</option>
                   {data.levels.map((l) => (
                     <option key={l._id} value={l._id}>
                       {l.name}
@@ -230,10 +231,10 @@ export function LevelsView() {
 }
 
 function Usage({ used, limit }: { used: number; limit: number }) {
-  if (!limit) return <span className="w-28 text-xs text-muted num">{used} اليوم</span>;
+  if (!limit) return <span className="w-28 text-xs text-muted num">{t("levels.usedToday", { n: used })}</span>;
   const pct = Math.min(100, Math.round((used / limit) * 100));
   return (
-    <span className="flex w-28 items-center gap-2" title={`${used} من ${limit} سؤالاً اليوم`}>
+    <span className="flex w-28 items-center gap-2" title={t("levels.usageTitle", { used, limit })}>
       <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-sunken">
         <span className={`block h-full rounded-full ${pct >= 100 ? "bg-negative" : pct >= 80 ? "bg-warning" : "bg-primary"}`} style={{ width: `${pct}%` }} />
       </span>

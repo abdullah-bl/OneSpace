@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { anyApi } from "onebase/browser";
 import type { api as Api } from "../onebase/_generated/api";
-import { locale, t } from "./i18n";
+import { locale, say, t, type Key } from "./i18n";
 
 /** Typed function references without pulling server code into the bundle. */
 export const api = anyApi as unknown as typeof Api;
@@ -32,26 +32,32 @@ export async function uploadBytes(getUrl: () => Promise<string>, file: File): Pr
   const u = new URL(await getUrl(), location.origin);
   const res = await fetch(u.pathname + u.search, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
   const body = await res.json();
-  if (!body.storageId) throw new Error(body.error ?? "فشل الرفع");
+  if (!body.storageId) throw new Error(body.error ?? t("common.uploadFailed"));
   return body.storageId;
 }
 
-export const ROLE_LABELS: Record<string, string> = {
-  owner: "صاحب المساحة",
-  manager: "مدير المساحة",
-  member: "عضو",
-  reader: "قارئ",
-  everyone: "قارئ (للجميع)",
-  admin: "مدير مساحة العمل",
+const ROLE_KEYS: Record<string, Key> = {
+  owner: "role.owner",
+  manager: "role.manager",
+  member: "role.member",
+  reader: "role.reader",
+  everyone: "role.everyone",
+  admin: "role.admin",
 };
 
-export const STATUS_LABELS: Record<string, string> = { pending: "بانتظار التفعيل", active: "مفعّل", disabled: "معطّل" };
+/** A space role (or the workspace admin) as people read it. */
+export const roleLabel = (role: string): string => (ROLE_KEYS[role] ? t(ROLE_KEYS[role]) : role);
+
+const STATUS_KEYS: Record<string, Key> = { pending: "status.pending", active: "status.active", disabled: "status.disabled" };
+
+/** An account's state: pending, active or disabled. */
+export const statusLabel = (status: string): string => (STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : status);
 
 export function formatSize(n: number) {
-  if (n < 1024) return `${n} بايت`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} ك.ب`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} م.ب`;
-  return `${(n / 1024 ** 3).toFixed(1)} ج.ب`;
+  if (n < 1024) return t("size.bytes", { n });
+  if (n < 1024 ** 2) return t("size.kb", { n: (n / 1024).toFixed(1) });
+  if (n < 1024 ** 3) return t("size.mb", { n: (n / 1024 ** 2).toFixed(1) });
+  return t("size.gb", { n: (n / 1024 ** 3).toFixed(1) });
 }
 
 export function formatDate(ms: number) {
@@ -60,7 +66,8 @@ export function formatDate(ms: number) {
 
 export function errorText(err: unknown) {
   const m = err instanceof Error ? err.message : String(err);
-  return m.replace(/^.*Uncaught (OneBaseError: )?/, "").replace(/^\[.*?\]\s*/, "");
+  // A keyed error (i18n/msg.ts keyed()) is worded in the reader's language.
+  return say(m.replace(/^.*Uncaught (OneBaseError: )?/, "").replace(/^\[.*?\]\s*/, ""));
 }
 
 /** How this server lets people sign in (GET /api/auth/methods), fetched once per page load. */

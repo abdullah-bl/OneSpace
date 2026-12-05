@@ -2,6 +2,14 @@
 // tests/i18n.unit.test.ts fails on it. Counts need only `.one` and `.other` (English plural rules).
 
 import type { Key } from "./ar";
+import { spacesEn } from "./parts/spaces.en";
+import { tasksEn } from "./parts/tasks.en";
+import { outputsEn } from "./parts/outputs.en";
+import { libraryEn } from "./parts/library.en";
+import { helpEn } from "./parts/help.en";
+import { adminEn } from "./parts/admin.en";
+import { agentsEn } from "./parts/agents.en";
+import { serverEn } from "./parts/server.en";
 
 export const en = {
   // [decide] in plans/22: the English product name (OneSpace or Masaha).
@@ -22,6 +30,30 @@ export const en = {
   "common.retry": "Try again",
   "common.percent": "{n}%",
   "common.sep": ", ",
+  "common.uploadFailed": "Upload failed",
+  "common.close": "Close",
+  "common.edit": "Edit",
+  "common.add": "Add",
+  "common.remove": "Remove",
+  "common.search": "Search",
+  "common.yes": "Yes",
+  "common.no": "No",
+  "common.back": "Back",
+  "common.more": "More",
+  "common.open": "Open",
+  "common.saved": "Saved",
+  "common.name": "Name",
+  "common.unsavedLeave": "You have unsaved changes. Leave without saving?",
+  "common.leaveWithoutSaving": "Leave without saving",
+
+  "size.bytes": "{n} B",
+  "size.kb": "{n} KB",
+  "size.mb": "{n} MB",
+  "size.gb": "{n} GB",
+
+  "status.pending": "Awaiting activation",
+  "status.active": "Active",
+  "status.disabled": "Disabled",
 
   "space.mine": "My space",
   "space.private": "Private",
@@ -31,6 +63,10 @@ export const en = {
   "role.admin": "Workspace admin",
   "role.member": "Member",
   "role.employee": "Employee",
+  "role.owner": "Space owner",
+  "role.manager": "Space manager",
+  "role.reader": "Reader",
+  "role.everyone": "Reader (everyone)",
 
   "time.now": "Now",
   "time.minAgo": "{n} min ago",
@@ -102,6 +138,7 @@ export const en = {
   "nav.tasks": "Tasks",
   "nav.lists": "Lists",
   "nav.mentions": "Mentions",
+  "nav.waiting": "Waiting for you",
   "nav.admin": "Administration",
   "nav.pinned": "Pinned",
   "nav.recent": "Recent",
@@ -511,4 +548,13 @@ export const en = {
   "summary.fix": "Correct the summary",
   "summary.linePerItem": "(one line per item)",
   "summary.keepNote": "Your lines stay in the summary when it's updated later, unless a newer message changes them.",
+
+  ...spacesEn,
+  ...tasksEn,
+  ...outputsEn,
+  ...libraryEn,
+  ...helpEn,
+  ...adminEn,
+  ...agentsEn,
+  ...serverEn,
 } satisfies Partial<Record<Key, string>>;

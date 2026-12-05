@@ -4,9 +4,10 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "onebase/react";
-import { api, errorText, formatDate, STATUS_LABELS, useSignInMethods } from "./lib";
+import { api, errorText, formatDate, statusLabel, useSignInMethods } from "./lib";
 import { Icon } from "./icons";
 import { ask, EmptyState, Menu, PageHeader, type MenuItem } from "./ui";
+import { joinList, t, tn, type Key } from "./i18n";
 
 function useRun() {
   const [error, setError] = useState("");
@@ -21,11 +22,13 @@ function useRun() {
   return { error, setError, run };
 }
 
-const initial = (s: string | null | undefined) => (s ?? "؟").trim().charAt(0);
+const initial = (s: string | null | undefined) => (s ?? t("adminUsers.noInitial")).trim().charAt(0);
 
 type AdminUser = NonNullable<ReturnType<typeof useQuery<typeof api.admin.users>>>[number];
 
-const ROLE_LABELS: Record<string, string> = { admin: "مدير مساحة العمل", member: "موظف" };
+const ROLE_KEYS: Record<string, Key> = { admin: "role.admin", member: "role.employee" };
+/** A workspace role: admin, or member (shown as employee). */
+const roleName = (role: string) => (ROLE_KEYS[role] ? t(ROLE_KEYS[role]!) : role);
 
 export function UsersAdmin() {
   const users = useQuery(api.admin.users);
@@ -51,15 +54,15 @@ export function UsersAdmin() {
   return (
     <div>
       <PageHeader
-        title="الموظفون"
-        subtitle="أضف الموظف بنفسك فيُفعَّل مباشرة. ومن يدخل لأول مرة دون أن تضيفه يبقى «بانتظار التفعيل» ولا يرى شيئاً حتى تفعّله، فتأكد من هويته قبل التفعيل."
+        title={t("adminUsers.title")}
+        subtitle={t("adminUsers.subtitle")}
         actions={
           <>
             <button className="btn-secondary" onClick={() => setStaffFile(true)}>
-              <Icon name="table" /> الأرقام من ملف
+              <Icon name="table" /> {t("adminUsers.fromFile")}
             </button>
             <button className="btn-primary" onClick={() => setAdding(true)}>
-              <Icon name="plus" /> إضافة موظف
+              <Icon name="plus" /> {t("adminUsers.add")}
             </button>
           </>
         }
@@ -68,22 +71,22 @@ export function UsersAdmin() {
       {counts.pending > 0 && filter !== "pending" && (
         <button className="mb-4 flex w-full items-center gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-start text-sm" onClick={() => setFilter("pending")}>
           <Icon name="user" className="shrink-0 text-warning" />
-          <span className="flex-1 font-medium">{counts.pending} حساب بانتظار التفعيل</span>
-          <span className="text-xs text-muted">اعرضها</span>
+          <span className="flex-1 font-medium">{tn("adminUsers.pending", counts.pending)}</span>
+          <span className="text-xs text-muted">{t("adminUsers.showThem")}</span>
         </button>
       )}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full min-w-0 sm:w-auto sm:max-w-xs sm:flex-1">
           <Icon name="search" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-faint" />
-          <input className="input w-full ps-9" type="search" placeholder="ابحث بالاسم أو البريد أو الرقم" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input w-full ps-9" type="search" placeholder={t("adminUsers.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="-mx-1 flex max-w-full gap-1 overflow-x-auto px-1" role="tablist">
           {(
             [
-              ["all", "الكل"],
-              ["pending", "بانتظار التفعيل"],
-              ["active", "مفعّل"],
-              ["disabled", "معطّل"],
+              ["all", t("adminUsers.filterAll")],
+              ["pending", statusLabel("pending")],
+              ["active", statusLabel("active")],
+              ["disabled", statusLabel("disabled")],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -100,21 +103,21 @@ export function UsersAdmin() {
       </div>
 
       {users === undefined ? (
-        <p className="text-sm text-muted">جارٍ التحميل…</p>
+        <p className="text-sm text-muted">{t("common.loading")}</p>
       ) : shown.length === 0 ? (
-        <EmptyState icon="users" title={needle ? "لا نتائج" : filter === "pending" ? "لا حسابات بانتظار التفعيل" : "لا أحد هنا"} />
+        <EmptyState icon="users" title={needle ? t("adminUsers.noResults") : filter === "pending" ? t("adminUsers.noPending") : t("adminUsers.nobody")} />
       ) : (
         <ul className="card divide-y divide-rule overflow-hidden">
           {shown.map((u) => {
             const who = u.name ?? u.email ?? "";
-            const items: MenuItem[] = [{ label: "تعديل الدور والأرقام", icon: "pencil", onSelect: () => setEditing(u._id) }];
+            const items: MenuItem[] = [{ label: t("adminUsers.editRoleIds"), icon: "pencil", onSelect: () => setEditing(u._id) }];
             if (methods?.password && u.status !== "disabled" && u.email)
               items.push({
-                label: "كلمة مرور مؤقتة",
+                label: t("adminUsers.tempPassword"),
                 icon: "lock",
-                hint: "لموظف جديد أو نسي كلمة مروره",
+                hint: t("adminUsers.tempPasswordHint"),
                 onSelect: () =>
-                  void ask(`كلمة مرور مؤقتة لـ${who}؟ يخرج من أجهزته كلها، ويختار كلمة مرور جديدة عند دخوله.`, { confirmLabel: "أنشئها" }).then((ok) => {
+                  void ask(t("adminUsers.tempPasswordAsk", { name: who }), { confirmLabel: t("adminUsers.createIt") }).then((ok) => {
                     if (ok)
                       void run(async () => {
                         const r = await issue({ userId: u._id as any });
@@ -124,15 +127,15 @@ export function UsersAdmin() {
               });
             if (u.status === "active")
               items.push("divider", {
-                label: "تعطيل الحساب",
+                label: t("adminUsers.disableAccount"),
                 icon: "lock",
                 danger: true,
                 onSelect: () =>
-                  void ask(`تعطيل حساب ${who}؟ يفقد الوصول فوراً.`, { danger: true, confirmLabel: "تعطيل" }).then((ok) => {
+                  void ask(t("adminUsers.disableAsk", { name: who }), { danger: true, confirmLabel: t("adminUsers.disable") }).then((ok) => {
                     if (ok) void run(() => disable({ userId: u._id as any }));
                   }),
               });
-            const ids = [u.employeeNo && `رقم وظيفي ${u.employeeNo}`, u.nationalId && `هوية ${u.nationalId}`].filter(Boolean) as string[];
+            const ids = [u.employeeNo && t("adminUsers.employeeNoIs", { n: u.employeeNo }), u.nationalId && t("adminUsers.nationalIdIs", { n: u.nationalId })].filter(Boolean) as string[];
             return (
               <li key={u._id} className={`flex items-center gap-3 px-4 py-3 ${u.status === "pending" ? "bg-warning-soft/40" : ""}`}>
                 <span className={`relative grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-medium ${u.status === "active" ? "bg-active" : "bg-sunken text-muted"}`} aria-hidden>
@@ -141,32 +144,32 @@ export function UsersAdmin() {
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className={`font-medium ${u.status === "disabled" ? "text-muted" : ""}`}>{u.name ?? "—"}</span>
-                    {u.status === "active" && u.workspaceRole && <span className={u.workspaceRole === "admin" ? "badge-primary" : "badge"}>{ROLE_LABELS[u.workspaceRole]}</span>}
-                    {u.status === "pending" && <span className="badge-warning">{STATUS_LABELS.pending}</span>}
-                    {u.status === "disabled" && <span className="badge-negative">{STATUS_LABELS.disabled}</span>}
+                    {u.status === "active" && u.workspaceRole && <span className={u.workspaceRole === "admin" ? "badge-primary" : "badge"}>{roleName(u.workspaceRole)}</span>}
+                    {u.status === "pending" && <span className="badge-warning">{statusLabel("pending")}</span>}
+                    {u.status === "disabled" && <span className="badge-negative">{statusLabel("disabled")}</span>}
                   </p>
                   <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">
                     <span dir="ltr" className="max-w-full truncate">
                       {u.email}
                     </span>
-                    <span>أُنشئ {formatDate(u.createdAt)}</span>
+                    <span>{t("adminUsers.created", { date: formatDate(u.createdAt) })}</span>
                   </p>
                   {ids.length > 0 && (
                     <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-faint">
-                      {ids.map((t) => (
-                        <span key={t} className="num">
-                          {t}
+                      {ids.map((id) => (
+                        <span key={id} className="num">
+                          {id}
                         </span>
                       ))}
                     </p>
                   )}
                 </div>
                 {u.status !== "active" && (
-                  <button className={`${u.status === "pending" ? "btn-primary" : "btn-secondary"} h-8 shrink-0`} onClick={() => run(() => activate({ userId: u._id as any }))} title={`تفعيل حساب ${who}`}>
-                    {u.status === "disabled" ? "أعد التفعيل" : "فعّل"}
+                  <button className={`${u.status === "pending" ? "btn-primary" : "btn-secondary"} h-8 shrink-0`} onClick={() => run(() => activate({ userId: u._id as any }))} title={t("adminUsers.activateTitle", { name: who })}>
+                    {u.status === "disabled" ? t("adminUsers.reactivate") : t("adminUsers.activate")}
                   </button>
                 )}
-                <Menu className="shrink-0" label={`خيارات ${who}`} items={items} />
+                <Menu className="shrink-0" label={t("adminUsers.optionsFor", { name: who })} items={items} />
               </li>
             );
           })}
@@ -217,27 +220,27 @@ function AddUserDialog({ withPassword, onClose, onAdded }: { withPassword: boole
     }
   };
   return (
-    <Sheet title="إضافة موظف" subtitle="يُفعَّل الحساب مباشرة، وتُنشأ له مساحته الخاصة." error={error} busy={busy} submitLabel="أضف" onSubmit={save} onClose={onClose}>
+    <Sheet title={t("adminUsers.add")} subtitle={t("adminUsers.addSubtitle")} error={error} busy={busy} submitLabel={t("adminUsers.addSubmit")} onSubmit={save} onClose={onClose}>
       <div className="mt-4 space-y-3">
         <label className="block text-sm">
-          <span className="label">الاسم</span>
+          <span className="label">{t("common.name")}</span>
           <input className="input w-full" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
         </label>
         <label className="block text-sm">
-          <span className="label">البريد الإلكتروني</span>
+          <span className="label">{t("adminUsers.email")}</span>
           <input className="input w-full" type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <span className="mt-1 block text-xs text-muted">بريد العمل نفسه الذي في دليل الجهة، ليدخل به.</span>
+          <span className="mt-1 block text-xs text-muted">{t("adminUsers.emailHint")}</span>
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="label">الدور</span>
+            <span className="label">{t("adminUsers.role")}</span>
             <select className="input w-full" value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-              <option value="member">{ROLE_LABELS.member}</option>
-              <option value="admin">{ROLE_LABELS.admin}</option>
+              <option value="member">{roleName("member")}</option>
+              <option value="admin">{roleName("admin")}</option>
             </select>
           </label>
           <label className="block text-sm">
-            <span className="label">الرقم الوظيفي (اختياري)</span>
+            <span className="label">{t("adminUsers.employeeNoOptional")}</span>
             <input className="input w-full" dir="ltr" inputMode="numeric" value={employeeNo} onChange={(e) => setEmployeeNo(e.target.value)} />
           </label>
         </div>
@@ -250,7 +253,7 @@ function AddUserDialog({ withPassword, onClose, onAdded }: { withPassword: boole
 function IssuedDialog({ name, email, password, sso, onClose }: { name: string; email: string; password: string | null; sso: string | null; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <Sheet title={password ? `كلمة مرور مؤقتة لـ${name}` : `أُضيف ${name}`} subtitle={<span dir="ltr">{email}</span>} submitLabel="تم" onSubmit={onClose} onClose={onClose}>
+    <Sheet title={password ? t("adminUsers.issuedPassword", { name }) : t("adminUsers.added", { name })} subtitle={<span dir="ltr">{email}</span>} submitLabel={t("adminUsers.done")} onSubmit={onClose} onClose={onClose}>
       {password ? (
         <div className="mt-4 space-y-3">
           <div className="flex items-center gap-2 rounded-lg border border-line bg-sunken p-3">
@@ -264,16 +267,16 @@ function IssuedDialog({ name, email, password, sso, onClose }: { name: string; e
                 void navigator.clipboard?.writeText(password).then(() => setCopied(true));
               }}
             >
-              <Icon name="copy" size={14} /> {copied ? "نُسخت" : "انسخ"}
+              <Icon name="copy" size={14} /> {copied ? t("adminUsers.copied") : t("adminUsers.copy")}
             </button>
           </div>
-          <p className="text-sm text-muted">لن تظهر مرة أخرى. سلّمها للموظف بنفسك، وسيختار كلمة مرور جديدة عند أول دخول.</p>
-          {sso && <p className="text-xs text-muted">ويمكنه أيضاً الدخول بزر «{sso}» بالبريد نفسه.</p>}
+          <p className="text-sm text-muted">{t("adminUsers.shownOnce")}</p>
+          {sso && <p className="text-xs text-muted">{t("adminUsers.alsoSso", { sso })}</p>}
         </div>
       ) : (
         <div className="mt-4 space-y-2 text-sm text-muted">
-          <p>{sso ? `يدخل بزر «${sso}» ببريده في دليل الجهة، فيصل إلى هذا الحساب مباشرة.` : "الحساب جاهز."}</p>
-          {sso && <p className="text-xs">إن احتاج كلمة مرور بدلاً من ذلك، اختر «كلمة مرور مؤقتة» من قائمة الموظف.</p>}
+          <p>{sso ? t("adminUsers.ssoSignIn", { sso }) : t("adminUsers.ready")}</p>
+          {sso && <p className="text-xs">{t("adminUsers.ssoNeedPassword")}</p>}
         </div>
       )}
     </Sheet>
@@ -310,27 +313,27 @@ function EditUserDialog({ user, onClose }: { user: AdminUser; onClose: () => voi
     <Sheet title={user.name ?? "—"} subtitle={<span dir="ltr">{user.email}</span>} error={error} busy={busy} onSubmit={save} onClose={onClose}>
         <div className="mt-4 space-y-3">
           <label className="block text-sm">
-            <span className="label">الدور</span>
+            <span className="label">{t("adminUsers.role")}</span>
             {canRole ? (
               <select className="input w-full" value={role} onChange={(e) => setRoleValue(e.target.value as typeof role)}>
-                <option value="member">{ROLE_LABELS.member}</option>
-                <option value="admin">{ROLE_LABELS.admin}</option>
+                <option value="member">{roleName("member")}</option>
+                <option value="admin">{roleName("admin")}</option>
               </select>
             ) : (
-              <span className="block text-xs text-muted">يُحدَّد الدور بعد تفعيل الحساب.</span>
+              <span className="block text-xs text-muted">{t("adminUsers.roleAfterActivation")}</span>
             )}
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm">
-              <span className="label">الرقم الوظيفي</span>
+              <span className="label">{t("adminUsers.employeeNo")}</span>
               <input className="input w-full" dir="ltr" inputMode="numeric" value={employeeNo} onChange={(e) => setEmployeeNo(e.target.value)} autoFocus />
             </label>
             <label className="block text-sm">
-              <span className="label">رقم الهوية</span>
+              <span className="label">{t("adminUsers.nationalId")}</span>
               <input className="input w-full" dir="ltr" inputMode="numeric" value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
             </label>
           </div>
-          <p className="text-xs text-muted">تُطابَق بهما سجلات الموظف في «بياناتي». يضعهما المدير فقط؛ اترك الحقل فارغاً لحذفه.</p>
+          <p className="text-xs text-muted">{t("adminUsers.idsHint")}</p>
         </div>
     </Sheet>
   );
@@ -340,12 +343,12 @@ type StaffMapping = { email: string; nationalId: string | null; employeeNo: stri
 type StaffRow = { rowNo: number; email: string; nationalId: string | null; employeeNo: string | null; status: "set" | "same" | "notFound" | "conflict" | "invalid"; reason: string | null; name: string | null; current: { nationalId: string | null; employeeNo: string | null } | null };
 type StaffAnalysis = { ok: boolean; errors: string[]; headers: string[]; mapping: StaffMapping; rows: StaffRow[]; counts: Record<StaffRow["status"], number> };
 
-const STAFF_STATUS: Record<StaffRow["status"], { label: string; tone: string }> = {
-  set: { label: "سيُحفظ", tone: "text-positive" },
-  same: { label: "مسجّل مسبقاً", tone: "text-muted" },
-  notFound: { label: "لا حساب", tone: "text-warning" },
-  conflict: { label: "تعارض", tone: "text-negative" },
-  invalid: { label: "غير صالح", tone: "text-negative" },
+const STAFF_STATUS: Record<StaffRow["status"], { label: Key; tone: string }> = {
+  set: { label: "adminUsers.staff.set", tone: "text-positive" },
+  same: { label: "adminUsers.staff.same", tone: "text-muted" },
+  notFound: { label: "adminUsers.staff.notFound", tone: "text-warning" },
+  conflict: { label: "adminUsers.staff.conflict", tone: "text-negative" },
+  invalid: { label: "adminUsers.staff.invalid", tone: "text-negative" },
 };
 
 async function fileBase64(file: File) {
@@ -385,7 +388,7 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
     <label className="block text-sm">
       <span className="label">{label}</span>
       <select className="input w-full" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
-        <option value="">{optional ? "— لا يوجد —" : "اختر…"}</option>
+        <option value="">{optional ? t("adminUsers.staff.none") : t("adminUsers.staff.choose")}</option>
         {a?.headers.map((h) => (
           <option key={h} value={h}>
             {h}
@@ -398,11 +401,11 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
   return (
     <Sheet
       wide
-      title="الأرقام من ملف"
-      subtitle="ملف Excel فيه بريد كل موظف ورقم هويته أو رقمه الوظيفي. نطابق بالبريد ونعرض ما سيتغير قبل الحفظ."
+      title={t("adminUsers.fromFile")}
+      subtitle={t("adminUsers.staff.subtitle")}
       error={error}
       busy={busy}
-      submitLabel={done ? "إغلاق" : a?.ok ? `احفظ ${a.counts.set}` : "احفظ"}
+      submitLabel={done ? t("common.close") : a?.ok ? t("adminUsers.staff.saveN", { n: a.counts.set }) : t("common.save")}
       onClose={onClose}
       onSubmit={async () => {
         if (done) return onClose();
@@ -411,7 +414,7 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
         setError("");
         try {
           const r = await apply({ dataBase64: file.data, mapping: a.mapping, fileName: file.name });
-          setDone(`حُفظت أرقام ${r.set} موظف${r.unchanged ? `، و${r.unchanged} مسجّلة مسبقاً` : ""}${r.skipped ? `، وتُرك ${r.skipped} صف` : ""}.`);
+          setDone(`${tn("adminUsers.staff.saved", r.set)}${r.unchanged ? t("adminUsers.staff.unchanged", { n: r.unchanged }) : ""}${r.skipped ? tn("adminUsers.staff.skipped", r.skipped) : ""}.`);
         } catch (err) {
           setError(errorText(err));
         } finally {
@@ -425,7 +428,7 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
         ) : (
           <input
             type="file"
-            aria-label="ملف الموظفين"
+            aria-label={t("adminUsers.staff.fileLabel")}
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={async (e) => {
               const f = e.target.files?.[0];
@@ -439,9 +442,9 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
         )}
         {!done && a && a.headers.length > 0 && (
           <div className="grid gap-3 sm:grid-cols-3">
-            {pick("البريد", a.mapping.email, (v) => remap({ email: v ?? "" }), false)}
-            {pick("رقم الهوية", a.mapping.nationalId, (v) => remap({ nationalId: v }), true)}
-            {pick("الرقم الوظيفي", a.mapping.employeeNo, (v) => remap({ employeeNo: v }), true)}
+            {pick(t("adminUsers.staff.email"), a.mapping.email, (v) => remap({ email: v ?? "" }), false)}
+            {pick(t("adminUsers.nationalId"), a.mapping.nationalId, (v) => remap({ nationalId: v }), true)}
+            {pick(t("adminUsers.employeeNo"), a.mapping.employeeNo, (v) => remap({ employeeNo: v }), true)}
           </div>
         )}
         {!done && a && !a.ok && (
@@ -458,7 +461,7 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
                 .filter((k) => a.counts[k] > 0)
                 .map((k) => (
                   <span key={k} className={`me-3 ${STAFF_STATUS[k].tone}`}>
-                    {STAFF_STATUS[k].label}: {a.counts[k]}
+                    {t(STAFF_STATUS[k].label)}: {a.counts[k]}
                   </span>
                 ))}
             </p>
@@ -466,11 +469,11 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-sunken">
                   <tr>
-                    <th className="th">الصف</th>
-                    <th className="th">الموظف</th>
-                    <th className="th">رقم الهوية</th>
-                    <th className="th">الرقم الوظيفي</th>
-                    <th className="th">النتيجة</th>
+                    <th className="th">{t("adminUsers.staff.row")}</th>
+                    <th className="th">{t("adminUsers.staff.employee")}</th>
+                    <th className="th">{t("adminUsers.nationalId")}</th>
+                    <th className="th">{t("adminUsers.employeeNo")}</th>
+                    <th className="th">{t("adminUsers.staff.result")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -502,7 +505,7 @@ function StaffFileDialog({ onClose }: { onClose: () => void }) {
                           {cell("employeeNo")}
                         </td>
                         <td className={`td ${STAFF_STATUS[r.status].tone}`}>
-                          {STAFF_STATUS[r.status].label}
+                          {t(STAFF_STATUS[r.status].label)}
                           {r.reason && <div className="text-faint">{r.reason}</div>}
                         </td>
                       </tr>
@@ -524,7 +527,7 @@ function Sheet({
   subtitle,
   error,
   busy,
-  submitLabel = "حفظ",
+  submitLabel = t("adminUsers.sheetSave"),
   wide = false,
   onSubmit,
   onClose,
@@ -565,10 +568,10 @@ function Sheet({
         {children}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={onClose}>
-            إلغاء
+            {t("common.cancel")}
           </button>
           <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? "جارٍ الحفظ…" : submitLabel}
+            {busy ? t("common.saving") : submitLabel}
           </button>
         </div>
       </form>
@@ -591,28 +594,28 @@ export function SpacesAdmin() {
   return (
     <div>
       <PageHeader
-        title="المساحات"
-        subtitle="ترى هنا وجود المساحة ومديرها فقط. لا ترى ملفاتها ما لم تكن عضواً فيها."
+        title={t("adminUsers.spaces.title")}
+        subtitle={t("adminUsers.spaces.subtitle")}
         actions={
           <button className="btn-primary" onClick={() => setDialog("new")}>
-            <Icon name="plus" /> مساحة جديدة
+            <Icon name="plus" /> {t("adminUsers.spaces.new")}
           </button>
         }
       />
       {(spaces?.length ?? 0) > 6 && (
         <div className="relative mb-3 sm:max-w-xs">
           <Icon name="search" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-faint" />
-          <input className="input w-full ps-9" type="search" placeholder="ابحث باسم المساحة أو مديرها" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input w-full ps-9" type="search" placeholder={t("adminUsers.spaces.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       )}
       {spaces === undefined ? (
-        <p className="text-sm text-muted">جارٍ التحميل…</p>
+        <p className="text-sm text-muted">{t("common.loading")}</p>
       ) : spaces.length === 0 ? (
-        <EmptyState icon="folder" title="لا مساحات مشتركة بعد" action={<button className="btn-primary" onClick={() => setDialog("new")}>أنشئ أول مساحة</button>}>
-          المساحة المشتركة مكان ملفات فريق ومهامه ومحادثاته.
+        <EmptyState icon="folder" title={t("adminUsers.spaces.empty")} action={<button className="btn-primary" onClick={() => setDialog("new")}>{t("adminUsers.spaces.createFirst")}</button>}>
+          {t("adminUsers.spaces.emptyBody")}
         </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState icon="folder" title="لا نتائج" />
+        <EmptyState icon="folder" title={t("adminUsers.noResults")} />
       ) : (
         <ul className="card divide-y divide-rule overflow-hidden">
           {shown.map((s) => (
@@ -620,21 +623,23 @@ export function SpacesAdmin() {
               <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${s.everyone ? "bg-primary-soft text-primary" : s.sensitive ? "bg-warning-soft text-warning" : "bg-active text-muted"}`} aria-hidden>
                 <Icon name={s.everyone ? "globe" : s.sensitive ? "lock" : "folder"} size={16} />
               </span>
-              <button className="min-w-0 flex-1 text-start" onClick={() => setDialog(s._id)} title="إعدادات المساحة">
+              <button className="min-w-0 flex-1 text-start" onClick={() => setDialog(s._id)} title={t("adminUsers.spaces.settings")}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium">{s.name}</span>
-                  {s.everyone && <span className="badge-primary">للجميع</span>}
-                  {s.sensitive && <span className="badge-warning">حسّاسة</span>}
-                  {s.iAmMember && <span className="badge">أنت عضو</span>}
+                  {s.everyone && <span className="badge-primary">{t("adminUsers.spaces.everyone")}</span>}
+                  {s.sensitive && <span className="badge-warning">{t("adminUsers.spaces.sensitive")}</span>}
+                  {s.iAmMember && <span className="badge">{t("adminUsers.spaces.iAmMember")}</span>}
                 </p>
                 <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">
-                  <span className={s.managers.length ? "" : "text-warning"}>{s.managers.length ? `${s.managers.length > 1 ? "المديرون" : "المدير"}: ${s.managers.map((m) => m.name).join("، ")}` : "بلا مدير"}</span>
-                  <span>
-                    <span className="num">{s.memberCount}</span> {s.memberCount === 1 ? "عضو" : "أعضاء"}
+                  <span className={s.managers.length ? "" : "text-warning"}>
+                    {s.managers.length
+                      ? t("adminUsers.spaces.managersLine", { label: s.managers.length > 1 ? t("adminUsers.spaces.managers") : t("adminUsers.spaces.manager"), names: joinList(s.managers.map((m) => m.name)) })
+                      : t("adminUsers.spaces.noManager")}
                   </span>
+                  <span className="num">{tn("adminUsers.spaces.members", s.memberCount)}</span>
                 </p>
               </button>
-              <Menu className="shrink-0" label={`خيارات ${s.name}`} items={[{ label: "إعدادات المساحة", icon: "pencil", onSelect: () => setDialog(s._id) }]} />
+              <Menu className="shrink-0" label={t("adminUsers.optionsFor", { name: s.name })} items={[{ label: t("adminUsers.spaces.settings"), icon: "pencil", onSelect: () => setDialog(s._id) }]} />
             </li>
           ))}
         </ul>
@@ -680,21 +685,21 @@ function SpaceDialog({ space, active, onClose }: { space?: AdminSpace; active: {
   };
   return (
     <Sheet
-      title={space ? "إعدادات المساحة" : "مساحة مشتركة جديدة"}
-      subtitle={space ? <span className="num">{space.memberCount} {space.memberCount === 1 ? "عضو" : "أعضاء"}</span> : undefined}
+      title={space ? t("adminUsers.spaces.settings") : t("adminUsers.spaces.newShared")}
+      subtitle={space ? <span className="num">{tn("adminUsers.spaces.members", space.memberCount)}</span> : undefined}
       error={error}
       busy={busy}
-      submitLabel={space ? "حفظ" : "إنشاء"}
+      submitLabel={space ? t("adminUsers.sheetSave") : t("adminUsers.spaces.create")}
       onSubmit={save}
       onClose={onClose}
     >
       <div className="mt-4 space-y-4">
         <label className="block text-sm">
-          <span className="label">الاسم</span>
-          <input className="input w-full" placeholder="الشؤون المالية" value={name} onChange={(e) => setName(e.target.value)} required autoFocus={!space} />
+          <span className="label">{t("common.name")}</span>
+          <input className="input w-full" placeholder={t("adminUsers.spaces.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} required autoFocus={!space} />
         </label>
         <div className="text-sm">
-          <span className="label">{space ? "المديرون" : "المدير"}</span>
+          <span className="label">{space ? t("adminUsers.spaces.managers") : t("adminUsers.spaces.manager")}</span>
           {space && (
             <div className="mb-2 flex flex-wrap gap-1.5">
               {space.managers.length ? (
@@ -704,23 +709,23 @@ function SpaceDialog({ space, active, onClose }: { space?: AdminSpace; active: {
                   </span>
                 ))
               ) : (
-                <span className="text-xs text-warning">لا مدير لهذه المساحة بعد.</span>
+                <span className="text-xs text-warning">{t("adminUsers.spaces.noManagerYet")}</span>
               )}
             </div>
           )}
-          <select className="input w-full" aria-label={space ? "أضف مديراً" : "المدير"} value={managerId} onChange={(e) => setManagerId(e.target.value)} required={!space}>
-            <option value="">{space ? "أضف مديراً…" : "اختر موظفاً…"}</option>
+          <select className="input w-full" aria-label={space ? t("adminUsers.spaces.addManager") : t("adminUsers.spaces.manager")} value={managerId} onChange={(e) => setManagerId(e.target.value)} required={!space}>
+            <option value="">{space ? t("adminUsers.spaces.addManagerOption") : t("adminUsers.spaces.chooseEmployee")}</option>
             {candidates.map((u) => (
               <option key={u._id} value={u._id}>
                 {u.name ?? u.email}
               </option>
             ))}
           </select>
-          {space && <span className="mt-1 block text-xs text-muted">يُضاف مديراً إلى جانب المديرين الحاليين. إزالة مدير تتم من داخل المساحة.</span>}
+          {space && <span className="mt-1 block text-xs text-muted">{t("adminUsers.spaces.addManagerHint")}</span>}
         </div>
         <div className="grid gap-2">
-          <Toggle checked={everyone} onChange={setEveryone} title="للجميع" detail="يقرؤها كل الموظفين، مثل الأنظمة واللوائح" />
-          <Toggle checked={sensitive} onChange={setSensitive} title="حسّاسة" detail="مخرجاتها لا تُنقل خارجها إلا بموافقة مديرها" />
+          <Toggle checked={everyone} onChange={setEveryone} title={t("adminUsers.spaces.everyone")} detail={t("adminUsers.spaces.everyoneDetail")} />
+          <Toggle checked={sensitive} onChange={setSensitive} title={t("adminUsers.spaces.sensitive")} detail={t("adminUsers.spaces.sensitiveDetail")} />
         </div>
       </div>
     </Sheet>

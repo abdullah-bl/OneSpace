@@ -22,6 +22,7 @@ import { writeAudit } from "./audit";
 import { nextCronTime, parseCron } from "./lib/cron";
 import { queueTurn } from "./lib/turns";
 import { notify } from "./notifications";
+import { msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 const MAX_PER_USER = 20;
@@ -228,7 +229,7 @@ export const runNow = mutation({
 async function stop(ctx: MutationCtx, s: Doc<"schedules">, reason: string, tell: boolean) {
   await ctx.db.patch(s._id, { enabled: false, stoppedReason: reason, updatedAt: Date.now() });
   await writeAudit(ctx, { userId: s.userId, action: "schedule.stopped", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, reason } });
-  if (tell) await notify(ctx, s.userId, { kind: "schedule.stopped", title: `توقفت المهمة المجدولة: ${s.title}`, body: reason, scheduleId: s._id });
+  if (tell) await notify(ctx, s.userId, { kind: "schedule.stopped", title: msg("note.scheduleStopped", { title: s.title }), body: reason, scheduleId: s._id });
   return { error: reason };
 }
 

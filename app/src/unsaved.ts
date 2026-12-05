@@ -1,6 +1,7 @@
 // An edit that isn't saved yet (plans/19): closing the panel, opening another output, going to
 // another screen or closing the tab asks first. Nothing is stored: the document may be sensitive.
 
+import { t } from "./i18n";
 import { ask } from "./ui";
 
 let unsaved = false;
@@ -21,5 +22,5 @@ export const hasUnsaved = () => unsaved;
  */
 export async function leaveUnsaved(): Promise<boolean> {
   if (!unsaved) return true;
-  return await ask("عندك تعديلات لم تُحفظ. تخرج وتتركها؟", { danger: true, confirmLabel: "اخرج بلا حفظ" });
+  return await ask(t("common.unsavedLeave"), { danger: true, confirmLabel: t("common.leaveWithoutSaving") });
 }

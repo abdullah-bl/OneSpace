@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { OneBaseError } from "onebase/values";
 import { levelOf, startOfToday, usedToday } from "./levels";
+import { keyed, msg } from "./say";
 
 /** plans/21: how many turns a member agent may start in a day (AGENT_DAILY_TURNS overrides). */
 export const agentDailyTurns = () => {
@@ -50,18 +51,18 @@ export async function queueTurn(
   const asAgent = (await ctx.db.get(t.userId))?.kind === "agent";
   if (asAgent) {
     const agent = await ctx.db.query("agents").withIndex("by_user", (q) => q.eq("userId", t.userId)).first();
-    if (!agent?.enabled) throw new OneBaseError("الوكيل متوقف");
-    if ((await agentTurnsToday(ctx, t.userId)) >= agentDailyTurns()) throw new OneBaseError(`بلغ الوكيل حدّه اليومي (${agentDailyTurns()} تشغيلاً). يعمل من جديد غداً.`);
+    if (!agent?.enabled) throw new OneBaseError(keyed(msg("refuse.agentStopped")));
+    if ((await agentTurnsToday(ctx, t.userId)) >= agentDailyTurns()) throw new OneBaseError(keyed(msg("refuse.agentDaily", { n: agentDailyTurns() })));
   }
   if (!t.skipLimit && !asAgent) {
     const { ok, retryAfter } = await ctx.components.limiter.limit({ name: "chatTurn", key: t.userId });
-    if (!ok) throw new OneBaseError(`أرسلت أسئلة كثيرة في وقت قصير. حاول بعد ${Math.ceil((retryAfter ?? 1000) / 1000)} ثانية.`);
+    if (!ok) throw new OneBaseError(keyed(msg("refuse.tooFast", { n: Math.ceil((retryAfter ?? 1000) / 1000) })));
   }
   // The employee's level (plans/08 §D): questions per day. Scheduled runs and «نفّذ» follow-ups don't count.
   if (!t.skipLimit && !t.afterProposal && !asAgent) {
     const level = await levelOf(ctx, t.userId);
     if (level.dailyQuestions > 0 && (await usedToday(ctx, t.userId)) >= level.dailyQuestions)
-      throw new OneBaseError(`بلغت حدّ اليوم في مستوى «${level.name}» (${level.dailyQuestions} سؤالاً). يتجدد الحد غداً، أو اطلب من مدير مساحة العمل رفعه.`);
+      throw new OneBaseError(keyed(msg("refuse.dailyLimit", { level: level.name, n: level.dailyQuestions })));
   }
   const userMessageId = t.saveUser !== false ? await ctx.components.chat.saveMessage({ threadId: t.threadId, role: "user", text: t.text }) : t.userMessageId;
   const turnId = await ctx.db.insert("turns", {

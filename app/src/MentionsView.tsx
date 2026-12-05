@@ -6,6 +6,7 @@
 import { useMutation, useQuery } from "onebase/react";
 import { api } from "./lib";
 import { Page, relTime } from "./ChatView";
+import { t, tn } from "./i18n";
 
 export function MentionsPage({ go }: { go: (path: string) => void }) {
   const items = useQuery(api.mentions.inbox, {});
@@ -13,20 +14,20 @@ export function MentionsPage({ go }: { go: (path: string) => void }) {
   const unread = (items ?? []).filter((m) => !m.read).length;
   return (
     <Page
-      title="الإشارات"
-      sub={items ? (unread ? `${unread} غير مقروءة من ${items.length}` : `${items.length} إشارة، كلها مقروءة`) : " "}
+      title={t("mentions.title")}
+      sub={items ? (unread ? t("mentions.unreadOf", { n: unread, total: items.length }) : tn("mentions.allRead", items.length)) : " "}
       actions={
         unread > 0 && (
           <button className="btn-secondary" onClick={() => void markRead({})}>
-            تعليم الكل كمقروء
+            {t("mentions.markAll")}
           </button>
         )
       }
     >
       <ul className="max-w-[760px]">
-        {items === undefined && <li className="py-3 text-sm text-muted">جارٍ التحميل…</li>}
+        {items === undefined && <li className="py-3 text-sm text-muted">{t("common.loading")}</li>}
         {items?.length === 0 && (
-          <li className="rounded-lg border border-dashed border-control p-4 text-sm text-muted">لم يُشر إليك أحد بعد. حين يكتب زميل @اسمك في تعليق على مهمة أو في محادثة داخل مساحة مشتركة، تظهر هنا.</li>
+          <li className="rounded-lg border border-dashed border-control p-4 text-sm text-muted">{t("mentions.empty")}</li>
         )}
         {items?.map((m) => (
           <li key={m.id}>
@@ -37,14 +38,18 @@ export function MentionsPage({ go }: { go: (path: string) => void }) {
                 go(m.source === "task" ? `/tasks/${m.taskId}` : m.threadId ? `/chat/${m.threadId}` : `/space/${m.spaceId}`);
               }}
             >
-              <span className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${m.read ? "bg-transparent" : "bg-ink"}`} aria-label={m.read ? undefined : "غير مقروءة"} />
+              <span className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${m.read ? "bg-transparent" : "bg-ink"}`} aria-label={m.read ? undefined : t("mentions.unread")} />
               <span className="min-w-0 flex-1">
                 <span className={`block ${m.read ? "" : "font-medium"}`}>
-                  {m.source === "chat" ? <>{m.by ?? "زميل"} أشار إليك في {m.threadTitle ? `«${m.threadTitle}»` : "محادثة"}</> : <>{m.by ?? "زميل"} أشار إليك في «{m.taskTitle}»</>}
+                  {m.source === "chat"
+                    ? m.threadTitle
+                      ? t("mentions.inTitled", { by: m.by ?? t("common.colleague"), title: m.threadTitle })
+                      : t("mentions.inChat", { by: m.by ?? t("common.colleague") })
+                    : t("mentions.inTitled", { by: m.by ?? t("common.colleague"), title: m.taskTitle ?? "" })}
                 </span>
                 <span className="mt-0.5 block whitespace-pre-line text-sm text-ink">{m.excerpt}</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-                  <span className="badge">{m.source === "chat" ? (m.threadId ? "محادثة مشتركة" : "محادثة") : "مهمة"}</span>
+                  <span className="badge">{t(m.source === "chat" ? (m.threadId ? "mentions.sharedChat" : "mentions.chat") : "mentions.task")}</span>
                   {m.spaceName}
                 </span>
               </span>

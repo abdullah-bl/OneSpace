@@ -18,6 +18,7 @@ import { actorFor, assertTaskCan, assigneesOf, currentSpaceRole, Denied, isAgent
 import { loadAgent, normalizeConfig, type AgentConfig, type ResolvedAgent } from "./agents";
 import { writeAudit } from "./audit";
 import { notify } from "./notifications";
+import { keyed, msg, plainError, type MsgKey } from "./lib/say";
 import { levelOf } from "./lib/levels";
 import { agentDailyTurns, agentTurnsToday, queueTurn } from "./lib/turns";
 
@@ -60,8 +61,8 @@ export async function canDecide(ctx: Ctx, userId: Id<"users">, p: Doc<"proposals
 export async function stopAgentTurns(ctx: MutationCtx, userId: Id<"users">) {
   const rows = await ctx.db.query("turns").withIndex("by_user", (q) => q.eq("userId", userId)).order("desc").take(200);
   for (const t of rows) {
-    if (t.state === "queued") await ctx.db.patch(t._id, { state: "failed", error: "أُوقف الوكيل", finishedAt: Date.now(), label: undefined });
-    else if (t.state === "running") await ctx.db.patch(t._id, { stopRequested: true, label: "يتوقف…" });
+    if (t.state === "queued") await ctx.db.patch(t._id, { state: "failed", error: keyed(msg("turn.agentStopped")), finishedAt: Date.now(), label: undefined });
+    else if (t.state === "running") await ctx.db.patch(t._id, { stopRequested: true, label: keyed(msg("step.stopping")) });
   }
 }
 
@@ -122,11 +123,11 @@ export async function wakeForTask(ctx: MutationCtx, by: Actor, task: Doc<"tasks"
       const turnId = await queueTurn(ctx, { threadId, userId, text, agentId: r.agentId, agentVersion: r.version, skipLimit: true });
       await writeAudit(ctx, { userId, action: "agent.wake", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { by: by.userId, source: "task", turnId } });
     } catch (e) {
-      const why = e instanceof OneBaseError ? e.message : "تعذّر البدء";
+      const why = e instanceof OneBaseError ? plainError(e) : "تعذّر البدء";
       await ctx.db.insert("taskComments", { taskId: task._id, authorId: userId, body: `لم أبدأ العمل على هذه المهمة: ${why}`, createdAt: Date.now() });
       await writeAudit(ctx, { userId, action: "agent.skip", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { by: by.userId, reason: why } });
       if (agent?.responsibleId && agent.responsibleId !== by.userId)
-        await notify(ctx, agent.responsibleId, { kind: "agent.skipped", title: `لم يبدأ ${agent.live?.name ?? "الوكيل"} مهمة: ${task.title}`, body: why, taskId: task._id, spaceId: task.spaceId });
+        await notify(ctx, agent.responsibleId, { kind: "agent.skipped", title: msg("note.agentSkipped", { agent: agent.live?.name ?? msg("note.theAgent"), title: task.title }), body: why, taskId: task._id, spaceId: task.spaceId });
     }
   }
 }
@@ -135,7 +136,7 @@ export async function wakeForTask(ctx: MutationCtx, by: Actor, task: Doc<"tasks"
 export async function tellDeciders(ctx: MutationCtx, agentUserId: Id<"users">, proposals: { label: string; approvalSpaceId?: Id<"spaces"> }[]) {
   if (!proposals.length) return;
   const agent = await memberAgentOf(ctx, agentUserId);
-  const name = agent?.live?.name ?? "الوكيل";
+  const name = agent?.live?.name ?? msg("note.theAgent");
   const who = new Set<Id<"users">>();
   if (agent?.responsibleId) who.add(agent.responsibleId);
   for (const p of proposals) {
@@ -146,7 +147,7 @@ export async function tellDeciders(ctx: MutationCtx, agentUserId: Id<"users">, p
   const body = proposals.map((p) => p.label.replace(/…$/, "")).join("، ").slice(0, 200);
   for (const uid of who) {
     if (uid === agentUserId) continue;
-    await notify(ctx, uid, { kind: "agent.waiting", title: `${name} ينتظر موافقتك على ${proposals.length === 1 ? "إجراء" : `${proposals.length} إجراءات`}`, body });
+    await notify(ctx, uid, { kind: "agent.waiting", title: msg("note.agentWaiting", { agent: name, n: proposals.length }), body });
   }
 }
 
@@ -256,15 +257,16 @@ export const mine = query({
   },
 });
 
-const ACTION_LABELS: Record<string, string> = {
-  "ai.turn": "عمل على طلب",
-  "ai.confirm": "نفّذ إجراءً بموافقة",
-  "ai.cancel": "أُلغي إجراء اقترحه",
-  "agent.wake": "بدأ العمل على مهمة",
-  "agent.skip": "لم يبدأ مهمة",
-  "task.assign": "أسند مهمة",
-  "task.status": "غيّر حالة مهمة",
-  "task.comment": "علّق على مهمة",
+/** What the agent did, by audit action: worded on the screen in the reader's language (plans/22). */
+const ACTION_LABELS: Record<string, MsgKey> = {
+  "ai.turn": "agentAct.ai.turn",
+  "ai.confirm": "agentAct.ai.confirm",
+  "ai.cancel": "agentAct.ai.cancel",
+  "agent.wake": "agentAct.agent.wake",
+  "agent.skip": "agentAct.agent.skip",
+  "task.assign": "agentAct.task.assign",
+  "task.status": "agentAct.task.status",
+  "task.comment": "agentAct.task.comment",
 };
 
 /** The agent's page: its spaces and role, who is responsible, its tasks, what it did, the stop switch. */
@@ -317,7 +319,7 @@ export const page = query({
       if (r.spaceId ? !(await canRead(r.spaceId)) : !access.full) continue;
       const space = r.spaceId ? await ctx.db.get(r.spaceId) : null;
       const tool = typeof r.detail?.tool === "string" ? r.detail.tool : null;
-      actions.push({ at: r.at, label: ACTION_LABELS[r.action] ?? "إجراء", tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false });
+      actions.push({ at: r.at, label: msg(ACTION_LABELS[r.action] ?? "agentAct.generic"), tool, spaceName: space?.name ?? null, ok: r.detail?.ok !== false });
       if (actions.length >= 30) break;
     }
     const level = await levelOf(ctx, agentUserId);
@@ -380,7 +382,7 @@ export const waiting = query({
         preview: preview(p.args),
         tier: p.tier ?? null,
         agentId: agent?._id ?? null,
-        agentName: agent?.live?.name ?? "وكيل",
+        agentName: agent?.live?.name ?? keyed(msg("agentAct.anAgent")),
         running: !!agent?.enabled,
         why,
         spaceName: target?.name ?? null,

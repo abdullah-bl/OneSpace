@@ -24,6 +24,7 @@ import { actorFor, assertTaskCan, assigneesOf, canBeAssignee, currentSpaceRole, 
 import { wakeForTask } from "./agentMembers";
 import { writeAudit } from "./audit";
 import { notify, type NotifyKind } from "./notifications";
+import { arabic, msg, type Msg } from "./lib/say";
 import { taskLinkType, taskPriority, taskStatus } from "./schema";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -162,7 +163,7 @@ async function managersOf(ctx: MutationCtx, spaceId: Id<"spaces">) {
   return rows.filter((r) => r.role === "manager").map((r) => r.userId);
 }
 
-async function notifyMany(ctx: MutationCtx, me: Actor, space: Doc<"spaces">, task: Doc<"tasks">, to: Id<"users">[], kind: NotifyKind, title: string, body?: string) {
+async function notifyMany(ctx: MutationCtx, me: Actor, space: Doc<"spaces">, task: Doc<"tasks">, to: Id<"users">[], kind: NotifyKind, title: string | Msg, body?: string | Msg) {
   const seen = new Set<string>();
   for (const userId of to) {
     if (userId === me.userId || seen.has(userId)) continue;
@@ -355,7 +356,7 @@ async function createAs(ctx: MutationCtx, me: Actor, { spaceId, title, body, ass
     });
     const task = (await ctx.db.get(taskId))!;
     await writeAudit(ctx, { userId: me.userId, action: "task.assign", resourceType: "task", resourceId: taskId, spaceId: space._id, detail: { taskTitle: t, assigneeIds: assigneeIds.join(","), assigneeNames: await namesOf(ctx, assigneeIds), created: true } });
-    await notifyMany(ctx, me, space, task, assigneeIds, "task.assigned", `مهمة جديدة: ${t}`, `أسندها إليك ${who(me)} في «${space.name}»`);
+    await notifyMany(ctx, me, space, task, assigneeIds, "task.assigned", msg("note.taskNew", { title: t }), msg("note.assignedBy", { who: who(me), space: space.name }));
     // plans/21: a member agent among the assignees starts on it, as itself.
     await wakeForTask(ctx, me, task, assigneeIds);
     return taskId;
@@ -413,7 +414,7 @@ async function assignAs(ctx: MutationCtx, me: Actor, { taskId, assigneeIds: pick
         from: before.join(","),
       },
     });
-    await notifyMany(ctx, me, space, task, added, "task.assigned", `أُسندت إليك مهمة: ${task.title}`, `أسندها إليك ${who(me)} في «${space.name}»`);
+    await notifyMany(ctx, me, space, task, added, "task.assigned", msg("note.taskAssigned", { title: task.title }), msg("note.assignedBy", { who: who(me), space: space.name }));
     await wakeForTask(ctx, me, (await ctx.db.get(task._id))!, added);
   }
 }
@@ -434,15 +435,15 @@ async function setStatusAs(ctx: MutationCtx, me: Actor, { taskId, status }: { ta
     const now = Date.now();
     await ctx.db.patch(task._id, { status, updatedAt: now, closedAt: status === "done" ? now : undefined });
     if (status === "review") {
-      await notifyMany(ctx, me, space, task, await managersOf(ctx, space._id), "task.review", `مهمة بانتظار مراجعتك: ${task.title}`, `أرسلها ${who(me)} للمراجعة في «${space.name}»`);
+      await notifyMany(ctx, me, space, task, await managersOf(ctx, space._id), "task.review", msg("note.taskReview", { title: task.title }), msg("note.sentForReview", { who: who(me), space: space.name }));
     } else if (status === "done") {
       await writeAudit(ctx, { userId: me.userId, action: "task.close", resourceType: "task", resourceId: task._id, spaceId: space._id, detail: { taskTitle: task.title, from: task.status } });
-      await notifyMany(ctx, me, space, task, assigneesOf(task), "task.closed", `أُغلقت المهمة: ${task.title}`, `أغلقها ${who(me)}`);
+      await notifyMany(ctx, me, space, task, assigneesOf(task), "task.closed", msg("note.taskClosed", { title: task.title }), msg("note.closedBy", { who: who(me) }));
     } else if (task.status === "done") {
       await writeAudit(ctx, { userId: me.userId, action: "task.reopen", resourceType: "task", resourceId: task._id, spaceId: space._id, detail: { taskTitle: task.title } });
-      await notifyMany(ctx, me, space, task, assigneesOf(task), "task.returned", `أُعيد فتح المهمة: ${task.title}`, `أعاد فتحها ${who(me)}`);
+      await notifyMany(ctx, me, space, task, assigneesOf(task), "task.returned", msg("note.taskReopened", { title: task.title }), msg("note.reopenedBy", { who: who(me) }));
     } else if (task.status === "review" && status === "inProgress") {
-      await notifyMany(ctx, me, space, task, assigneesOf(task), "task.returned", `أُعيدت إليك المهمة للتعديل: ${task.title}`, `أعادها ${who(me)}`);
+      await notifyMany(ctx, me, space, task, assigneesOf(task), "task.returned", msg("note.taskReturned", { title: task.title }), msg("note.returnedBy", { who: who(me) }));
     }
   }
 }
@@ -518,10 +519,10 @@ async function commentAs(ctx: MutationCtx, me: Actor, { taskId, body, mentions }
       if (!uid || uid === me.userId || !(await canView(ctx, uid, space))) continue;
       mentioned.add(uid);
       await ctx.db.insert("mentions", { userId: uid, byId: me.userId, taskId: task._id, spaceId: space._id, commentId: id, excerpt: preview, createdAt: now });
-      await notify(ctx, uid, { kind: "task.mention", title: `أشار إليك ${who(me)} في: ${task.title}`, body: preview, taskId: task._id, spaceId: space._id });
+      await notify(ctx, uid, { kind: "task.mention", title: msg("note.taskMention", { who: who(me), title: task.title }), body: preview, taskId: task._id, spaceId: space._id });
     }
     const others = [...assigneesOf(task), ...(await managersOf(ctx, space._id))].filter((u) => !mentioned.has(u));
-    await notifyMany(ctx, me, space, task, others, "task.comment", `تعليق من ${who(me)} على: ${task.title}`, preview);
+    await notifyMany(ctx, me, space, task, others, "task.comment", msg("note.taskComment", { who: who(me), title: task.title }), preview);
     return id;
   }
 }
@@ -637,7 +638,7 @@ async function visibleTasks(ctx: Ctx, me: Actor, scopeSpaceIds: string[]) {
 
 type ToolCall = { userId: Id<"users">; tool: string; args: any; scopeSpaceIds: string[]; chatSpaceId?: string | null };
 export type TaskPlan =
-  | { kind: "create"; space: Doc<"spaces">; title: string; body?: string; people: { userId: Id<"users">; name: string }[]; due?: number; priority: Doc<"tasks">["priority"]; lines: string[] }
+  | { kind: "create"; space: Doc<"spaces">; title: string; body?: string; people: { userId: Id<"users">; name: string }[]; due?: number; priority: Doc<"tasks">["priority"]; lines: Msg[] }
   | {
       kind: "update";
       space: Doc<"spaces">;
@@ -648,10 +649,15 @@ export type TaskPlan =
       due?: number | null;
       priority?: Doc<"tasks">["priority"];
       attach: { type: LinkType; id: string; name: string }[];
-      lines: string[];
+      lines: Msg[];
     };
 
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+
+// plans/22: a card's lines are keyed and worded in the reader's language; names stay as written.
+const statusMsg = (s: Status) => msg(`taskLine.status.${s}`);
+const priorityMsg = (p: Doc<"tasks">["priority"]) => msg(`taskLine.priority.${p}`);
+const names = (people: { name: string }[]) => people.map((p) => p.name).join("، ");
 
 /**
  * What a create_task / update_task call would do, checked as the person: names resolved, rights
@@ -673,14 +679,14 @@ export async function checkTaskCall(ctx: Ctx, c: ToolCall): Promise<TaskPlan> {
     if (people.length > MAX_ASSIGNEES) throw new OneBaseError(`لا تُسند المهمة لأكثر من ${MAX_ASSIGNEES} شخصاً`);
     const due = parseDue(a.due) ?? undefined;
     const priority = PRIORITIES.includes(a.priority) ? (a.priority as Doc<"tasks">["priority"]) : "normal";
-    const lines = [`في «${space.name}»`, `إلى: ${people.map((p) => p.name).join("، ")}`, ...(due ? [`الموعد: ${day(due)}`] : []), `الأولوية: ${PRIORITY_AR[priority]}`];
+    const lines = [msg("taskLine.in", { space: space.name }), msg("taskLine.to", { people: names(people) }), ...(due ? [msg("taskLine.due", { due: day(due) })] : []), msg("taskLine.priority", { priority: priorityMsg(priority) })];
     return { kind: "create", space, title, body: cleanBody(a.description === undefined ? undefined : String(a.description)), people, due, priority, lines };
   }
   if (c.tool === "update_task") {
     const tasks = await visibleTasks(ctx, me, c.scopeSpaceIds);
     const hit = pickOne(tasks, String(a.task ?? ""), (x) => x.task._id, (x) => x.task.title, "مهمة تراها");
     const { task, space, canManage, isAssignee, role } = await taskAccess(ctx, me, hit.task._id);
-    const lines: string[] = [`المهمة: ${task.title} (${STATUS_AR[task.status]})`];
+    const lines: Msg[] = [msg("taskLine.task", { title: task.title, status: statusMsg(task.status) })];
     const plan: Extract<TaskPlan, { kind: "update" }> = { kind: "update", space, task, attach: [], lines };
     const manageOnly = (what: string) => {
       if (!canManage) throw new OneBaseError(`${what} لمدير المساحة فقط`);
@@ -690,28 +696,28 @@ export async function checkTaskCall(ctx: Ctx, c: ToolCall): Promise<TaskPlan> {
       const allowed = nextStatuses(task.status, isAssignee, canManage);
       if (!allowed.includes(a.status)) throw new OneBaseError(allowed.length ? `من «${STATUS_AR[task.status]}» تنتقل فقط إلى: ${allowed.map((x) => `${x} (${STATUS_AR[x]})`).join("، ")}` : "لا تملك تغيير حالة هذه المهمة");
       plan.status = a.status;
-      lines.push(`الحالة: ${STATUS_AR[task.status]} ← ${STATUS_AR[a.status as Status]}`);
+      lines.push(msg("taskLine.status", { from: statusMsg(task.status), to: statusMsg(a.status as Status) }));
     }
     if (a.assignees !== undefined) {
       manageOnly("إسناد المهمة");
       plan.people = await peopleIn(ctx, space, a.assignees);
-      lines.push(`المسؤولون: ${plan.people.map((p) => p.name).join("، ")}`);
+      lines.push(msg("taskLine.assignees", { people: names(plan.people) }));
     }
     if (a.due !== undefined) {
       manageOnly("تغيير الموعد");
       plan.due = parseDue(a.due) ?? null;
-      lines.push(plan.due ? `الموعد: ${day(plan.due)}` : "بلا موعد");
+      lines.push(plan.due ? msg("taskLine.due", { due: day(plan.due) }) : msg("taskLine.noDue"));
     }
     if (a.priority !== undefined) {
       manageOnly("تغيير الأولوية");
       if (!PRIORITIES.includes(a.priority)) throw new OneBaseError(`الأولوية واحدة من: ${PRIORITIES.join("، ")}`);
       plan.priority = a.priority;
-      lines.push(`الأولوية: ${PRIORITY_AR[a.priority as Doc<"tasks">["priority"]]}`);
+      lines.push(msg("taskLine.priority", { priority: priorityMsg(a.priority as Doc<"tasks">["priority"]) }));
     }
     if (a.comment !== undefined && String(a.comment).trim()) {
       if (!taskRoleAllows(role, "comment")) throw new OneBaseError("دورك في المساحة لا يسمح بالتعليق");
       plan.comment = cleanBody(String(a.comment), COMMENT_MAX);
-      lines.push(`تعليق: ${plan.comment!.slice(0, 200)}`);
+      lines.push(msg("taskLine.comment", { text: plan.comment!.slice(0, 200) }));
     }
     for (const l of Array.isArray(a.attach) ? a.attach : []) {
       if (!isAssignee && !canManage) throw new OneBaseError("يرفق المسؤول عن المهمة أو مدير المساحة فقط");
@@ -720,7 +726,7 @@ export async function checkTaskCall(ctx: Ctx, c: ToolCall): Promise<TaskPlan> {
       const target = await linkTarget(ctx, type, String(l?.id ?? ""));
       if (!target || target.spaceId !== task.spaceId) throw new OneBaseError(`المرفق غير موجود في «${space.name}»؛ يُرفق ما في مساحة المهمة نفسها فقط`);
       plan.attach.push({ type, id: String(l.id), name: target.name });
-      lines.push(`مرفق: ${target.name}`);
+      lines.push(msg("taskLine.attach", { name: target.name }));
     }
     if (lines.length === 1) throw new OneBaseError("لم يُطلب أي تغيير: أرسل status أو comment أو assignees أو due أو priority أو attach");
     return plan;
@@ -733,10 +739,10 @@ const toolCallArgs = { userId: v.id("users"), tool: v.string(), args: v.any(), s
 /** What the card shows before «نفّذ»: the task, the space, the people and the changes in words. */
 export const describeForTool = internalQuery({
   args: toolCallArgs,
-  handler: async (ctx, c): Promise<{ title: string; lines: string[] } | { error: string }> => {
+  handler: async (ctx, c): Promise<{ title: string; lines: string[]; linesMsg: Msg[] } | { error: string }> => {
     try {
       const p = await checkTaskCall(ctx, c);
-      return { title: p.kind === "create" ? p.title : p.task.title, lines: p.lines };
+      return { title: p.kind === "create" ? p.title : p.task.title, lines: p.lines.map(arabic), linesMsg: p.lines };
     } catch (e) {
       return { error: e instanceof OneBaseError ? e.message : "تعذّر التحقق" };
     }

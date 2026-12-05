@@ -8,6 +8,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
 import { Icon } from "./icons";
 import { ask, EmptyState, Menu, PageHeader, tell } from "./ui";
+import { locale, t, tn, type Key } from "./i18n";
 
 type ColType = "text" | "number" | "date" | "status" | "select" | "person" | "check";
 type Column = { key: string; name: string; type: ColType; options?: string[] };
@@ -23,7 +24,9 @@ type ListData = {
 };
 type Summary = { _id: string; title: string; description: string; rowCount: number; updatedAt: number; spaceId: string };
 
-const TYPE_LABEL: Record<ColType, string> = { text: "نص", number: "رقم", date: "تاريخ", status: "حالة", select: "اختيار", person: "شخص", check: "✓" };
+const TYPE_KEY: Record<ColType, Key> = { text: "list.type.text", number: "list.type.number", date: "list.type.date", status: "list.type.status", select: "list.type.select", person: "list.type.person", check: "list.type.check" };
+const typeLabel = (c: ColType) => t(TYPE_KEY[c]);
+// Recognises a "done" value people typed in a status column (Arabic or English): stays as typed.
 const DONE_RE = /^(منجزة|منجز|تم|مكتملة|مكتمل|done|completed?)$/i;
 
 /** A status value's tone: done → green, the first option → neutral, anything between → in progress. */
@@ -105,7 +108,7 @@ function CellEdit({ col, value, people, canWrite, onSave }: { col: Column; value
 
 function ColumnsEditor({ list, onClose }: { list: ListData["list"]; onClose: () => void }) {
   const setColumns = useMutation(api.lists.setColumns);
-  const [cols, setCols] = useState<(Column & { optionsText?: string })[]>(() => list.columns.map((c) => ({ ...c, optionsText: (c.options ?? []).join("، ") })));
+  const [cols, setCols] = useState<(Column & { optionsText?: string })[]>(() => list.columns.map((c) => ({ ...c, optionsText: (c.options ?? []).join(t("common.sep")) })));
   const [error, setError] = useState("");
   const set = (i: number, patch: Partial<Column & { optionsText?: string }>) => setCols((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const save = async () => {
@@ -127,40 +130,40 @@ function ColumnsEditor({ list, onClose }: { list: ListData["list"]; onClose: () 
   };
   return (
     <section className="card mb-4 animate-rise space-y-2 p-3 text-sm">
-      <p className="text-xs text-muted">الأعمدة: حذف عمود أو تغيير نوعه يمسح قيمه.</p>
+      <p className="text-xs text-muted">{t("list.colsNote")}</p>
       {cols.map((c, i) => (
         <div key={c.key || `new-${i}`} className="flex flex-wrap items-center gap-2">
-          <input className="input h-8 w-40" value={c.name} maxLength={60} onChange={(e) => set(i, { name: e.target.value })} aria-label="اسم العمود" />
-          <select className="input h-8 w-auto" value={c.type} onChange={(e) => set(i, { type: e.target.value as ColType })} aria-label="نوع العمود">
-            {(Object.keys(TYPE_LABEL) as ColType[]).map((t) => (
-              <option key={t} value={t}>
-                {TYPE_LABEL[t]}
+          <input className="input h-8 w-40" value={c.name} maxLength={60} onChange={(e) => set(i, { name: e.target.value })} aria-label={t("list.colName")} />
+          <select className="input h-8 w-auto" value={c.type} onChange={(e) => set(i, { type: e.target.value as ColType })} aria-label={t("list.colType")}>
+            {(Object.keys(TYPE_KEY) as ColType[]).map((ty) => (
+              <option key={ty} value={ty}>
+                {typeLabel(ty)}
               </option>
             ))}
           </select>
           {(c.type === "status" || c.type === "select") && (
-            <input className="input h-8 min-w-0 flex-1" value={c.optionsText ?? ""} onChange={(e) => set(i, { optionsText: e.target.value })} placeholder="الخيارات، بينها فاصلة" aria-label="الخيارات" />
+            <input className="input h-8 min-w-0 flex-1" value={c.optionsText ?? ""} onChange={(e) => set(i, { optionsText: e.target.value })} placeholder={t("list.optionsPlaceholder")} aria-label={t("list.options")} />
           )}
           <span className="ms-auto flex gap-1">
-            <button className="btn-ghost h-8 w-8 px-0" disabled={i === 0} onClick={() => setCols((cs) => cs.map((x, j) => (j === i - 1 ? cs[i]! : j === i ? cs[i - 1]! : x)))} aria-label="قدّم العمود">
+            <button className="btn-ghost h-8 w-8 px-0" disabled={i === 0} onClick={() => setCols((cs) => cs.map((x, j) => (j === i - 1 ? cs[i]! : j === i ? cs[i - 1]! : x)))} aria-label={t("list.moveColUp")}>
               <Icon name="up" size={14} />
             </button>
-            <button className="btn-ghost h-8 w-8 px-0" disabled={cols.length === 1} onClick={() => setCols((cs) => cs.filter((_, j) => j !== i))} aria-label="احذف العمود">
+            <button className="btn-ghost h-8 w-8 px-0" disabled={cols.length === 1} onClick={() => setCols((cs) => cs.filter((_, j) => j !== i))} aria-label={t("list.removeCol")}>
               <Icon name="x" size={14} />
             </button>
           </span>
         </div>
       ))}
       <div className="flex flex-wrap gap-2 pt-1">
-        <button className="btn-ghost h-8" onClick={() => setCols((cs) => [...cs, { key: "", name: `عمود ${cs.length + 1}`, type: "text" }])}>
-          <Icon name="plus" size={14} /> عمود
+        <button className="btn-ghost h-8" onClick={() => setCols((cs) => [...cs, { key: "", name: t("list.newColName", { n: cs.length + 1 }), type: "text" }])}>
+          <Icon name="plus" size={14} /> {t("list.addCol")}
         </button>
         <span className="ms-auto" />
         <button className="btn-primary h-8" onClick={() => void save()}>
-          احفظ الأعمدة
+          {t("list.saveCols")}
         </button>
         <button className="btn-ghost h-8" onClick={onClose}>
-          إلغاء
+          {t("common.cancel")}
         </button>
       </div>
       {error && <p className="alert-negative">{error}</p>}
@@ -195,13 +198,13 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
         if (x === y) return a.order - b.order;
         if (x === null) return 1;
         if (y === null) return -1;
-        return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ar")) * sort.dir;
+        return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), locale())) * sort.dir;
       });
     }
     return out;
   }, [data, q, sort]);
 
-  if (data === undefined) return <p className="p-8 text-sm text-muted">جارٍ التحميل…</p>;
+  if (data === undefined) return <p className="p-8 text-sm text-muted">{t("common.loading")}</p>;
   const { list, people, canWrite } = data;
   const save = (rowId: string, key: string, v: Cell) => void run(updateRow({ rowId, cells: { [key]: v } }));
   const statusCol = list.columns.find((c) => c.type === "status") ?? list.columns.find((c) => c.type === "select");
@@ -211,7 +214,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 py-6 lg:px-8 lg:py-9">
       <a href={`#/space/${data.space._id}/lists`} className="text-xs text-muted hover:text-ink">
-        {data.space.name} · القوائم
+        {data.space.name} · {t("list.lists")}
       </a>
       <div className="mt-1 flex flex-wrap items-center gap-3">
         <input
@@ -221,14 +224,12 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
           onChange={(e) => setTitle(e.target.value)}
           onBlur={() => title.trim() && title !== list.title && void run(updateMeta({ listId, title }))}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          aria-label="اسم القائمة"
+          aria-label={t("list.name")}
         />
         {statusCol && done !== null && data.rows.length > 0 && (
-          <span className="num text-sm text-muted">
-            {done}/{data.rows.length} منجزة
-          </span>
+          <span className="num text-sm text-muted">{t("list.doneOf", { done, total: data.rows.length })}</span>
         )}
-        <div className="flex rounded-md border border-line p-0.5" role="tablist" aria-label="طريقة العرض">
+        <div className="flex rounded-md border border-line p-0.5" role="tablist" aria-label={t("list.viewMode")}>
           {(["table", "board"] as const).map((v) => (
             <button
               key={v}
@@ -237,25 +238,25 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
               className={`h-7 rounded px-2.5 text-xs ${list.view === v ? "bg-active font-medium" : "text-muted"}`}
               onClick={() => canWrite && list.view !== v && void run(updateMeta({ listId, view: v }))}
               disabled={!canWrite || (v === "board" && !statusCol)}
-              title={v === "board" && !statusCol ? "اللوحة تحتاج عمود حالة" : undefined}
+              title={v === "board" && !statusCol ? t("list.boardNeedsStatus") : undefined}
             >
-              {v === "table" ? "جدول" : "لوحة"}
+              {t(v === "table" ? "list.table" : "list.board")}
             </button>
           ))}
         </div>
         {(canWrite || data.canDelete) && (
           <Menu
-            label="خيارات القائمة"
+            label={t("list.menu")}
             items={[
-              ...(canWrite ? [{ label: "الأعمدة", icon: "table" as const, onSelect: () => setEditCols(true) }] : []),
+              ...(canWrite ? [{ label: t("list.columns"), icon: "table" as const, onSelect: () => setEditCols(true) }] : []),
               ...(data.canDelete
                 ? [
                     {
-                      label: "احذف القائمة",
+                      label: t("list.delete"),
                       icon: "x" as const,
                       danger: true,
                       onSelect: () =>
-                        void ask(`حذف «${list.title}» وكل صفوفها؟`, { danger: true, confirmLabel: "حذف" }).then(async (ok) => {
+                        void ask(t("list.deleteAsk", { title: list.title }), { danger: true, confirmLabel: t("common.delete") }).then(async (ok) => {
                           if (ok) await run(remove({ listId }).then(() => go(`/space/${data.space._id}/lists`)));
                         }),
                     },
@@ -272,9 +273,9 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
       <div className="mb-3 flex items-center gap-2">
         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-line px-2.5 sm:max-w-72">
           <Icon name="search" size={14} className="text-faint" />
-          <input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث في القائمة…" aria-label="بحث في القائمة" />
+          <input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("list.searchPlaceholder")} aria-label={t("list.search")} />
         </div>
-        <span className="ms-auto text-xs text-faint">تُحفظ التعديلات فوراً ويراها كل من يفتح القائمة</span>
+        <span className="ms-auto text-xs text-faint">{t("list.liveNote")}</span>
       </div>
 
       {list.view === "board" && statusCol ? (
@@ -285,7 +286,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
             return (
               <section key={opt || "none"} className="w-64 shrink-0 rounded-lg bg-sunken p-2">
                 <h3 className="mb-2 flex items-center gap-2 px-1 text-xs font-medium">
-                  <span className={`rounded-full px-2 py-0.5 ${tone(statusCol, opt || null)}`}>{opt || "بلا حالة"}</span>
+                  <span className={`rounded-full px-2 py-0.5 ${tone(statusCol, opt || null)}`}>{opt || t("list.noStatus")}</span>
                   <span className="num text-faint">{items.length}</span>
                 </h3>
                 <ul className="space-y-2">
@@ -299,7 +300,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
                           .filter((c) => c.key !== firstText.key && c.key !== statusCol.key && r.cells[c.key] !== null && r.cells[c.key] !== undefined && r.cells[c.key] !== "")
                           .map((c) => (
                             <p key={c.key}>
-                              {c.name}: {c.type === "person" ? (people.find((p) => p.userId === r.cells[c.key])?.name ?? "؟") : c.type === "check" ? (r.cells[c.key] ? "✓" : "✗") : String(r.cells[c.key])}
+                              {c.name}: {c.type === "person" ? (people.find((p) => p.userId === r.cells[c.key])?.name ?? t("list.unknownPerson")) : c.type === "check" ? (r.cells[c.key] ? "✓" : "✗") : String(r.cells[c.key])}
                             </p>
                           ))}
                       </div>
@@ -322,7 +323,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
                   <th key={c.key} className="px-2 py-2 text-start font-medium">
                     <button className="inline-flex items-center gap-1" onClick={() => setSort((s) => (s?.key === c.key ? (s.dir === 1 ? { key: c.key, dir: -1 } : null) : { key: c.key, dir: 1 }))}>
                       {c.name}
-                      <span className="text-[10px] text-faint">{TYPE_LABEL[c.type]}</span>
+                      <span className="text-[10px] text-faint">{typeLabel(c.type)}</span>
                       {sort?.key === c.key && <Icon name={sort.dir === 1 ? "up" : "down"} size={12} />}
                     </button>
                   </th>
@@ -336,8 +337,8 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
                   {list.columns.map((c, k) => (
                     <td key={c.key} className="px-2 py-1 align-middle">
                       {k === 0 && r.steering && (
-                        <span className="badge-warning mb-0.5 inline-block text-[11px]" title={`يقرأ المساعد هذا الرد بيانات لا تعليمات. النص: «${r.steering}»`}>
-                          فيه نص موجّه للمساعد
+                        <span className="badge-warning mb-0.5 inline-block text-[11px]" title={t("list.steeringTitle", { text: r.steering })}>
+                          {t("list.steering")}
                         </span>
                       )}
                       <CellEdit col={c} value={r.cells[c.key] ?? null} people={people} canWrite={canWrite} onSave={(v) => save(r._id, c.key, v)} />
@@ -345,7 +346,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
                   ))}
                   {canWrite && (
                     <td className="px-1">
-                      <button className="btn-ghost h-7 w-7 px-0 opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => void run(removeRow({ rowId: r._id }))} aria-label="احذف الصف">
+                      <button className="btn-ghost h-7 w-7 px-0 opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => void run(removeRow({ rowId: r._id }))} aria-label={t("list.removeRow")}>
                         <Icon name="x" size={14} />
                       </button>
                     </td>
@@ -355,7 +356,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={list.columns.length + 1} className="px-3 py-6 text-center text-sm text-muted">
-                    {q ? "لا نتائج." : "لا صفوف بعد."}
+                    {t(q ? "list.noResults" : "list.noRows")}
                   </td>
                 </tr>
               )}
@@ -365,7 +366,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
       )}
       {canWrite && (
         <button className="btn-ghost mt-2 h-8" onClick={() => void run(addRow({ listId, ...(statusCol?.options?.[0] ? { cells: { [statusCol.key]: statusCol.options[0] } } : {}) }))}>
-          <Icon name="plus" size={14} /> صف جديد
+          <Icon name="plus" size={14} /> {t("list.newRow")}
         </button>
       )}
     </div>
@@ -389,15 +390,15 @@ function NewList({ spaceId, go, onCancel }: { spaceId: string; go: (p: string) =
   return (
     <div className="card mb-4 space-y-2 p-3">
       <div className="flex gap-2">
-        <input className="input h-9 min-w-0 flex-1" autoFocus value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && title.trim() && void submit()} placeholder="اسم القائمة: مهام اليوم، متابعة المتدربين…" aria-label="اسم القائمة" />
+        <input className="input h-9 min-w-0 flex-1" autoFocus value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && title.trim() && void submit()} placeholder={t("list.newPlaceholder")} aria-label={t("list.name")} />
         <button className="btn-primary h-9" disabled={!title.trim()} onClick={() => void submit()}>
-          أنشئ
+          {t("list.create")}
         </button>
         <button className="btn-ghost h-9" onClick={onCancel}>
-          إلغاء
+          {t("common.cancel")}
         </button>
       </div>
-      <p className="text-xs text-faint">تبدأ بأعمدة: المهمة، الحالة، الموعد. غيّرها من «الأعمدة». أو اطلبها من المساعد: «سوّ لي قائمة لمتابعة…».</p>
+      <p className="text-xs text-faint">{t("list.newHint")}</p>
       {error && <p className="alert-negative">{error}</p>}
     </div>
   );
@@ -416,7 +417,7 @@ function ListRows({ lists, spaceName }: { lists: (Summary & { spaceName?: string
               <span className="block truncate font-medium">{l.title}</span>
               <span className="meta block truncate">
                 {spaceName && l.spaceName ? `${l.spaceName} · ` : ""}
-                {l.rowCount} صف · {formatDate(l.updatedAt)}
+                {tn("count.rows", l.rowCount)} · {formatDate(l.updatedAt)}
               </span>
             </span>
           </a>
@@ -430,20 +431,20 @@ function ListRows({ lists, spaceName }: { lists: (Summary & { spaceName?: string
 export function SpaceLists({ spaceId, go }: { spaceId: string; go: (p: string) => void }) {
   const data = useQuery(api.lists.forSpace, { spaceId }) as { canWrite: boolean; lists: Summary[] } | undefined;
   const [adding, setAdding] = useState(false);
-  if (data === undefined) return <p className="text-sm text-muted">جارٍ التحميل…</p>;
+  if (data === undefined) return <p className="text-sm text-muted">{t("common.loading")}</p>;
   return (
     <div>
       {data.canWrite && !adding && (
         <div className="mb-4 flex">
           <button className="btn-secondary" onClick={() => setAdding(true)}>
-            <Icon name="plus" /> قائمة جديدة
+            <Icon name="plus" /> {t("list.new")}
           </button>
         </div>
       )}
       {adding && <NewList spaceId={spaceId} go={go} onCancel={() => setAdding(false)} />}
       {data.lists.length === 0 && !adding ? (
-        <EmptyState icon="table" title="لا قوائم بعد">
-          جداول حية يحدّثها الفريق ويتابعها: مهام، متابعة، حضور، خطة. أنشئ واحدة، أو اطلب من المساعد في محادثة هنا: «سوّ لي قائمة بـ…».
+        <EmptyState icon="table" title={t("list.empty.title")}>
+          {t("list.emptySpace.body")}
         </EmptyState>
       ) : (
         <ListRows lists={data.lists} />
@@ -460,13 +461,13 @@ export function ListsPage({ spaces, go }: { spaces: SpaceInfo[]; go: (p: string)
   return (
     <div className="mx-auto w-full max-w-[860px] px-4 py-6 lg:py-9">
       <PageHeader
-        title="القوائم"
-        subtitle="جداول حية تعدّلها مكانها ويحدّثها المساعد: مهامك، متابعاتك، وما يتابعه فريقك في كل مساحة."
+        title={t("list.lists")}
+        subtitle={t("list.page.sub")}
         actions={
           writable.length > 0 &&
           !spaceId && (
             <button className="btn-primary" onClick={() => setSpaceId(writable[0]!._id)}>
-              <Icon name="plus" /> قائمة جديدة
+              <Icon name="plus" /> {t("list.new")}
             </button>
           )
         }
@@ -475,11 +476,11 @@ export function ListsPage({ spaces, go }: { spaces: SpaceInfo[]; go: (p: string)
         <>
           {writable.length > 1 && (
             <label className="mb-2 flex items-center gap-2 text-sm">
-              <span className="text-muted">في:</span>
+              <span className="text-muted">{t("list.in")}</span>
               <select className="input h-8 w-auto" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
                 {writable.map((s) => (
                   <option key={s._id} value={s._id}>
-                    {s.kind === "personal" ? "مساحتي" : s.name}
+                    {s.kind === "personal" ? t("space.mine") : s.name}
                   </option>
                 ))}
               </select>
@@ -489,10 +490,10 @@ export function ListsPage({ spaces, go }: { spaces: SpaceInfo[]; go: (p: string)
         </>
       )}
       {lists === undefined ? (
-        <p className="text-sm text-muted">جارٍ التحميل…</p>
+        <p className="text-sm text-muted">{t("common.loading")}</p>
       ) : lists.length === 0 && !spaceId ? (
-        <EmptyState icon="table" title="لا قوائم بعد">
-          اطلب من المساعد «رتّب مهامي اليوم» أو «سوّ لي قائمة لمتابعة…» فيصنع قائمة تعدّلها وتعود إليها، أو أنشئ واحدة بنفسك.
+        <EmptyState icon="table" title={t("list.empty.title")}>
+          {t("list.empty.body")}
         </EmptyState>
       ) : (
         <ListRows lists={lists} spaceName />
