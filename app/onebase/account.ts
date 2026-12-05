@@ -5,6 +5,7 @@ import { mutation, query, type QueryCtx } from "./_generated/server";
 import { actorFor, getWorkspace, requireAdmin, requireUserId, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { uiLang } from "./schema";
+import type { Doc } from "./_generated/dataModel";
 
 export type Lang = "ar" | "en";
 
@@ -60,5 +61,43 @@ export const setWorkspaceLanguage = mutation({
     const me = await requireAdmin(ctx);
     await ctx.db.patch(me.workspace._id, { defaultLang: lang });
     await writeAudit(ctx, { userId: me.userId, action: "workspace.language", resourceType: "workspace", resourceId: me.workspace._id, detail: { defaultLang: lang } });
+  },
+});
+
+// ---------------------------------------------------------------- plans/20: the tool set
+
+export type ToolMode = "simple" | "full";
+
+/**
+ * Where a workspace that never chose starts. plans/20 step 6 moves it to "simple" only when the bench
+ * on the main model shows the general tools are not worse than today's named ones (bench/realtools,
+ * loop.py; the numbers are in plans/20's status line).
+ */
+export const DEFAULT_TOOL_MODE: ToolMode = "full";
+
+export function toolModeIn(ws: Doc<"workspaces"> | null | undefined): ToolMode {
+  return ws?.toolMode ?? DEFAULT_TOOL_MODE;
+}
+
+export async function toolModeOf(ctx: QueryCtx): Promise<ToolMode> {
+  return toolModeIn(await getWorkspace(ctx));
+}
+
+/** The assistants' tool set for the workspace (admin). */
+export const toolMode = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const ws = await getWorkspace(ctx);
+    return { mode: toolModeIn(ws), chosen: !!ws?.toolMode, default: DEFAULT_TOOL_MODE };
+  },
+});
+
+export const setToolMode = mutation({
+  args: { mode: v.union(v.literal("simple"), v.literal("full")) },
+  handler: async (ctx, { mode }) => {
+    const me = await requireAdmin(ctx);
+    await ctx.db.patch(me.workspace._id, { toolMode: mode });
+    await writeAudit(ctx, { userId: me.userId, action: "workspace.toolMode", resourceType: "workspace", resourceId: me.workspace._id, detail: { toolMode: mode } });
   },
 });

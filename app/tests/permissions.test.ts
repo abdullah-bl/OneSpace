@@ -26,6 +26,7 @@ import { DELEGATIONS_COVERED } from "./delegations.coverage";
 import { MADE_TOOLS_COVERED } from "./made-tools.coverage";
 import { LASTING_COVERED } from "./lasting-work.coverage";
 import { CONNECTOR_SIGNIN_COVERED } from "./connector-signin.coverage";
+import { GENERAL_TOOLS_COVERED } from "./general-tools.coverage";
 import { ACTORS, addFile, buildFixture, expectedAllowed, SPACES, type ActorKey, type Fixture, type Need, type SpaceKey } from "./fixture";
 
 let s: Server;
@@ -364,6 +365,7 @@ describe("workspace-level functions", () => {
       ...DELEGATIONS_COVERED, // checked in delegations.test.ts
       ...MADE_TOOLS_COVERED, // checked in made-tools.test.ts
       ...LASTING_COVERED, // checked in lasting-work.test.ts
+      ...GENERAL_TOOLS_COVERED, // checked in general-tools.test.ts
       ...CONNECTOR_SIGNIN_COVERED, // checked in connector-signin.test.ts
     ]);
     expect(publicFns.filter((n) => !covered.has(n))).toEqual([]);

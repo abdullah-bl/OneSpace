@@ -132,5 +132,12 @@ export type AppTool<Args = any> = {
    * proposed (publish_output: the app's version and grants). Its result is what «نفّذ» runs.
    */
   prepare?(t: ToolContext, args: Args): Promise<Args>;
+  /**
+   * plans/20: a general tool (tools/general.ts) names a path, not an id. Code resolves it to the
+   * existing tool that does the work and that tool's arguments (lib/paths.ts PATH_TABLE), before the
+   * call is classified, tiered, delegated or proposed; refused: the path or the operation can't be.
+   * Null: the general tool does it itself (a read of a list or an output, a memory correction).
+   */
+  lower?(t: ToolContext, args: Args): Promise<{ tool: string; args: Record<string, unknown> } | { refused: string } | null>;
   run(t: ToolContext, args: Args): Promise<ToolResult>;
 };

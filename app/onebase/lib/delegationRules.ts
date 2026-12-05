@@ -17,6 +17,8 @@
 //   - A turn started from outside content asks for anything without undo, even under an allow
 //     (unless the admin turned that off for the agent).
 
+import { generalSteps, isGeneral } from "./paths";
+
 export type Mode = "allow" | "ask" | "block";
 export const MODES: Mode[] = ["allow", "ask", "block"];
 
@@ -109,6 +111,9 @@ export function stepsOf(tool: string, args: unknown): Step[] | null {
     case "propose_record_set":
       return [{ action: "edit", thing: "record", undo: false }];
     default:
+      // plans/20: a general tool (write, edit, run, share…) by its path's kind and operation, read
+      // from the one table in lib/paths.ts (PATH_TABLE): the steps of the existing tool that does it.
+      if (isGeneral(tool)) return generalSteps(tool, args, stepsOf) as Step[] | null;
       return null;
   }
 }
