@@ -7,22 +7,22 @@ from html import escape
 
 L = {
     "en": dict(
-        aria="Diagram: OneSpace in the centre. People (employees, space managers, the administrator) sign in through your single sign-on. OneSpace reads today from your databases, internal systems with an API, MCP servers, and files uploaded to spaces; writing to those systems and email are coming soon. Below it, models run on your own GPU server or at a hosted provider.",
+        aria="Diagram: OneSpace in the centre. People (employees, space managers, the administrator) sign in through your single sign-on. OneSpace reads from and writes to your databases, internal systems with an API, and MCP servers, as far as the administrator allows; it reads files uploaded to spaces; email is coming soon. Below it, models run on your own GPU server or at a hosted provider.",
         people="People", rows=["Employees", "Space managers", "Administrator"], sso=["Sign in with your", "single sign-on"], sso1="Sign in with your single sign-on",
         center="OneSpace", lines=["Spaces, files, assistant", "Permissions checked in code", "Audit log of every action"],
         systems_t="Your systems",
         systems=[("Databases", "PostgreSQL, MySQL, SQLite"), ("Internal systems", "through their API (REST)"), ("MCP servers", "tools the admin allows"), ("Files and documents", "uploaded to spaces"), ("Email", "coming soon")],
         models_t="Models", models=[("Your own GPU server", "llama.cpp, vLLM, Ollama"), ("A hosted provider", "any OpenAI-compatible API")],
-        reads="reads today", writes="writes: coming soon", compat="OpenAI-compatible",
+        reads="reads", writes="writes, as the admin allows", on="works today", soon="coming soon", compat="OpenAI-compatible",
     ),
     "ar": dict(
-        aria="رسم: «مساحة» في الوسط. الأشخاص (الموظفون ومديرو المساحات والمسؤول) يدخلون بحساب الدخول الموحّد. تقرأ «مساحة» اليوم من قواعد البيانات، والأنظمة الداخلية عبر واجهتها، وخوادم MCP، والملفات المرفوعة إلى المساحات؛ والكتابة في هذه الأنظمة والبريد الإلكتروني قريباً. وتحتها النماذج: على خادمك بمعالج رسومي، أو لدى مزوّد مستضاف.",
+        aria="رسم: «مساحة» في الوسط. الأشخاص (الموظفون ومديرو المساحات والمسؤول) يدخلون بحساب الدخول الموحّد. تقرأ «مساحة» وتكتب في قواعد البيانات، والأنظمة الداخلية عبر واجهتها، وخوادم MCP، في حدود اللي يسمح فيه المسؤول؛ وتقرأ الملفات المرفوعة للمساحات؛ والبريد الإلكتروني قريباً. وتحتها النماذج: على خادمك بمعالج رسومي، أو لدى مزوّد مستضاف.",
         people="الأشخاص", rows=["الموظفون", "مديرو المساحات", "المسؤول"], sso=["الدخول بحساب", "الجهة الموحّد"], sso1="الدخول بالحساب الموحّد",
         center="مساحة", lines=["مساحات وملفات ومساعد", "الصلاحيات تُفحص في الكود", "سجل تدقيق لكل إجراء"],
         systems_t="أنظمتك",
         systems=[("قواعد البيانات", "PostgreSQL وMySQL وSQLite"), ("الأنظمة الداخلية", "عبر واجهتها (REST)"), ("خوادم MCP", "أدوات يسمح بها المسؤول"), ("الملفات والمستندات", "تُرفع إلى المساحات"), ("البريد الإلكتروني", "قريباً")],
         models_t="النماذج", models=[("خادمك بمعالج رسومي", "llama.cpp وvLLM وOllama"), ("مزوّد مستضاف", "أي واجهة متوافقة مع OpenAI")],
-        reads="يقرأ اليوم", writes="يكتب: قريباً", compat="متوافق مع OpenAI",
+        reads="يقرأ", writes="يكتب بإذن المسؤول", on="يشتغل اليوم", soon="قريباً", compat="متوافق مع OpenAI",
     ),
 }
 
@@ -66,9 +66,9 @@ class Svg:
 
 def legend(s, t, cx, y):
     s.path([(cx - 150, y), (cx - 110, y)], "dg-line")
-    s.text(cx - 100, y + 4, t["reads"], "dg-s", "start")
+    s.text(cx - 100, y + 4, t["on"], "dg-s", "start")
     s.path([(cx + 20, y), (cx + 60, y)], "dg-line dg-soon-line", color="g")
-    s.text(cx + 70, y + 4, t["writes"], "dg-s", "start")
+    s.text(cx + 70, y + 4, t["soon"], "dg-s", "start")
 
 
 def wide(t, rtl, pid):
@@ -101,10 +101,12 @@ def wide(t, rtl, pid):
         s.text(870, y + 25, name, "dg-t")
         s.text(870, y + 44, sub, "dg-s dg-warn" if soon else "dg-s")
         sy = attach[i]
-        if not soon:
-            s.path([(770, cy - 5), (622, sy - 5)], "dg-line")
-        if i != 3:
+        if soon:
             s.path([(620, sy + 5), (768, cy + 5)], "dg-line dg-soon-line", color="g")
+            continue
+        s.path([(770, cy - 5), (622, sy - 5)], "dg-line")
+        if i != 3:
+            s.path([(620, sy + 5), (768, cy + 5)], "dg-line")
     # models
     s.path([(470, 350), (392, 468)], "dg-line", start=True)
     s.path([(530, 350), (608, 468)], "dg-line", start=True)
@@ -142,9 +144,9 @@ def nbox(s, x, y, name, sub, cls, subcls="dg-s"):
 def narrow(t, rtl, pid):
     s = Svg(360, 790, rtl, pid)
     s.path([(30, 20), (62, 20)], "dg-line")
-    s.text(70, 24, t["reads"], "dg-s", "start")
+    s.text(70, 24, t["on"], "dg-s", "start")
     s.path([(180, 20), (212, 20)], "dg-line dg-soon-line", color="g")
-    s.text(220, 24, t["writes"], "dg-s", "start")
+    s.text(220, 24, t["soon"], "dg-s", "start")
     # people
     s.rect(16, 44, 328, 122, "dg-box", 12)
     s.text(180, 70, t["people"], "dg-h")
@@ -163,7 +165,7 @@ def narrow(t, rtl, pid):
     # to systems
     s.path([(166, 368), (166, 330)], "dg-line")
     s.text(156, 354, t["reads"], "dg-s", "end")
-    s.path([(194, 330), (194, 368)], "dg-line dg-soon-line", color="g")
+    s.path([(194, 330), (194, 368)], "dg-line")
     s.text(204, 354, t["writes"], "dg-s", "start")
     s.rect(16, 370, 328, 262, "dg-box", 12)
     s.text(180, 396, t["systems_t"], "dg-h")
