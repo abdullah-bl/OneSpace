@@ -15,6 +15,7 @@ import { findBrowser } from "../onebase/lib/browserTest";
 import { quizAppFiles } from "../onebase/apps";
 import { findColumn } from "../onebase/publications";
 import { makingRequest } from "../onebase/chat";
+import { plainText } from "../src/i18n/msg";
 
 // ---------------------------------------------------------------- pure parts
 
@@ -82,7 +83,7 @@ describe("files and the page bundle", () => {
       { results: { listId: "L1", write: "handler", read: "none", columns: ["c2"], sender: "c9" }, votes: { listId: "L2", write: "page", read: "aggregate" }, idle: { listId: "L2", write: "none", read: "none" } },
       new Map([["L1", { title: "نتائج", columns: [{ key: "c2", name: "الدرجة" }, { key: "c9", name: "المرسل" }] }], ["L2", { title: "تصويت", columns: [] }]]),
     );
-    expect(lines).toEqual(["«نتائج»: يضيف صفوفاً عبر منطق الخادم فقط (الأعمدة: الدرجة) · يسجّل في «المرسل» من أرسل إن كان مسجّل الدخول", "«تصويت»: يضيف صفوفاً من الصفحة، ويقرأ إحصاءات مجمّعة (أعداد ومتوسطات، دون صفوف)"]);
+    expect(lines.map(plainText)).toEqual(["«نتائج»: يضيف صفوفاً عبر منطق الخادم فقط (الأعمدة: الدرجة) · يسجّل في «المرسل» من أرسل إن كان مسجّل الدخول", "«تصويت»: يضيف صفوفاً من الصفحة، ويقرأ إحصاءات مجمّعة (أعداد ومتوسطات، دون صفوف)"]);
   });
 
   test("columns are found the way the model names them; making something new doesn't pre-search files", () => {

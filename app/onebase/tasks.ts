@@ -27,7 +27,7 @@ import { replyArrived } from "./lasting";
 import { waitShape } from "./lib/waiting";
 import { writeAudit } from "./audit";
 import { notify, type NotifyKind } from "./notifications";
-import { arabic, msg, type Msg } from "./lib/say";
+import { arabic, keyed, msg, type Msg } from "./lib/say";
 import { taskLinkType, taskPriority, taskStatus } from "./schema";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -41,14 +41,14 @@ const MAX_ASSIGNEES = 20;
 
 function cleanTitle(title: string) {
   const t = title.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, TITLE_MAX);
-  if (!t) throw new OneBaseError("عنوان المهمة فارغ");
+  if (!t) throw new OneBaseError(keyed(msg("srv.tasks.emptyTitle")));
   return t;
 }
 
 function cleanBody(body: string | undefined, max = BODY_MAX) {
   if (body === undefined) return undefined;
   const b = body.trim();
-  if (b.length > max) throw new OneBaseError("النص أطول من المسموح");
+  if (b.length > max) throw new OneBaseError(keyed(msg("srv.tasks.textTooLong")));
   return b || undefined;
 }
 
@@ -188,10 +188,10 @@ const who = (me: Actor) => me.user.name ?? me.user.email ?? "";
  */
 async function requireAssignable(ctx: MutationCtx, space: Doc<"spaces">, args: { assigneeIds?: Id<"users">[]; assigneeId?: Id<"users"> }) {
   const ids = [...new Set([...(args.assigneeIds ?? []), ...(args.assigneeId ? [args.assigneeId] : [])])];
-  if (ids.length === 0) throw new OneBaseError("اختر مسؤولاً واحداً على الأقل");
-  if (ids.length > MAX_ASSIGNEES) throw new OneBaseError(`لا تُسند المهمة لأكثر من ${MAX_ASSIGNEES} شخصاً`);
+  if (ids.length === 0) throw new OneBaseError(keyed(msg("srv.tasks.pickAssignee")));
+  if (ids.length > MAX_ASSIGNEES) throw new OneBaseError(keyed(msg("srv.tasks.tooManyAssignees", { n: MAX_ASSIGNEES })));
   for (const id of ids) {
-    if (!canBeAssignee(await currentSpaceRole(ctx, id, space))) throw new OneBaseError("لا تُسند المهمة إلا لمدير أو عضو في المساحة نفسها");
+    if (!canBeAssignee(await currentSpaceRole(ctx, id, space))) throw new OneBaseError(keyed(msg("srv.tasks.assigneeNotMember")));
   }
   return ids;
 }
@@ -344,7 +344,7 @@ type CreateArgs = { spaceId: Id<"spaces">; title: string; body?: string; assigne
 /** A shared space a member agent writes in (member role), for a task it hands to another agent. */
 async function agentSpace(ctx: Ctx, me: Actor, spaceId: Id<"spaces"> | string) {
   const access = await assertTaskCan(ctx, me.userId, spaceId, "view");
-  if (!roleAllows(access.role, "write")) throw new OneBaseError("لا يسند الوكيل مهمة إلا في مساحة هو عضو فيها");
+  if (!roleAllows(access.role, "write")) throw new OneBaseError(keyed(msg("srv.tasks.agentNotMember")));
   return access;
 }
 
@@ -355,10 +355,10 @@ async function agentSpace(ctx: Ctx, me: Actor, spaceId: Id<"spaces"> | string) {
  */
 async function requireAgentHandoff(ctx: Ctx, me: Actor, space: Doc<"spaces">, assigneeIds: Id<"users">[]) {
   for (const id of assigneeIds) {
-    if (id === me.userId) throw new OneBaseError("لا يسند الوكيل مهمة إلى نفسه");
-    if (!isAgentUser(await ctx.db.get(id)) || !(await memberAgentOf(ctx, id))) throw new OneBaseError(`يسند الوكيل المهام إلى وكلاء أعضاء في «${space.name}» فقط؛ لسؤال شخص استخدم ask_person`);
+    if (id === me.userId) throw new OneBaseError(keyed(msg("srv.tasks.agentSelf")));
+    if (!isAgentUser(await ctx.db.get(id)) || !(await memberAgentOf(ctx, id))) throw new OneBaseError(keyed(msg("srv.tasks.agentOnlyAgents", { space: space.name })));
   }
-  if ((await workDepth(ctx, me.userId)) >= MAX_DEPTH) throw new OneBaseError(`بلغت سلسلة العمل بين الوكلاء حدّها (${MAX_DEPTH})؛ أبلغ المسؤول بدل إسناد مهمة جديدة`);
+  if ((await workDepth(ctx, me.userId)) >= MAX_DEPTH) throw new OneBaseError(keyed(msg("srv.tasks.chainLimit", { n: MAX_DEPTH })));
 }
 
 /** A new task in a shared space, by its manager (the screen and the create_task tool). */
@@ -463,7 +463,7 @@ async function setStatusAs(ctx: MutationCtx, me: Actor, { taskId, status }: { ta
     if (task.status === status) return;
     if (!nextStatuses(task.status, isAssignee, canManage).includes(status)) {
       if (!canManage && !isAssignee) throw new Denied();
-      throw new OneBaseError("لا يمكنك نقل المهمة إلى هذه الحالة");
+      throw new OneBaseError(keyed(msg("srv.tasks.cantMove")));
     }
     const now = Date.now();
     await ctx.db.patch(task._id, { status, updatedAt: now, closedAt: status === "done" ? now : undefined, ...(status === "done" ? { waiting: undefined, waitOn: undefined, waitUntil: undefined } : {}) });
@@ -484,7 +484,7 @@ async function setStatusAs(ctx: MutationCtx, me: Actor, { taskId, status }: { ta
 async function requireAttach(ctx: MutationCtx, me: Actor, taskId: string) {
   const access = await taskAccess(ctx, me, taskId);
   if (!access.isAssignee && !access.canManage) throw new Denied();
-  if (access.task.status === "done") throw new OneBaseError("المهمة مغلقة؛ يعيد المدير فتحها أولاً");
+  if (access.task.status === "done") throw new OneBaseError(keyed(msg("srv.tasks.closed")));
   return access;
 }
 
@@ -501,7 +501,7 @@ async function addLinkAs(ctx: MutationCtx, me: Actor, { taskId, type, id }: { ta
     // Another space's file gets exactly the answer a missing one gets: nothing to probe.
     if (!target || target.spaceId !== task.spaceId) throw new Denied();
     if (task.links.some((l) => l.type === type && l.id === id)) return;
-    if (task.links.length >= 100) throw new OneBaseError("عدد المرفقات أكثر من المسموح");
+    if (task.links.length >= 100) throw new OneBaseError(keyed(msg("srv.tasks.tooManyLinks")));
     await ctx.db.patch(task._id, { links: [...task.links, { type, id, addedBy: me.userId, addedAt: Date.now() }], updatedAt: Date.now() });
   }
 }
@@ -525,7 +525,7 @@ export const setThread = mutation({
     const me = await requireActive(ctx);
     const { task, canManage, isAssignee } = await taskAccess(ctx, me, taskId);
     if (!canManage && !isAssignee) throw new Denied();
-    if (threadId !== null && (!threadId.trim() || threadId.length > 200)) throw new OneBaseError("معرّف المحادثة غير صالح");
+    if (threadId !== null && (!threadId.trim() || threadId.length > 200)) throw new OneBaseError(keyed(msg("srv.tasks.badThread")));
     await ctx.db.patch(task._id, { threadId: threadId ?? undefined, updatedAt: Date.now() });
   },
 });
@@ -541,8 +541,8 @@ async function commentAs(ctx: MutationCtx, me: Actor, { taskId, body, mentions }
   {
     const { task, space } = await taskAccess(ctx, me, taskId, "comment");
     const text = cleanBody(body, COMMENT_MAX);
-    if (!text) throw new OneBaseError("التعليق فارغ");
-    if ((mentions?.length ?? 0) > 20) throw new OneBaseError("إشارات كثيرة في تعليق واحد");
+    if (!text) throw new OneBaseError(keyed(msg("srv.tasks.emptyComment")));
+    if ((mentions?.length ?? 0) > 20) throw new OneBaseError(keyed(msg("srv.tasks.tooManyMentions")));
     const now = Date.now();
     const id = await ctx.db.insert("taskComments", { taskId: task._id, authorId: me.userId, body: text, createdAt: now });
     const preview = text.length > 140 ? text.slice(0, 140) + "…" : text;
@@ -595,16 +595,18 @@ const norm = (x: string) =>
     .toLowerCase();
 
 /** One item by id, exact name, then a unique partial name; otherwise what to choose from. */
-function pickOne<T>(items: T[], want: string, id: (t: T) => string, name: (t: T) => string, what: string): T {
+function pickOne<T>(items: T[], want: string, id: (t: T) => string, name: (t: T) => string, what: Msg): T {
   const w = norm(want);
   const hit = items.find((t) => id(t) === want.trim()) ?? items.find((t) => norm(name(t)) === w);
   if (hit) return hit;
   const partial = w.length >= 2 ? items.filter((t) => norm(name(t)).includes(w) || w.includes(norm(name(t)))) : [];
   if (partial.length === 1) return partial[0]!;
-  const list = (xs: T[]) => xs.slice(0, 8).map((t) => `«${name(t)}»`).join("، ");
-  if (partial.length > 1) throw new OneBaseError(`«${want}» يطابق أكثر من ${what}: ${list(partial)}. حدّد واحداً`);
-  throw new OneBaseError(items.length ? `لا يوجد ${what} باسم «${want}». الموجود: ${list(items)}` : `لا يوجد ${what} متاح`);
+  const list = (xs: T[]) => xs.slice(0, 8).map((t) => quoted(name(t)));
+  if (partial.length > 1) throw new OneBaseError(keyed(msg("srv.tasks.pickMany", { want, what, list: list(partial) })));
+  throw new OneBaseError(keyed(items.length ? msg("srv.tasks.pickNone", { what, want, list: list(items) }) : msg("srv.tasks.pickEmpty", { what })));
 }
+
+const quoted = (name: string) => msg("srv.tasks.quoted", { name });
 
 const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 const STATUSES = ["new", "inProgress", "review", "done"] as const;
@@ -614,9 +616,9 @@ function parseDue(d: unknown): number | null | undefined {
   if (d === undefined || d === "") return undefined;
   if (d === null) return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d).trim());
-  if (!m) throw new OneBaseError("الموعد: التاريخ بصيغة YYYY-MM-DD");
+  if (!m) throw new OneBaseError(keyed(msg("srv.tasks.dueFormat")));
   const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 9);
-  if (Number.isNaN(t)) throw new OneBaseError("الموعد: التاريخ غير صالح");
+  if (Number.isNaN(t)) throw new OneBaseError(keyed(msg("srv.tasks.dueInvalid")));
   return t;
 }
 
@@ -634,11 +636,11 @@ async function assignable(ctx: Ctx, space: Doc<"spaces">) {
 
 async function peopleIn(ctx: Ctx, space: Doc<"spaces">, names: unknown): Promise<{ userId: Id<"users">; name: string }[]> {
   const want = (Array.isArray(names) ? names : [names]).map((x) => String(x ?? "").trim()).filter(Boolean);
-  if (!want.length) throw new OneBaseError("اذكر اسم مسؤول واحد على الأقل");
+  if (!want.length) throw new OneBaseError(keyed(msg("srv.tasks.nameAssignee")));
   const pool = await assignable(ctx, space);
   const out = new Map<string, { userId: Id<"users">; name: string }>();
   for (const w of want) {
-    const p = pickOne(pool, w, (x) => x.userId, (x) => x.name, `عضو في «${space.name}»`);
+    const p = pickOne(pool, w, (x) => x.userId, (x) => x.name, msg("srv.tasks.what.member", { space: space.name }));
     out.set(p.userId, p);
   }
   return [...out.values()];
@@ -703,7 +705,7 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 // plans/22: a card's lines are keyed and worded in the reader's language; names stay as written.
 const statusMsg = (s: Status) => msg(`taskLine.status.${s}`);
 const priorityMsg = (p: Doc<"tasks">["priority"]) => msg(`taskLine.priority.${p}`);
-const names = (people: { name: string }[]) => people.map((p) => p.name).join("، ");
+const names = (people: { name: string }[]) => people.map((p) => p.name);
 
 /**
  * What a create_task / update_task call would do, checked as the person: names resolved, rights
@@ -716,14 +718,14 @@ export async function checkTaskCall(ctx: Ctx, c: ToolCall): Promise<TaskPlan> {
   if (c.tool === "create_task") {
     const agent = isAgentUser(me.user);
     const spaces = agent ? await agentSpaces(ctx, me, c.scopeSpaceIds) : await managedSpaces(ctx, me, c.scopeSpaceIds);
-    if (!spaces.length) throw new OneBaseError(agent ? "لست عضواً في مساحة مشتركة هنا تسند فيها مهمة" : "لا تدير أي مساحة مشتركة هنا؛ المهام ينشئها ويسندها مدير المساحة");
+    if (!spaces.length) throw new OneBaseError(keyed(msg(agent ? "srv.tasks.agentNoSpace" : "srv.tasks.noManagedSpace")));
     const space = a.space
-      ? pickOne(spaces, String(a.space), (x) => x._id, (x) => x.name, "مساحة تديرها")
+      ? pickOne(spaces, String(a.space), (x) => x._id, (x) => x.name, msg("srv.tasks.what.managedSpace"))
       : spaces.find((x) => x._id === c.chatSpaceId) ?? (spaces.length === 1 ? spaces[0]! : null);
-    if (!space) throw new OneBaseError(`في أي مساحة؟ اذكر space، من التي تديرها: ${spaces.map((x) => `«${x.name}»`).join("، ")}`);
+    if (!space) throw new OneBaseError(keyed(msg("srv.tasks.whichSpace", { spaces: spaces.map((x) => quoted(x.name)) })));
     const title = cleanTitle(String(a.title ?? ""));
     const people = await peopleIn(ctx, space, a.assignees);
-    if (people.length > MAX_ASSIGNEES) throw new OneBaseError(`لا تُسند المهمة لأكثر من ${MAX_ASSIGNEES} شخصاً`);
+    if (people.length > MAX_ASSIGNEES) throw new OneBaseError(keyed(msg("srv.tasks.tooManyAssignees", { n: MAX_ASSIGNEES })));
     if (agent) await requireAgentHandoff(ctx, me, space, people.map((p) => p.userId));
     const due = parseDue(a.due) ?? undefined;
     const priority = PRIORITIES.includes(a.priority) ? (a.priority as Doc<"tasks">["priority"]) : "normal";
@@ -732,54 +734,55 @@ export async function checkTaskCall(ctx: Ctx, c: ToolCall): Promise<TaskPlan> {
   }
   if (c.tool === "update_task") {
     const tasks = await visibleTasks(ctx, me, c.scopeSpaceIds);
-    const hit = pickOne(tasks, String(a.task ?? ""), (x) => x.task._id, (x) => x.task.title, "مهمة تراها");
+    const hit = pickOne(tasks, String(a.task ?? ""), (x) => x.task._id, (x) => x.task.title, msg("srv.tasks.what.visibleTask"));
     const { task, space, canManage, isAssignee, role } = await taskAccess(ctx, me, hit.task._id);
     const lines: Msg[] = [msg("taskLine.task", { title: task.title, status: statusMsg(task.status) })];
     const plan: Extract<TaskPlan, { kind: "update" }> = { kind: "update", space, task, attach: [], lines };
-    const manageOnly = (what: string) => {
-      if (!canManage) throw new OneBaseError(`${what} لمدير المساحة فقط`);
+    const manageOnly = (what: "assign" | "due" | "priority") => {
+      if (!canManage) throw new OneBaseError(keyed(msg("srv.tasks.managerOnly", { what: msg(`srv.tasks.do.${what}`) })));
     };
     if (a.status !== undefined && a.status !== task.status) {
-      if (!STATUSES.includes(a.status)) throw new OneBaseError(`الحالة واحدة من: ${STATUSES.join("، ")}`);
+      if (!STATUSES.includes(a.status)) throw new OneBaseError(keyed(msg("srv.tasks.statusOneOf", { list: [...STATUSES] })));
       const allowed = nextStatuses(task.status, isAssignee, canManage);
-      if (!allowed.includes(a.status)) throw new OneBaseError(allowed.length ? `من «${STATUS_AR[task.status]}» تنتقل فقط إلى: ${allowed.map((x) => `${x} (${STATUS_AR[x]})`).join("، ")}` : "لا تملك تغيير حالة هذه المهمة");
+      if (!allowed.includes(a.status))
+        throw new OneBaseError(keyed(allowed.length ? msg("srv.tasks.statusOnlyTo", { from: statusMsg(task.status), list: allowed.map((x) => msg("srv.tasks.statusOption", { id: x, label: statusMsg(x) })) }) : msg("srv.tasks.cantChangeStatus")));
       plan.status = a.status;
       lines.push(msg("taskLine.status", { from: statusMsg(task.status), to: statusMsg(a.status as Status) }));
     }
     if (a.assignees !== undefined) {
-      manageOnly("إسناد المهمة");
+      manageOnly("assign");
       plan.people = await peopleIn(ctx, space, a.assignees);
       lines.push(msg("taskLine.assignees", { people: names(plan.people) }));
     }
     if (a.due !== undefined) {
-      manageOnly("تغيير الموعد");
+      manageOnly("due");
       plan.due = parseDue(a.due) ?? null;
       lines.push(plan.due ? msg("taskLine.due", { due: day(plan.due) }) : msg("taskLine.noDue"));
     }
     if (a.priority !== undefined) {
-      manageOnly("تغيير الأولوية");
-      if (!PRIORITIES.includes(a.priority)) throw new OneBaseError(`الأولوية واحدة من: ${PRIORITIES.join("، ")}`);
+      manageOnly("priority");
+      if (!PRIORITIES.includes(a.priority)) throw new OneBaseError(keyed(msg("srv.tasks.priorityOneOf", { list: [...PRIORITIES] })));
       plan.priority = a.priority;
       lines.push(msg("taskLine.priority", { priority: priorityMsg(a.priority as Doc<"tasks">["priority"]) }));
     }
     if (a.comment !== undefined && String(a.comment).trim()) {
-      if (!taskRoleAllows(role, "comment")) throw new OneBaseError("دورك في المساحة لا يسمح بالتعليق");
+      if (!taskRoleAllows(role, "comment")) throw new OneBaseError(keyed(msg("srv.tasks.cantComment")));
       plan.comment = cleanBody(String(a.comment), COMMENT_MAX);
       lines.push(msg("taskLine.comment", { text: plan.comment!.slice(0, 200) }));
     }
     for (const l of Array.isArray(a.attach) ? a.attach : []) {
-      if (!isAssignee && !canManage) throw new OneBaseError("يرفق المسؤول عن المهمة أو مدير المساحة فقط");
-      if (task.status === "done") throw new OneBaseError("المهمة مغلقة؛ يعيد المدير فتحها أولاً");
+      if (!isAssignee && !canManage) throw new OneBaseError(keyed(msg("srv.tasks.attachWho")));
+      if (task.status === "done") throw new OneBaseError(keyed(msg("srv.tasks.closed")));
       const type: LinkType = l?.type === "file" ? "file" : "artifact";
       const target = await linkTarget(ctx, type, String(l?.id ?? ""));
-      if (!target || target.spaceId !== task.spaceId) throw new OneBaseError(`المرفق غير موجود في «${space.name}»؛ يُرفق ما في مساحة المهمة نفسها فقط`);
+      if (!target || target.spaceId !== task.spaceId) throw new OneBaseError(keyed(msg("srv.tasks.attachNotHere", { space: space.name })));
       plan.attach.push({ type, id: String(l.id), name: target.name });
       lines.push(msg("taskLine.attach", { name: target.name }));
     }
-    if (lines.length === 1) throw new OneBaseError("لم يُطلب أي تغيير: أرسل status أو comment أو assignees أو due أو priority أو attach");
+    if (lines.length === 1) throw new OneBaseError(keyed(msg("srv.tasks.noChange")));
     return plan;
   }
-  throw new OneBaseError("أداة مهام غير معروفة");
+  throw new OneBaseError(keyed(msg("srv.tasks.unknownTool")));
 }
 
 const toolCallArgs = { userId: v.id("users"), tool: v.string(), args: v.any(), scopeSpaceIds: v.array(v.string()), chatSpaceId: v.optional(v.union(v.string(), v.null())) };
@@ -792,7 +795,7 @@ export const describeForTool = internalQuery({
       const p = await checkTaskCall(ctx, c);
       return { title: p.kind === "create" ? p.title : p.task.title, lines: p.lines.map(arabic), linesMsg: p.lines };
     } catch (e) {
-      return { error: e instanceof OneBaseError ? e.message : "تعذّر التحقق" };
+      return { error: e instanceof OneBaseError ? e.message : keyed(msg("srv.tasks.checkFailed")) };
     }
   },
 });
@@ -800,34 +803,34 @@ export const describeForTool = internalQuery({
 /** Runs a confirmed call: checked again as the person, then the screens' own functions. All or nothing. */
 export const runForTool = internalMutation({
   args: toolCallArgs,
-  handler: async (ctx, c): Promise<{ taskId: string; title: string; spaceId: string; spaceName: string; done: string[] }> => {
+  handler: async (ctx, c): Promise<{ taskId: string; title: string; spaceId: string; spaceName: string; done: Msg[] }> => {
     const me = await actorFor(ctx, c.userId);
     if (!me) throw new Denied();
     const p = await checkTaskCall(ctx, c);
     if (p.kind === "create") {
       const taskId = await createAs(ctx, me, { spaceId: p.space._id, title: p.title, body: p.body, assigneeIds: p.people.map((x) => x.userId), due: p.due, priority: p.priority });
-      return { taskId, title: p.title, spaceId: p.space._id, spaceName: p.space.name, done: [`أُنشئت وأُسندت إلى ${p.people.map((x) => x.name).join("، ")}`] };
+      return { taskId, title: p.title, spaceId: p.space._id, spaceName: p.space.name, done: [msg("srv.tasks.done.created", { people: names(p.people) })] };
     }
-    const done: string[] = [];
+    const done: Msg[] = [];
     const id = p.task._id;
     if (p.people) {
       await assignAs(ctx, me, { taskId: id, assigneeIds: p.people.map((x) => x.userId) });
-      done.push(`أُسندت إلى ${p.people.map((x) => x.name).join("، ")}`);
+      done.push(msg("srv.tasks.done.assigned", { people: names(p.people) }));
     }
     if (p.due !== undefined || p.priority !== undefined) {
       await updateAs(ctx, me, { taskId: id, ...(p.due !== undefined ? { due: p.due } : {}), ...(p.priority ? { priority: p.priority } : {}) });
-      done.push("حُدّثت التفاصيل");
+      done.push(msg("srv.tasks.done.details"));
     }
     for (const l of p.attach) await addLinkAs(ctx, me, { taskId: id, type: l.type, id: l.id });
-    if (p.attach.length) done.push(`أُرفق ${p.attach.map((l) => `«${l.name}»`).join("، ")}`);
+    if (p.attach.length) done.push(msg("srv.tasks.done.attached", { names: p.attach.map((l) => quoted(l.name)) }));
     if (p.comment) {
       await commentAs(ctx, me, { taskId: id, body: p.comment });
-      done.push("أُضيف التعليق");
+      done.push(msg("srv.tasks.done.commented"));
     }
     // Last: a status change may close the task, after which nothing can be attached.
     if (p.status) {
       await setStatusAs(ctx, me, { taskId: id, status: p.status });
-      done.push(`الحالة الآن «${STATUS_AR[p.status]}»`);
+      done.push(msg("srv.tasks.done.status", { status: statusMsg(p.status) }));
     }
     return { taskId: id, title: p.task.title, spaceId: p.space._id, spaceName: p.space.name, done };
   },

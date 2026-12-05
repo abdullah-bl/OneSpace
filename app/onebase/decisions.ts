@@ -15,6 +15,7 @@ import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { decide, primeAi, type ChatMsg, type DecisionLog, type TypedAsk, type TypedQuestion, type UsageTrack } from "./ai";
 import { SHEET_NOTE } from "./lib/extract";
+import { keyed, msg } from "./lib/say";
 
 type Track = Omit<UsageTrack, "purpose">;
 
@@ -459,7 +460,7 @@ const GUARD_SKILL_FILES = 6;
 
 /** Where in an imported skill a steering sentence was found; [] when none (or no decision). */
 export async function guardSkill(instructions: string, files: { name: string; content: string }[], track?: Track): Promise<{ where: string; quote: string }[]> {
-  const texts = [{ where: "التعليمات", text: instructions }, ...files.slice(0, GUARD_SKILL_FILES).map((f) => ({ where: f.name, text: f.content }))];
+  const texts = [{ where: keyed(msg("srv.decisions.instructions")), text: instructions }, ...files.slice(0, GUARD_SKILL_FILES).map((f) => ({ where: f.name, text: f.content }))];
   const out = await Promise.all(texts.map(async (t) => ({ where: t.where, r: await guardText(t.text, "skill", track ? { track } : {}) })));
   return out.filter((x) => x.r?.steering).map((x) => ({ where: x.where, quote: x.r!.quote }));
 }

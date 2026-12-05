@@ -73,9 +73,9 @@ export const discover = action({
     try {
       url = new URL(a.url.trim());
     } catch {
-      throw new OneBaseError("عنوان غير صالح");
+      throw new OneBaseError(keyed(msg("srv.dataSources.badUrl")));
     }
-    if (!["http:", "https:"].includes(url.protocol)) throw new OneBaseError("يبدأ العنوان بـ https:// أو http://");
+    if (!["http:", "https:"].includes(url.protocol)) throw new OneBaseError(keyed(msg("srv.dataSources.urlStarts", { a: "https://", b: "http://" })));
     const d = await discoverMcp(url.toString());
     if (!d) return { found: false };
     let client: { clientId: string; clientSecret?: string } | null = null;
@@ -96,7 +96,7 @@ export const assertAdmin = internalQuery({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }) => {
     const actor = await actorFor(ctx, userId);
-    if (actor?.role !== "admin") throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+    if (actor?.role !== "admin") throw new OneBaseError(keyed(msg("refuse.adminOnly")));
   },
 });
 
@@ -111,7 +111,7 @@ export const agents = query({
       if (!a.userId) continue;
       const acct = await ctx.db.query("connectorAccounts").withIndex("by_source_user", (q) => q.eq("sourceId", d._id).eq("userId", a.userId!)).unique();
       const canUse = (await sourcesFor(ctx, a.userId)).some((x) => x._id === d._id);
-      out.push({ userId: a.userId, name: a.live?.name ?? a.draft?.name ?? "وكيل", connected: !!acct, connectedAt: acct?.createdAt ?? null, canUse });
+      out.push({ userId: a.userId, name: a.live?.name ?? a.draft?.name ?? keyed(msg("kind.agent")), connected: !!acct, connectedAt: acct?.createdAt ?? null, canUse });
     }
     return out;
   },

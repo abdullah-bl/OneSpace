@@ -7,6 +7,7 @@
 
 import { internal } from "../_generated/api";
 import type { AppTool, ToolContext, ToolResult } from "./types";
+import { keyed, msg, plainText, textMsg } from "../lib/say";
 
 export const notify_colleague: AppTool<{ people: string[]; message: string }> = {
   name: "notify_colleague",
@@ -26,15 +27,15 @@ export const notify_colleague: AppTool<{ people: string[]; message: string }> = 
     },
   },
   async run(t: ToolContext, a): Promise<ToolResult> {
-    if (!t.threadId || !t.sharedSpaceId) return { failed: true, content: "الإرسال للزملاء متاح في المحادثات المشتركة فقط.", display: "الإرسال للزملاء متاح في المحادثات المشتركة فقط." };
+    if (!t.threadId || !t.sharedSpaceId) return { failed: true, content: "الإرسال للزملاء متاح في المحادثات المشتركة فقط.", display: keyed(msg("srv.notifyColleague.sharedOnly")) };
     const r = await t.ctx.runMutation(internal.chat.notifyFromTool, {
       userId: t.userId,
       threadId: t.threadId,
       people: (Array.isArray(a?.people) ? a.people : []).map((p) => String(p).slice(0, 120)).slice(0, 5),
       message: String(a?.message ?? "").slice(0, 2000),
     });
-    if (!r.ok) return { failed: true, content: `لم تُرسل: ${r.error}`, display: `لم تُرسل: ${r.error}` };
+    if (!r.ok) return { failed: true, content: `لم تُرسل: ${plainText(r.error)}`, display: keyed(msg("srv.notifyColleague.notSent", { error: textMsg(r.error) })) };
     const to = r.names.join("، ");
-    return { content: `أُرسلت الرسالة إلى ${to} في هذه المحادثة، ووصلهم إشعار. لا تكرّر نصها في إجابتك.`, display: `أُرسلت إلى ${to}`, undo: { withdrawMessages: [r.messageId] } };
+    return { content: `أُرسلت الرسالة إلى ${to} في هذه المحادثة، ووصلهم إشعار. لا تكرّر نصها في إجابتك.`, display: keyed(msg("srv.notifyColleague.sent", { names: r.names })), undo: { withdrawMessages: [r.messageId] } };
   },
 };

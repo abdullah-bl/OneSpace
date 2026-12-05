@@ -8,6 +8,7 @@ import { Server, must } from "./harness";
 import { buildFixture, type Fixture } from "./fixture";
 import { aiEnv, OCR_TEXT, startFakeAI, type FakeAI } from "./fake-ai";
 import { addBytes, ask, docx, newThread, pdf, waitIngest, xlsx } from "./rag-helpers";
+import { plainText } from "../src/i18n/msg";
 
 let ai: FakeAI;
 let s: Server;
@@ -32,7 +33,8 @@ describe("ingestion: every type gets a visible status and lands in the index", (
     const first = must(await s.call("query", "ingest:statuses", { spaceId: f.spaces.S_every }, tok("rdr"))).find((x: any) => x.fileId === id);
     expect(["pending", "processing", "ready"]).toContain(first.state);
     const st = await waitIngest(s, tok("mgr"), f.spaces.S_every, id);
-    expect(st).toMatchObject({ state: "ready", label: "جاهز", kind: "text", chunks: 1, ocr: false });
+    expect(st).toMatchObject({ state: "ready", kind: "text", chunks: 1, ocr: false });
+    expect(plainText(st.label)).toBe("جاهز");
     const t = await newThread(s, tok("rdr"));
     const a = await ask(s, tok("rdr"), t, "كم يوماً يجوز العمل عن بعد TEXTKEY-1001؟");
     const c = a.citations.find((c: any) => c.fileId === id);
@@ -94,7 +96,8 @@ describe("ingestion: every type gets a visible status and lands in the index", (
     const id = await addBytes(s, tok("mgr"), f.spaces.S_every, "archive-scan.pdf", bytes, "application/pdf");
     const st = await waitIngest(s, tok("mgr"), f.spaces.S_every, id);
     // 7 scanned pages, limit 5: read in 3 batches (2+2+1), the rest noted on the file.
-    expect(st).toMatchObject({ state: "ready", kind: "pdf", ocr: true, pages: 8, note: "قُرئت أول 5 صفحة ممسوحة فقط", ocrProgress: null });
+    expect(st).toMatchObject({ state: "ready", kind: "pdf", ocr: true, pages: 8, ocrProgress: null });
+    expect(plainText(st.note)).toBe("قُرئت أول 5 صفحة ممسوحة فقط");
     expect(images() - before).toBe(5);
     const t = await newThread(s, tok("out"));
     const a = await ask(s, tok("out"), t, "OCRWORD-4471 لائحة الأرشفة");
@@ -123,7 +126,9 @@ describe("ingestion: every type gets a visible status and lands in the index", (
 
   test("an unsupported type is shown as not indexable", async () => {
     const id = await addBytes(s, tok("mgr"), f.spaces.S_plain, "archive.zip", new Uint8Array([80, 75, 5, 6, ...new Array(18).fill(0)]), "application/zip");
-    expect(await waitIngest(s, tok("mgr"), f.spaces.S_plain, id)).toMatchObject({ state: "skipped", label: "لا يُفهرس" });
+    const st = await waitIngest(s, tok("mgr"), f.spaces.S_plain, id);
+    expect(st).toMatchObject({ state: "skipped" });
+    expect(plainText(st.label)).toBe("لا يُفهرس");
   });
 
   test("a failed ingest can be retried by a writer of the space", async () => {

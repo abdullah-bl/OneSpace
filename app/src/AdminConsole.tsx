@@ -8,7 +8,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, type SpaceInfo } from "./lib";
 import { Icon, type IconName } from "./icons";
 import { ask, tell } from "./ui";
-import { t as tt, tn, type Key } from "./i18n";
+import { say, t as tt, tn, type Key } from "./i18n";
 import { SpacesAdmin, UsersAdmin } from "./AdminView";
 import { AgentsView } from "./AgentsView";
 import { LevelsView } from "./LevelsView";
@@ -255,7 +255,7 @@ function UsagePanel({ u, days, setDays }: { u: Usage | undefined; days: number; 
               <p className="border-b border-rule px-4 py-2.5 text-xs font-medium text-muted">{tt("adminConsole.usage.byModel")}</p>
               <ul>
                 {u.byModel.map((m) => (
-                  <Share key={m.model} label={<span dir="ltr">{m.model.split("/").pop()}</span>} sub={m.provider} value={tokensOf(m)} of={total} right={`${compact(tokensOf(m))} · ${tn("adminConsole.calls", m.calls)}`} />
+                  <Share key={m.model} label={<span dir="ltr">{m.model.split("/").pop()}</span>} sub={say(m.provider)} value={tokensOf(m)} of={total} right={`${compact(tokensOf(m))} · ${tn("adminConsole.calls", m.calls)}`} />
                 ))}
               </ul>
             </div>

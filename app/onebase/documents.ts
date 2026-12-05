@@ -22,6 +22,7 @@ import { sha256Hex } from "./recordSources";
 import { loadTemplate, loadVersion, reservedValues } from "./templates";
 import { isoDate, parseLayout, renderPdf, type RenderInput } from "./pdf";
 import { DocxError, docxToPdf, fillDocx } from "./lib/docxTemplate";
+import { keyed, msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 const TICKET_TTL_MS = 60_000;
@@ -64,14 +65,14 @@ export async function requestDocument(ctx: MutationCtx, actor: Actor, templateId
   const t = await loadTemplate(ctx, templateId);
   await assertCan(ctx, actor.userId, t.spaceId, "write");
   if (opts.scope && !opts.scope.has(t.spaceId)) throw new Denied();
-  if (!t.approvedVersion) throw new OneBaseError("لا توجد نسخة معتمدة من هذا القالب");
+  if (!t.approvedVersion) throw new OneBaseError(keyed(msg("srv.documents.noApprovedVersion")));
   const tv = await loadVersion(ctx, t._id, t.approvedVersion);
   const rid = ctx.db.normalizeId("records", recordId);
   const record = rid ? await ctx.db.get(rid) : null;
-  if (!record || record.recordSetId !== tv.dataBinding.recordSetId) throw new OneBaseError("السجل غير موجود في مجموعة السجلات المربوطة بالقالب");
+  if (!record || record.recordSetId !== tv.dataBinding.recordSetId) throw new OneBaseError(keyed(msg("srv.documents.recordNotInSet")));
   const set = await loadSet(ctx, record.recordSetId);
   await assertCan(ctx, actor.userId, set.spaceId, "read");
-  if (record.version !== set.currentVersion) throw new OneBaseError("هذا السجل من نسخة استيراد قديمة");
+  if (record.version !== set.currentVersion) throw new OneBaseError(keyed(msg("srv.documents.oldRecord")));
   const data: Record<string, string> = {};
   for (const f of tv.fieldsSchema) data[f.key] = cellText(record.data[tv.dataBinding.fields[f.key]!]);
   const dataHash = sha256Hex(JSON.stringify(Object.keys(data).sort().map((k) => [k, data[k]])));
@@ -158,7 +159,7 @@ export const approve = mutation({
     const me = await requireActive(ctx);
     const d = await loadDoc(ctx, documentId);
     await assertCan(ctx, me.userId, d.spaceId, "manage");
-    if (d.status !== "draft") throw new OneBaseError("المستند ليس مسودة");
+    if (d.status !== "draft") throw new OneBaseError(keyed(msg("srv.documents.notDraft")));
     await ctx.db.patch(d._id, { status: "approved", approvedBy: me.userId, approvedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "document.approve", resourceType: "document", resourceId: d._id, spaceId: d.spaceId, detail: { templateVersion: d.templateVersion } });
   },
@@ -170,7 +171,7 @@ export const reject = mutation({
     const me = await requireActive(ctx);
     const d = await loadDoc(ctx, documentId);
     await assertCan(ctx, me.userId, d.spaceId, "manage");
-    if (d.status !== "draft" && d.status !== "approved") throw new OneBaseError("لا يمكن رفض مستند صادر");
+    if (d.status !== "draft" && d.status !== "approved") throw new OneBaseError(keyed(msg("srv.documents.cantRejectIssued")));
     await ctx.db.patch(d._id, { status: "rejected", rejectedBy: me.userId });
     await writeAudit(ctx, { userId: me.userId, action: "document.reject", resourceType: "document", resourceId: d._id, spaceId: d.spaceId });
   },
@@ -235,7 +236,7 @@ export const requestMany = mutation({
   args: { templateId: v.id("templates"), recordIds: v.array(v.id("records")) },
   handler: async (ctx, { templateId, recordIds }) => {
     const me = await requireActive(ctx);
-    if (recordIds.length > BATCH_MAX) throw new OneBaseError(`الحد ${BATCH_MAX} مستنداً في الدفعة الواحدة`);
+    if (recordIds.length > BATCH_MAX) throw new OneBaseError(keyed(msg("srv.documents.maxBatch", { limit: BATCH_MAX })));
     const out: { documentId: Id<"issuedDocuments">; status: string; existing: boolean }[] = [];
     for (const recordId of new Set(recordIds)) {
       const r = await requestDocument(ctx, me, templateId, recordId, { scope: null, via: "ui-batch" });
@@ -254,7 +255,7 @@ export const approveAndIssue = action({
   args: { documentIds: v.array(v.id("issuedDocuments")) },
   handler: async (ctx, { documentIds }): Promise<{ issued: { documentId: string; serial: string; verifyCode: string }[]; failed: { documentId: string; error: string }[] }> => {
     const userId = await requireUserId(ctx);
-    if (documentIds.length > BATCH_MAX) throw new OneBaseError(`الحد ${BATCH_MAX} مستنداً في الدفعة الواحدة`);
+    if (documentIds.length > BATCH_MAX) throw new OneBaseError(keyed(msg("srv.documents.maxBatch", { limit: BATCH_MAX })));
     // Every document must be in a space the caller manages, checked before anything is approved.
     await ctx.runQuery(internal.documents.checkManagesAll, { userId, documentIds });
     const issued: { documentId: string; serial: string; verifyCode: string }[] = [];
@@ -289,19 +290,19 @@ async function renderFrom(
   if (prep.docxStorageId) {
     // Word template (plans/17 §3): variables filled by code, LibreOffice makes the PDF.
     const blob = await ctx.storage.get(prep.docxStorageId);
-    if (!blob) throw new OneBaseError("ملف القالب مفقود");
+    if (!blob) throw new OneBaseError(keyed(msg("srv.documents.templateFileMissing")));
     const values = reservedValues(prep.serial, prep.verifyCode, isoDate(prep.issuedAt));
     for (const [key, label] of Object.entries(prep.fieldLabels ?? {})) values[label] = prep.data[key] ?? "";
     try {
       return await docxToPdf(await fillDocx(new Uint8Array(await blob.arrayBuffer()), values));
     } catch (e) {
-      throw new OneBaseError(e instanceof DocxError ? e.message : "تعذّر إنشاء ملف PDF من قالب وورد");
+      throw new OneBaseError(e instanceof DocxError ? e.message : keyed(msg("srv.documents.pdfFailed")));
     }
   }
   let background: Uint8Array | null = null;
   if (prep.bodyStorageId) {
     const blob = await ctx.storage.get(prep.bodyStorageId);
-    if (!blob) throw new OneBaseError("ملف خلفية القالب مفقود");
+    if (!blob) throw new OneBaseError(keyed(msg("srv.documents.backgroundMissing")));
     background = new Uint8Array(await blob.arrayBuffer());
   }
   const input: RenderInput = { layout: parseLayout(prep.layout, prep.fieldKeys), background, data: prep.data, serial: prep.serial, verifyCode: prep.verifyCode, issuedAt: prep.issuedAt, title: prep.title };
@@ -318,7 +319,7 @@ export const reproduce = action({
     const userId = await requireUserId(ctx);
     const prep: any = await ctx.runQuery(internal.documents.renderInputFor, { userId, documentId });
     // LibreOffice doesn't write the same bytes twice: a Word certificate is verified by its stored file and sha256.
-    if (prep.docxStorageId) throw new OneBaseError("إعادة التوليد حرفياً متاحة لقوالب التخطيط فقط. شهادات قوالب وورد يُتحقق منها بملفها المحفوظ وبصمته");
+    if (prep.docxStorageId) throw new OneBaseError(keyed(msg("srv.documents.regenLayoutOnly")));
     const bytes = await renderFrom(ctx, prep);
     const sha256 = sha256Hex(bytes);
     return { sha256, stored: prep.sha256, identical: sha256 === prep.sha256 };
@@ -332,7 +333,7 @@ export const requestDownload = mutation({
     const me = await requireActive(ctx);
     const d = await loadDoc(ctx, documentId);
     await authorizeRead(ctx, me, d);
-    if (d.status !== "issued" || !d.storageId) throw new OneBaseError("المستند لم يصدر بعد");
+    if (d.status !== "issued" || !d.storageId) throw new OneBaseError(keyed(msg("srv.documents.notIssued")));
     const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
     await ctx.db.insert("documentTickets", { tokenHash: hashToken(token), userId: me.userId, documentId: d._id, expiresAt: Date.now() + TICKET_TTL_MS });
     return `/document?t=${token}`;
@@ -401,8 +402,8 @@ async function resolveTemplate(ctx: Ctx, userId: Id<"users">, scopeSpaceIds: str
   }
   const hits = usable.filter((t) => norm(t.name) === norm(ref));
   if (hits.length === 1) return hits[0]!;
-  const names = usable.map((t) => `«${t.name}»`).join("، ") || "لا توجد قوالب معتمدة في نطاق المحادثة";
-  throw new OneBaseError(hits.length > 1 ? `أكثر من قالب بهذا الاسم. القوالب المعتمدة: ${names}` : `لا يوجد قالب معتمد بهذا الاسم. القوالب المعتمدة: ${names}`);
+  const names = usable.length ? usable.map((t) => msg("srv.documents.quoted", { name: t.name })) : msg("srv.documents.noTemplates");
+  throw new OneBaseError(keyed(msg(hits.length > 1 ? "srv.documents.manyTemplates" : "srv.documents.noTemplate", { names })));
 }
 
 /** fill_template for several records (up to 50): one draft each, existing ones returned. */
@@ -410,7 +411,7 @@ export const requestManyForUser = internalMutation({
   args: { userId: v.id("users"), scopeSpaceIds: v.array(v.string()), templateId: v.string(), recordIds: v.array(v.string()), threadId: v.optional(v.string()) },
   handler: async (ctx, { userId, scopeSpaceIds, templateId, recordIds, threadId }) => {
     const actor = await requireActor(ctx, userId);
-    if (recordIds.length > 50) throw new OneBaseError("الحد 50 سجلاً في المرة الواحدة");
+    if (recordIds.length > 50) throw new OneBaseError(keyed(msg("srv.documents.maxRecords", { limit: 50 })));
     const t = await resolveTemplate(ctx, userId, scopeSpaceIds, templateId);
     const out: { documentId: Id<"issuedDocuments">; status: string; existing: boolean; serial: string | null }[] = [];
     for (const recordId of new Set(recordIds)) {
@@ -487,7 +488,7 @@ export const approveAsManager = internalMutation({
     const d = await loadDoc(ctx, documentId);
     await assertCan(ctx, userId, d.spaceId, "manage");
     if (d.status === "approved" || d.status === "issued") return;
-    if (d.status !== "draft") throw new OneBaseError("المستند مرفوض");
+    if (d.status !== "draft") throw new OneBaseError(keyed(msg("srv.documents.rejected")));
     await ctx.db.patch(d._id, { status: "approved", approvedBy: userId, approvedAt: Date.now() });
     await writeAudit(ctx, { userId, action: "document.approve", resourceType: "document", resourceId: d._id, spaceId: d.spaceId, detail: { templateVersion: d.templateVersion, with: "issue" } });
   },
@@ -503,7 +504,7 @@ export const beginIssue = internalMutation({
     // The requester or a manager issues; either way only after a recorded human approval.
     if (d.requestedBy !== userId && !roleAllows(role, "manage")) throw new Denied();
     if (d.status === "issued") return { done: { serial: d.serial!, sha256: d.sha256!, verifyCode: d.verifyCode! } };
-    if (d.status !== "approved" || !d.approvedBy) throw new OneBaseError("لا يصدر مستند رسمي بلا اعتماد مدير المساحة");
+    if (d.status !== "approved" || !d.approvedBy) throw new OneBaseError(keyed(msg("srv.documents.needsApproval")));
     if (!d.serial) {
       const last = await ctx.db.query("issuedDocuments").withIndex("by_serialNo").order("desc").first();
       const serialNo = (last?.serialNo ?? 0) + 1;
@@ -524,7 +525,7 @@ export const finishIssue = internalMutation({
   handler: async (ctx, { userId, documentId, storageId, sha256, size }) => {
     const d = await loadDoc(ctx, documentId);
     if (d.status === "issued") return { duplicate: true, result: { serial: d.serial!, sha256: d.sha256!, verifyCode: d.verifyCode! } };
-    if (d.status !== "approved" || !d.approvedBy) throw new OneBaseError("لا يصدر مستند رسمي بلا اعتماد مدير المساحة");
+    if (d.status !== "approved" || !d.approvedBy) throw new OneBaseError(keyed(msg("srv.documents.needsApproval")));
     await ctx.db.patch(d._id, { status: "issued", issuedBy: userId, sha256, storageId, size });
     await writeAudit(ctx, { userId, action: "document.issue", resourceType: "document", resourceId: d._id, spaceId: d.spaceId, detail: { serial: d.serial!, sha256, approvedBy: d.approvedBy } });
     return { duplicate: false, result: { serial: d.serial!, sha256, verifyCode: d.verifyCode! } };
@@ -537,7 +538,7 @@ export const renderInputFor = internalQuery({
     await requireActor(ctx, userId);
     const d = await loadDoc(ctx, documentId);
     await assertCan(ctx, userId, d.spaceId, "read");
-    if (d.status !== "issued") throw new OneBaseError("المستند لم يصدر بعد");
+    if (d.status !== "issued") throw new OneBaseError(keyed(msg("srv.documents.notIssued")));
     return { ...(await prepFor(ctx, d)), sha256: d.sha256! };
   },
 });

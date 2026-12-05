@@ -18,6 +18,7 @@
 //     (unless the admin turned that off for the agent).
 
 import { generalSteps, isGeneral } from "./paths";
+import { keyed, msg } from "./say";
 
 export type Mode = "allow" | "ask" | "block";
 export const MODES: Mode[] = ["allow", "ask", "block"];
@@ -235,7 +236,7 @@ export function decide(rules: Rule[], call: Call | null, o: { fromOutside: boole
 
 /** Cleans a rule as the admin sent it; throws a plain message when it can't be a rule. */
 export function normalizeRule(r: { action: string; where: Where; mode: string; limit?: Limit }): { action: string; where: Where; mode: Mode; limit?: Limit } {
-  if (!MODES.includes(r.mode as Mode)) throw new Error("اختر: مسموح دائماً، أو يحتاج موافقة، أو محظور");
+  if (!MODES.includes(r.mode as Mode)) throw new Error(keyed(msg("srv.delegations.pickMode")));
   const posInt = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined);
   const limit: Limit = {};
   if (r.limit) {
@@ -247,16 +248,16 @@ export function normalizeRule(r: { action: string; where: Where; mode: string; l
     if (field && typeof r.limit.max === "number" && Number.isFinite(r.limit.max)) {
       limit.field = field;
       limit.max = r.limit.max;
-    } else if (field || r.limit.max !== undefined) throw new Error("حدّ الحقل يحتاج اسم الحقل وأعلى قيمة معاً");
+    } else if (field || r.limit.max !== undefined) throw new Error(keyed(msg("srv.delegations.fieldLimit")));
   }
   const hasLimit = Object.keys(limit).length > 0;
   if (r.where.kind === "connector") {
-    if (!r.where.connectorId) throw new Error("اختر الموصّل");
+    if (!r.where.connectorId) throw new Error(keyed(msg("srv.delegations.pickConnector")));
     const tool = r.action.startsWith(TOOL_PREFIX) ? r.action.slice(TOOL_PREFIX.length).trim() : "";
-    if (!tool) throw new Error("اختر أداة الموصّل، أو كل أدواته");
+    if (!tool) throw new Error(keyed(msg("srv.delegations.pickConnectorTool")));
     return { action: tool === "*" ? ANY_TOOL : TOOL_PREFIX + tool.slice(0, 200), where: { kind: "connector", connectorId: r.where.connectorId }, mode: r.mode as Mode, ...(hasLimit ? { limit } : {}) };
   }
-  if (r.action !== ANY && !(ACTIONS as readonly string[]).includes(r.action)) throw new Error("نوع الإجراء غير معروف");
+  if (r.action !== ANY && !(ACTIONS as readonly string[]).includes(r.action)) throw new Error(keyed(msg("srv.delegations.unknownAction")));
   const things = [...new Set((r.where.things ?? []).filter((t) => (THINGS as readonly string[]).includes(t)))];
   const spaceIds = [...new Set((r.where.spaceIds ?? []).map(String))].slice(0, 100);
   return { action: r.action, where: { kind: "spaces", spaceIds, things }, mode: r.mode as Mode, ...(hasLimit ? { limit } : {}) };

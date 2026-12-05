@@ -6,6 +6,7 @@ import { OneBaseError } from "onebase/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { normalizeRef } from "./recordSources";
+import { keyed, msg } from "./lib/say";
 
 export async function assignIdentifiers(ctx: MutationCtx, userId: Id<"users">, ids: { nationalId?: string | null; employeeNo?: string | null }) {
   const patch: { nationalId?: string; employeeNo?: string } = {};
@@ -13,10 +14,10 @@ export async function assignIdentifiers(ctx: MutationCtx, userId: Id<"users">, i
     const raw = ids[field];
     if (raw === undefined) continue;
     const value = raw === null ? "" : normalizeRef(raw);
-    if (value && !/^[A-Za-z0-9]{1,32}$/.test(value)) throw new OneBaseError(field === "nationalId" ? "رقم الهوية غير صالح" : "الرقم الوظيفي غير صالح");
+    if (value && !/^[A-Za-z0-9]{1,32}$/.test(value)) throw new OneBaseError(keyed(msg(field === "nationalId" ? "srv.identifiers.badNationalId" : "srv.identifiers.badEmployeeNo")));
     if (value) {
       const taken = await ctx.db.query("users").withIndex(field === "nationalId" ? "by_nationalId" : "by_employeeNo", (q: any) => q.eq(field, value)).collect();
-      if (taken.some((u) => u._id !== userId)) throw new OneBaseError(field === "nationalId" ? "رقم الهوية مسجّل لحساب آخر" : "الرقم الوظيفي مسجّل لحساب آخر");
+      if (taken.some((u) => u._id !== userId)) throw new OneBaseError(keyed(msg(field === "nationalId" ? "srv.identifiers.nationalIdTaken" : "srv.identifiers.employeeNoTaken")));
     }
     patch[field] = value || undefined;
   }

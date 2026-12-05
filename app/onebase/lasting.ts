@@ -36,7 +36,7 @@ import { eventArg, matchesFilter, MAX_DEPTH, OUTSIDE_NOTE, type TriggerEvent } f
 import { agentDailyTurns } from "./lib/turns";
 import { startOfToday } from "./lib/levels";
 import { isStuck, stuckHours, type Waiting } from "./lib/waiting";
-import { msg, plainError } from "./lib/say";
+import { arabic, errorMsg, keyed, msg, plainError, type Msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -131,7 +131,7 @@ export const askForTool = internalMutation({
     await writeAudit(ctx, { userId: a.userId, action: "task.ask", resourceType: "task", resourceId: task._id, spaceId: space._id, detail: { taskTitle: task.title, askedOf: person.userId, askedOfName: person.name } });
     return {
       content: `سألتَ ${person.name} في تعليق على المهمة، وأُبلغ. المهمة تنتظر ردّه، وستعود إليها في هذه المحادثة نفسها حين يرد. لا تكرر السؤال؛ أنهِ ردّك الآن بجملة تقول فيها ما تنتظره.`,
-      display: `سأل ${person.name}`,
+      display: keyed(msg("srv.lasting.asked", { name: person.name })),
     };
   },
 });
@@ -181,7 +181,7 @@ export const waitForTool = internalMutation({
       }
       await setWaiting(ctx, task, { kind: "event", agentUserId: a.userId, event, note, since: now });
       await writeAudit(ctx, { userId: a.userId, action: "task.wait", resourceType: "task", resourceId: task._id, spaceId: space._id, detail: { taskTitle: task.title, on: "event", event: kind, listId: event.listId ?? null } });
-      return { content: "المهمة تنتظر هذا الحدث في مساحتها، وستعود إليها في هذه المحادثة نفسها حين يقع. أنهِ ردّك الآن بجملة تقول فيها ما تنتظره.", display: "ينتظر حدثاً" };
+      return { content: "المهمة تنتظر هذا الحدث في مساحتها، وستعود إليها في هذه المحادثة نفسها حين يقع. أنهِ ردّك الآن بجملة تقول فيها ما تنتظره.", display: keyed(msg("srv.lasting.waitingEvent")) };
     }
     const until = a.hours !== undefined ? now + Math.max(0, a.hours) * 3_600_000 : parseWhen(a.date!);
     if (until <= now) throw new OneBaseError("الموعد مضى؛ اختر موعداً قادماً");
@@ -189,7 +189,7 @@ export const waitForTool = internalMutation({
     await setWaiting(ctx, task, { kind: "date", agentUserId: a.userId, until, note, since: now });
     await writeAudit(ctx, { userId: a.userId, action: "task.wait", resourceType: "task", resourceId: task._id, spaceId: space._id, detail: { taskTitle: task.title, on: "date", until } });
     const when = new Date(until).toISOString().slice(0, 16).replace("T", " ");
-    return { content: `المهمة تنتظر حتى ${when} (UTC)، وستعود إليها في هذه المحادثة نفسها حينها. أنهِ ردّك الآن بجملة تقول فيها ما تنتظره.`, display: `ينتظر حتى ${when.slice(0, 10)}` };
+    return { content: `المهمة تنتظر حتى ${when} (UTC)، وستعود إليها في هذه المحادثة نفسها حينها. أنهِ ردّك الآن بجملة تقول فيها ما تنتظره.`, display: keyed(msg("srv.lasting.waitingUntil", { date: when.slice(0, 10) })) };
   },
 });
 
@@ -216,11 +216,12 @@ async function resumeOn(ctx: MutationCtx, taskId: Id<"tasks">, agentUserId: Id<"
   try {
     turnId = await startOnTask(ctx, agentUserId, task, text, { fromOutside: fromOutside || !!task.fromOutside });
   } catch (e) {
-    const why = e instanceof OneBaseError ? plainError(e) : "تعذّر البدء";
+    const why = e instanceof OneBaseError ? plainError(e) : arabic(msg("srv.agentMembers.cantStart"));
+    const whyMsg = (e instanceof OneBaseError ? errorMsg(e) : msg("srv.agentMembers.cantStart")) as string | Msg;
     await ctx.db.insert("taskComments", { taskId: task._id, authorId: agentUserId, body: `لم أستأنف العمل على هذه المهمة: ${why}`, createdAt: Date.now() });
     await writeAudit(ctx, { userId: agentUserId, action: "agent.skip", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { source, reason: why } });
     const agent = await memberAgentOf(ctx, agentUserId);
-    if (agent?.responsibleId) await notify(ctx, agent.responsibleId, { kind: "agent.skipped", title: msg("note.agentSkipped", { agent: agent.live?.name ?? msg("note.theAgent"), title: task.title }), body: why, taskId: task._id, spaceId: task.spaceId });
+    if (agent?.responsibleId) await notify(ctx, agent.responsibleId, { kind: "agent.skipped", title: msg("note.agentSkipped", { agent: agent.live?.name ?? msg("note.theAgent"), title: task.title }), body: whyMsg, taskId: task._id, spaceId: task.spaceId });
     return;
   }
   if (turnId === null) {
@@ -380,7 +381,7 @@ export const operations = query({
       const lastAudit = await ctx.db.query("auditLog").withIndex("by_user_at", (q) => q.eq("userId", uid)).order("desc").first();
       const lastAt = Math.max(lastTurn?.queuedAt ?? 0, lastAudit?.at ?? 0) || null;
       const responsible = agent.responsibleId ? await ctx.db.get(agent.responsibleId) : null;
-      rows.push({ agentId: agent._id, userId: uid, name: agent.live?.name ?? "وكيل", running: agent.enabled, responsibleName: responsible ? nameOf(responsible) : null, ...c, maxTurns: max, lastAt });
+      rows.push({ agentId: agent._id, userId: uid, name: agent.live?.name ?? keyed(msg("agentAct.anAgent")), running: agent.enabled, responsibleName: responsible ? responsible.name || responsible.email || keyed(msg("common.colleague")) : null, ...c, maxTurns: max, lastAt });
       total.agents++;
       if (agent.enabled) total.running++;
       for (const k of ["allowed", "asked", "refused", "failures", "open", "waiting", "stuck", "turns"] as const) total[k] += c[k];

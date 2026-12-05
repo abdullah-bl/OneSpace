@@ -20,6 +20,7 @@ import { findColumn, hashToken, newToken, publicAllowed, publishOrigin, readerMa
 import { appFilesFromSkill } from "./skills";
 import { sourcesFor } from "./dataSources";
 import { replaceOnce } from "./lib/replaceOnce";
+import { keyed, msg, plainError, plainText } from "./lib/say";
 import {
   ALIAS_RE,
   APP_LIMITS,
@@ -89,7 +90,7 @@ export async function checkGrantsForPublish(ctx: Ctx, userId: Id<"users">, space
   for (const [alias, g] of Object.entries(grants)) {
     const lid = ctx.db.normalizeId("lists", g.listId);
     const list = lid ? await ctx.db.get(lid) : null;
-    if (!list || list.spaceId !== spaceId) throw new OneBaseError(`قائمة «${alias}» في التطبيق حُذفت أو ليست في مساحته`);
+    if (!list || list.spaceId !== spaceId) throw new OneBaseError(keyed(msg("srv.apps.listGone", { alias })));
     await assertCan(ctx, userId, list.spaceId, g.write !== "none" ? "write" : "read");
   }
 }
@@ -139,7 +140,7 @@ async function connectorNames(ctx: Ctx, uses: Uses | undefined) {
 /** What the publish card and the panel say an app may do: its grants, then its declaration (plans/21 §7). */
 export async function cardLines(ctx: Ctx, app: { data: Record<string, Grant>; uses?: Uses }, spaceId: Id<"spaces">): Promise<string[]> {
   const space = await ctx.db.get(spaceId);
-  const spaceName = space ? (space.kind === "personal" ? "مساحتي" : space.name) : "المساحة";
+  const spaceName = space ? (space.kind === "personal" ? msg("space.mine") : space.name) : msg("srv.apps.theSpace");
   return [...(await grantText(ctx, app.data)), ...usesLines(app.uses, await connectorNames(ctx, app.uses), spaceName)];
 }
 
@@ -272,7 +273,7 @@ export const readForTool = internalQuery({
         if (c === undefined) return { ok: true as const, text: `لا يوجد ${a.path}. الملفات:\n${fileList(app).join("\n")}` };
         return { ok: true as const, text: `${a.path} (التطبيق «${art.title}»، النسخة ${art.currentVersion}):\n\n${c}` };
       }
-      const grants = await cardLines(ctx, app, art.spaceId);
+      const grants = (await cardLines(ctx, app, art.spaceId)).map(plainText);
       const lists = await listsOf(ctx, app.data);
       const aliases = Object.entries(app.data).map(([k, g]) => `- ${k}: listId=${g.listId} «${lists.get(g.listId)?.title ?? "؟"}» write=${g.write} read=${g.read}`);
       if (app.uses) aliases.push(`uses=${JSON.stringify(app.uses)}`);
@@ -281,7 +282,7 @@ export const readForTool = internalQuery({
         .join("\n\n");
       return { ok: true as const, text: `التطبيق «${art.title}» (appId=${art._id}، النسخة ${art.currentVersion})\nالقوائم:\n${aliases.join("\n") || "لا شيء"}\n${grants.join("\n")}\n\n${body}` };
     } catch (e) {
-      return { ok: false as const, text: e instanceof Denied ? "التطبيق غير موجود أو لا تملك قراءته" : e instanceof Error ? e.message : String(e) };
+      return { ok: false as const, text: e instanceof Denied ? "التطبيق غير موجود أو لا تملك قراءته" : plainError(e) };
     }
   },
 });
@@ -296,7 +297,7 @@ async function insertTest(ctx: MutationCtx, userId: Id<"users">, art: Doc<"artif
 
 /** A test of the app's current version for its writer; its grants as declared (writes are dry-run). */
 async function startTest(ctx: MutationCtx, userId: Id<"users">, artifactId: string, scope: string[] | null) {
-  if (!publishOrigin()) throw new OneBaseError("التجربة تحتاج نطاق النشر (PUBLISH_ORIGIN) مضبوطاً على الخادم");
+  if (!publishOrigin()) throw new OneBaseError(keyed(msg("srv.apps.testNeedsOrigin")));
   const art = await appOf(ctx, artifactId);
   const { space } = await assertCan(ctx, userId, art.spaceId, "write");
   if (scope && space.kind !== "personal" && !scope.includes(space._id)) throw new Denied();
@@ -304,7 +305,7 @@ async function startTest(ctx: MutationCtx, userId: Id<"users">, artifactId: stri
   for (const g of Object.values(app.data)) {
     const lid = ctx.db.normalizeId("lists", g.listId);
     const list = lid ? await ctx.db.get(lid) : null;
-    if (!list) throw new OneBaseError("إحدى قوائم التطبيق حُذفت؛ حدّث data في write_app");
+    if (!list) throw new OneBaseError(keyed(msg("srv.apps.testListGone")));
     await assertCan(ctx, userId, list.spaceId, "read");
   }
   return { ...(await insertTest(ctx, userId, art, art.currentVersion, app.data, app.uses)), version: art.currentVersion, title: art.title, files: app.files };
@@ -316,7 +317,7 @@ export const startTestForTool = internalMutation({
     try {
       return { ok: true as const, ...(await startTest(ctx, a.userId, a.appId, a.scopeSpaceIds)) };
     } catch (e) {
-      return { ok: false as const, error: e instanceof Denied ? "التطبيق غير موجود أو لا تملك تعديله" : e instanceof Error ? e.message : String(e) };
+      return { ok: false as const, error: e instanceof Denied ? "التطبيق غير موجود أو لا تملك تعديله" : plainError(e) };
     }
   },
 });

@@ -15,6 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { actorFor, assertCan, Denied, getWorkspace, requireActive, requireAdmin, roleAllows, spaceRoleOf } from "./access";
 import { writeAudit } from "./audit";
+import { arabic, keyed, msg, plainText, textMsg, type Msg } from "./lib/say";
 import { appendFromForm, cleanListCells, ensureColumn, listPeople } from "./lists";
 import { appPageFor, appVersion, cardLines, checkGrantsForPublish, previewTest, publicAppToken } from "./apps";
 
@@ -57,7 +58,7 @@ export function appOrigin(): string | null {
  /** The token the page's form posts: derived from the session, so it needs no extra storage per page load. */
 const formTokenOf = (session: string) => hashToken(`form:${session}`);
 
-const OFF = "النشر غير مفعّل على هذا الخادم: يحتاج PUBLISH_ORIGIN و APP_ORIGIN بنطاقين مختلفين.";
+const OFF = msg("srv.publications.off");
 
 // ---------------------------------------------------------------- rules
 
@@ -172,7 +173,7 @@ export const forArtifact = query({
       canPublish: roleAllows(role, "write"),
       needsApproval: space.kind === "shared" && role !== "manager",
       audiences: sensitiveOf(space, art) ? (["space"] as Audience[]) : ((await publicAllowed(ctx)) ? ["space", "workspace", "public"] : ["space", "workspace"]) as Audience[],
-      spaceName: space.kind === "personal" ? "مساحتي" : space.name,
+      spaceName: space.kind === "personal" ? keyed(msg("space.mine")) : space.name,
       personal: space.kind === "personal",
       publications: out,
       // An app (plans/13): what publishing its current version lets it do with lists.
@@ -191,10 +192,11 @@ export const mine = query({
     const current = async (p: Doc<"publications">) => (await ctx.db.get(p.artifactId))?.currentVersion ?? null;
     const spaceName = async (p: Doc<"publications">) => {
       const s = await ctx.db.get(p.spaceId);
-      return s ? (s.kind === "personal" ? "مساحتي" : s.name) : "";
+      return s ? (s.kind === "personal" ? keyed(msg("space.mine")) : s.name) : "";
     };
+    const personal = async (p: Doc<"publications">) => (await ctx.db.get(p.spaceId))?.kind === "personal";
     const mineOut = [];
-    for (const p of own) if (p.state !== "revoked") mineOut.push(await withListTitle(ctx, { ...shape(p, await current(p), origin, (await spaceName(p)) === "مساحتي"), spaceName: await spaceName(p) }, p));
+    for (const p of own) if (p.state !== "revoked") mineOut.push(await withListTitle(ctx, { ...shape(p, await current(p), origin, await personal(p)), spaceName: await spaceName(p) }, p));
     // Pending publications in spaces I manage.
     const pending = [];
     for (const m of await ctx.db.query("spaceMembers").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect()) {
@@ -226,8 +228,8 @@ export const publish = mutation({
  */
 async function appGrantsFor(ctx: MutationCtx, userId: Id<"users">, art: Doc<"artifacts">, version: number) {
   const app = await appVersion(ctx, art._id, version);
-  if (!app) throw new OneBaseError("نسخة التطبيق غير موجودة");
-  if (!app.files["index.html"]) throw new OneBaseError("التطبيق بلا index.html");
+  if (!app) throw new OneBaseError(keyed(msg("srv.publications.noAppVersion")));
+  if (!app.files["index.html"]) throw new OneBaseError(keyed(msg("srv.publications.noIndex")));
   await checkGrantsForPublish(ctx, userId, art.spaceId, app.data);
   // plans/21 §7: the declaration (ask, connectors, store, uploads) is pinned with the version, as the card showed it.
   return { data: app.data, uses: app.uses };
@@ -236,14 +238,14 @@ async function appGrantsFor(ctx: MutationCtx, userId: Id<"users">, art: Doc<"art
 async function publishArtifact(ctx: MutationCtx, userId: Id<"users">, artifactId: string, audience: Audience, scopeSpaceIds?: string[], pinned?: number) {
   {
     const me = { userId };
-    if (!publishOrigin() || !appOrigin()) throw new OneBaseError(OFF);
+    if (!publishOrigin() || !appOrigin()) throw new OneBaseError(keyed(OFF));
     const art = await artifactOf(ctx, artifactId);
     if (scopeSpaceIds && !scopeSpaceIds.includes(art.spaceId)) throw new Denied();
     const { space, role } = await assertCan(ctx, me.userId, art.spaceId, "write");
-    if (audience !== "space" && sensitiveOf(space, art)) throw new OneBaseError("مخرجات المساحات الحساسة لا تُنشر خارج مساحتها");
-    if (audience === "public" && !(await publicAllowed(ctx))) throw new OneBaseError("النشر للعامة غير مسموح في مساحة العمل؛ يفعّله مدير المنصة من «نظرة عامة»");
+    if (audience !== "space" && sensitiveOf(space, art)) throw new OneBaseError(keyed(msg("srv.publications.sensitiveInside")));
+    if (audience === "public" && !(await publicAllowed(ctx))) throw new OneBaseError(keyed(msg("srv.publications.publicOff")));
     const existing = (await ctx.db.query("publications").withIndex("by_artifact", (q) => q.eq("artifactId", art._id)).collect()).filter((p) => p.state !== "revoked");
-    if (existing.length >= MAX_PER_ARTIFACT) throw new OneBaseError(`الحد ${MAX_PER_ARTIFACT} روابط لكل مخرج`);
+    if (existing.length >= MAX_PER_ARTIFACT) throw new OneBaseError(keyed(msg("srv.publications.maxLinks", { n: String(MAX_PER_ARTIFACT) })));
     const live = space.kind === "personal" || role === "manager";
     const version = pinned && pinned >= 1 && pinned <= art.currentVersion ? pinned : art.currentVersion;
     const grants = art.kind === "app" ? await appGrantsFor(ctx, me.userId, art, version) : null;
@@ -279,7 +281,7 @@ export const update = mutation({
     const p = await pubOf(ctx, publicationId);
     if (p.state === "revoked" || !(await manages(ctx, me.userId, p))) throw new Denied();
     const art = await artifactOf(ctx, p.artifactId);
-    if (art.spaceId !== p.spaceId) throw new OneBaseError("نُقل المخرج إلى مساحة أخرى؛ انشره من جديد");
+    if (art.spaceId !== p.spaceId) throw new OneBaseError(keyed(msg("srv.publications.moved")));
     const { space, role } = await assertCan(ctx, me.userId, art.spaceId, "write");
     const live = space.kind === "personal" || role === "manager";
     const grants = art.kind === "app" ? await appGrantsFor(ctx, me.userId, art, art.currentVersion) : null;
@@ -295,7 +297,7 @@ export const review = mutation({
     const p = await pubOf(ctx, publicationId);
     const space = await ctx.db.get(p.spaceId);
     if (!space || (await spaceRoleOf(ctx, me.userId, space)) !== "manager") throw new Denied();
-    if (p.state !== "pending") throw new OneBaseError("ليس بانتظار الاعتماد");
+    if (p.state !== "pending") throw new OneBaseError(keyed(msg("srv.publications.notPending")));
     const now = Date.now();
     await ctx.db.patch(p._id, approve ? { state: "live", approvedBy: me.userId, updatedAt: now } : { state: "revoked", revokedAt: now, updatedAt: now });
     await writeAudit(ctx, { userId: me.userId, action: approve ? "publish.approve" : "publish.reject", resourceType: "publication", resourceId: p._id, spaceId: p.spaceId, detail: {} });
@@ -462,7 +464,7 @@ export const setForm = mutation({
     const me = await requireActive(ctx);
     const p = await pubOf(ctx, publicationId);
     if (p.state === "revoked" || !(await manages(ctx, me.userId, p))) throw new Denied();
-    if (p.app) throw new OneBaseError("التطبيق يكتب في قوائمه بنفسه؛ النموذج للصفحات فقط");
+    if (p.app) throw new OneBaseError(keyed(msg("srv.publications.appNoForm")));
     if (!form) {
       await ctx.db.patch(p._id, { form: undefined, updatedAt: Date.now() });
       await writeAudit(ctx, { userId: me.userId, action: "publish.form", resourceType: "publication", resourceId: p._id, spaceId: p.spaceId, detail: { removed: true } });
@@ -478,7 +480,7 @@ type FormInput = { listId: string; fields: { key: string; required: boolean }[];
 async function cleanForm(ctx: MutationCtx, userId: Id<"users">, p: Doc<"publications">, form: FormInput) {
   const lid = ctx.db.normalizeId("lists", form.listId);
   const list = lid ? await ctx.db.get(lid) : null;
-  if (!list || list.spaceId !== p.spaceId) throw new OneBaseError("اختر قائمة من مساحة المنشور نفسها");
+  if (!list || list.spaceId !== p.spaceId) throw new OneBaseError(keyed(msg("srv.publications.listSameSpace")));
   await assertCan(ctx, userId, list.spaceId, "write");
   const seen = new Set<string>();
   const fields = form.fields.filter((f) => {
@@ -487,7 +489,7 @@ async function cleanForm(ctx: MutationCtx, userId: Id<"users">, p: Doc<"publicat
     seen.add(f.key);
     return true;
   });
-  if (!fields.length) throw new OneBaseError("اختر حقلاً واحداً على الأقل");
+  if (!fields.length) throw new OneBaseError(keyed(msg("srv.publications.pickField")));
   const senderKey = form.recordSender ? await ensureColumn(ctx, list, "المرسل", "person") : undefined;
   return {
     listId: list._id,
@@ -508,7 +510,7 @@ export const addFeedbackForm = mutation({
     const me = await requireActive(ctx);
     const p = await pubOf(ctx, publicationId);
     if (p.state === "revoked" || !(await manages(ctx, me.userId, p))) throw new Denied();
-    if (p.app) throw new OneBaseError("التطبيق يكتب في قوائمه بنفسه؛ النموذج للصفحات فقط");
+    if (p.app) throw new OneBaseError(keyed(msg("srv.publications.appNoForm")));
     await assertCan(ctx, me.userId, p.spaceId, "write");
     const now = Date.now();
     const listId = await ctx.db.insert("lists", {
@@ -642,16 +644,19 @@ export const publishFromTool = internalMutation({
     const r = await publishArtifact(ctx, a.userId, a.artifactId, a.audience, a.scopeSpaceIds, a.version);
     const p = (await ctx.db.get(r.id))!;
     let note = "";
+    let noteMsg: Msg | null = null;
     if (p.app) {
       if (a.form) throw new OneBaseError("التطبيق يكتب في قوائمه بنفسه (data في write_app)؛ لا تُرفق له form");
       const lines = await cardLines(ctx, { data: p.app.grants, uses: p.app.uses }, p.spaceId);
-      note = lines.length ? ` صلاحيات التطبيق: ${lines.join("؛ ")}.` : " التطبيق لا يكتب في أي قائمة.";
+      note = lines.length ? ` صلاحيات التطبيق: ${lines.map(plainText).join("؛ ")}.` : " التطبيق لا يكتب في أي قائمة.";
+      // The same note for the action card, in the reader's language (the lines joined with «؛ »).
+      noteMsg = lines.length ? msg("srv.publications.noteGrants", { lines: lines.map(textMsg).reduce((x, y) => msg("srv.publications.semi", { a: x, b: y })) }) : msg("srv.publications.noteNoLists");
     } else if (a.form) {
       const lid = ctx.db.normalizeId("lists", a.form.listId);
       const list = lid ? await ctx.db.get(lid) : null;
-      if (!list) throw new OneBaseError("لا توجد قائمة بهذا المعرّف");
+      if (!list) throw new OneBaseError(keyed(msg("srv.publications.noList")));
       const asked = (a.form.questions?.length ? a.form.questions.map((n) => findColumn(list.columns, n)) : list.columns).filter((c): c is (typeof list.columns)[number] => !!c && c.type !== "person");
-      if (!asked.length) throw new OneBaseError("لم أجد أعمدة النموذج في القائمة");
+      if (!asked.length) throw new OneBaseError(keyed(msg("srv.publications.noFormColumns")));
       const form = await cleanForm(ctx, a.userId, p, {
         listId: list._id,
         fields: asked.map((c) => ({ key: c.key, required: a.form!.required ?? true })),
@@ -660,9 +665,10 @@ export const publishFromTool = internalMutation({
         ...(a.form.thanks ? { thanks: a.form.thanks } : {}),
       });
       await ctx.db.patch(r.id, { form });
-      note = ` مع نموذج تُحفظ ردوده في «${list.title}».`;
+      noteMsg = msg("srv.publications.noteForm", { list: list.title });
+      note = arabic(noteMsg);
     }
-    return { url: r.url, state: r.state, spaceId: r.spaceId, note, version: p.version };
+    return { url: r.url, state: r.state, spaceId: r.spaceId, note, noteMsg, version: p.version };
   },
 });
 

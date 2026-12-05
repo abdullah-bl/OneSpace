@@ -19,7 +19,7 @@ import { actorFor, assertTaskCan, assigneesOf, currentSpaceRole, Denied, isAgent
 import { loadAgent, normalizeConfig, type AgentConfig, type ResolvedAgent } from "./agents";
 import { writeAudit } from "./audit";
 import { notify } from "./notifications";
-import { keyed, msg, plainError, type MsgKey } from "./lib/say";
+import { arabic, errorMsg, keyed, msg, plainError, type Msg, type MsgKey } from "./lib/say";
 import { levelOf } from "./lib/levels";
 import { agentDailyTurns, agentTurnsToday, queueTurn } from "./lib/turns";
 import { waitShape } from "./lib/waiting";
@@ -34,10 +34,10 @@ export async function memberAgentOf(ctx: Ctx, userId: Id<"users">): Promise<Doc<
 /** A member agent's own configuration for a turn it runs, or why it can't run now. */
 export async function resolveMemberAgent(ctx: Ctx, userId: Id<"users">): Promise<ResolvedAgent | { error: string }> {
   const agent = await memberAgentOf(ctx, userId);
-  if (!agent) return { error: "الوكيل غير موجود" };
-  if (!agent.enabled) return { error: "الوكيل متوقف" };
-  if (!agent.live) return { error: "الوكيل غير منشور" };
-  if (!(await actorFor(ctx, userId))) return { error: "حساب الوكيل غير مفعّل" };
+  if (!agent) return { error: keyed(msg("srv.agentMembers.notFound")) };
+  if (!agent.enabled) return { error: keyed(msg("refuse.agentStopped")) };
+  if (!agent.live) return { error: keyed(msg("srv.agentMembers.notPublished")) };
+  if (!(await actorFor(ctx, userId))) return { error: keyed(msg("srv.agentMembers.accountOff")) };
   return { agentId: agent._id, version: agent.version, draft: false, config: agent.live };
 }
 
@@ -73,7 +73,7 @@ const nameOf = (u: Doc<"users"> | null | undefined) => u?.name || u?.email || "�
 /** A person who may be answerable for an agent: an active workspace member who isn't an agent. */
 async function requirePerson(ctx: Ctx, userId: Id<"users">): Promise<Actor> {
   const who = await actorFor(ctx, userId);
-  if (!who || isAgentUser(who.user)) throw new OneBaseError("المسؤول يجب أن يكون موظفاً نشطاً");
+  if (!who || isAgentUser(who.user)) throw new OneBaseError(keyed(msg("srv.agentMembers.responsibleActive")));
   return who;
 }
 
@@ -147,11 +147,12 @@ export async function wakeForTask(ctx: MutationCtx, by: Actor, task: Doc<"tasks"
       if (!turnId) continue;
       await writeAudit(ctx, { userId, action: "agent.wake", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { by: by.userId, source: byAgent ? "agent" : "task", turnId, depth: task.depth ?? 0 } });
     } catch (e) {
-      const why = e instanceof OneBaseError ? plainError(e) : "تعذّر البدء";
+      const why = e instanceof OneBaseError ? plainError(e) : arabic(msg("srv.agentMembers.cantStart"));
+      const whyMsg = (e instanceof OneBaseError ? errorMsg(e) : msg("srv.agentMembers.cantStart")) as string | Msg;
       await ctx.db.insert("taskComments", { taskId: task._id, authorId: userId, body: `لم أبدأ العمل على هذه المهمة: ${why}`, createdAt: Date.now() });
       await writeAudit(ctx, { userId, action: "agent.skip", resourceType: "task", resourceId: task._id, spaceId: task.spaceId, detail: { by: by.userId, reason: why } });
       if (agent?.responsibleId && agent.responsibleId !== by.userId)
-        await notify(ctx, agent.responsibleId, { kind: "agent.skipped", title: msg("note.agentSkipped", { agent: agent.live?.name ?? msg("note.theAgent"), title: task.title }), body: why, taskId: task._id, spaceId: task.spaceId });
+        await notify(ctx, agent.responsibleId, { kind: "agent.skipped", title: msg("note.agentSkipped", { agent: agent.live?.name ?? msg("note.theAgent"), title: task.title }), body: whyMsg, taskId: task._id, spaceId: task.spaceId });
     }
   }
 }
@@ -165,7 +166,7 @@ export const wakeFromOutside = internalMutation({
   args: { taskId: v.id("tasks"), agentUserId: v.id("users"), text: v.string() },
   handler: async (ctx, { taskId, agentUserId, text }) => {
     const task = await ctx.db.get(taskId);
-    if (!task || !assigneesOf(task).includes(agentUserId)) throw new OneBaseError("المهمة غير مسندة إلى هذا الوكيل");
+    if (!task || !assigneesOf(task).includes(agentUserId)) throw new OneBaseError(keyed(msg("srv.agentMembers.notAssigned")));
     const r = await resolveMemberAgent(ctx, agentUserId);
     if ("error" in r) throw new OneBaseError(r.error);
     const threadId = await agentTaskThread(ctx, agentUserId, task);
@@ -207,9 +208,9 @@ const AGENT_DEFAULTS: Omit<AgentConfig, "name" | "description" | "instructions">
 };
 
 async function attachMember(ctx: MutationCtx, me: Actor, agent: Doc<"agents">, responsibleId: Id<"users">) {
-  if (agent.userId) throw new OneBaseError("هذا الوكيل عضو من قبل");
-  if (agent.isDefault) throw new OneBaseError("المساعد الافتراضي لا يصير وكيلاً عضواً");
-  if (!agent.live) throw new OneBaseError("انشره أولاً، ثم اجعله عضواً");
+  if (agent.userId) throw new OneBaseError(keyed(msg("srv.agentMembers.alreadyMember")));
+  if (agent.isDefault) throw new OneBaseError(keyed(msg("srv.agentMembers.defaultNotMember")));
+  if (!agent.live) throw new OneBaseError(keyed(msg("srv.agentMembers.publishFirst")));
   await requirePerson(ctx, responsibleId);
   // No email and no password: nothing can sign in as this row (auth links accounts by verified email).
   const userId = await ctx.db.insert("users", { name: agent.live.name.slice(0, 100), kind: "agent", status: "active" });
@@ -250,7 +251,7 @@ export const setResponsible = mutation({
   handler: async (ctx, { agentId, responsibleId }) => {
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
-    if (!agent.userId) throw new OneBaseError("هذا ليس وكيلاً عضواً");
+    if (!agent.userId) throw new OneBaseError(keyed(msg("connectorAuth.notAgent")));
     await requirePerson(ctx, responsibleId);
     await ctx.db.patch(agent._id, { responsibleId, updatedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "agent.responsible", resourceType: "agent", resourceId: agent._id, detail: { from: agent.responsibleId ?? null, to: responsibleId } });
@@ -295,7 +296,7 @@ export const mine = query({
     for (const a of await ctx.db.query("agents").collect()) {
       if (!a.userId || !(await pageAccess(ctx, me, a))) continue;
       // canSchedule: may make a schedule that runs as it (schedules.ts runAs).
-      out.push({ agentId: a._id, userId: a.userId, name: a.live?.name ?? "وكيل", running: a.enabled, responsible: a.responsibleId === me.userId, canSchedule: me.role === "admin" || a.responsibleId === me.userId });
+      out.push({ agentId: a._id, userId: a.userId, name: a.live?.name ?? keyed(msg("agentAct.anAgent")), running: a.enabled, responsible: a.responsibleId === me.userId, canSchedule: me.role === "admin" || a.responsibleId === me.userId });
     }
     return out.sort((x, y) => x.name.localeCompare(y.name, "ar"));
   },
@@ -381,7 +382,7 @@ export const page = query({
     const level = await levelOf(ctx, agentUserId);
     return {
       agentId: agent._id,
-      name: agent.live?.name ?? "وكيل",
+      name: agent.live?.name ?? keyed(msg("agentAct.anAgent")),
       description: agent.live?.description ?? "",
       running: agent.enabled,
       canStop: me.role === "admin" || agent.responsibleId === me.userId,

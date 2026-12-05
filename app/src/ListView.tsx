@@ -8,7 +8,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
 import { Icon } from "./icons";
 import { ask, EmptyState, Menu, PageHeader, tell } from "./ui";
-import { locale, t, tn, type Key } from "./i18n";
+import { locale, say, t, tn, type Key } from "./i18n";
 
 type ColType = "text" | "number" | "date" | "status" | "select" | "person" | "check";
 type Column = { key: string; name: string; type: ColType; options?: string[] };
@@ -214,7 +214,7 @@ export function ListPage({ listId, go }: { listId: string; go: (p: string) => vo
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 py-6 lg:px-8 lg:py-9">
       <a href={`#/space/${data.space._id}/lists`} className="text-xs text-muted hover:text-ink">
-        {data.space.name} · {t("list.lists")}
+        {say(data.space.name)} · {t("list.lists")}
       </a>
       <div className="mt-1 flex flex-wrap items-center gap-3">
         <input
@@ -416,7 +416,7 @@ function ListRows({ lists, spaceName }: { lists: (Summary & { spaceName?: string
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{l.title}</span>
               <span className="meta block truncate">
-                {spaceName && l.spaceName ? `${l.spaceName} · ` : ""}
+                {spaceName && l.spaceName ? `${say(l.spaceName)} · ` : ""}
                 {tn("count.rows", l.rowCount)} · {formatDate(l.updatedAt)}
               </span>
             </span>

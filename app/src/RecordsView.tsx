@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
-import { joinList, t, tn, tx, type Key } from "./i18n";
+import { joinList, say, t, tn, tx, type Key } from "./i18n";
 
 async function fileBase64(file: File) {
   const buf = new Uint8Array(await file.arrayBuffer());
@@ -271,7 +271,7 @@ function NewSetFromFile({ spaceId }: { spaceId: string }) {
           <div className="font-bold">{a?.ok ? t("records.nothingCreated") : t("records.unreadable")}</div>
           <ul className="list-disc ps-5">
             {errors.map((e, i) => (
-              <li key={i}>{e}</li>
+              <li key={i}>{say(e)}</li>
             ))}
           </ul>
         </div>
@@ -369,7 +369,7 @@ function ImportBox({ set }: { set: SetInfo }) {
           <div className="font-bold">{t("records.rejected")}</div>
           <ul className="list-disc ps-5">
             {result.errors.map((e, i) => (
-              <li key={i}>{e}</li>
+              <li key={i}>{say(e)}</li>
             ))}
           </ul>
         </div>

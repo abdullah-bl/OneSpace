@@ -140,7 +140,7 @@ export function AgentPage({ agentId, go }: { agentId: string; go: (path: string)
     );
   return (
     <Page
-      title={data.name}
+      title={say(data.name)}
       sub={
         <>
           <span className="badge">{t("agentMember.badge")}</span> {data.description}

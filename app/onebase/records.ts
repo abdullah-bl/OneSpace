@@ -13,7 +13,8 @@ import { assertCan, Denied, readableSpaceIds, requireActive, requireUserId } fro
 import { writeAudit } from "./audit";
 import { requireActor } from "./artifacts";
 import { cellValue, columnDef, subjectKind } from "./outputsSchema";
-import { excelSource, ImportError, inferColumns, keysFor, normalizeRef, ownerCandidates, sha256Hex, SOURCES, suggestUnique, validateRows, type ColumnDef, type InferredColumn, type RawTable } from "./recordSources";
+import { keyed, msg, textMsg } from "./lib/say";
+import { errorLines, excelSource, ImportError, inferColumns, keysFor, normalizeRef, ownerCandidates, sha256Hex, SOURCES, suggestUnique, validateRows, type ColumnDef, type InferredColumn, type RawTable } from "./recordSources";
 
 type Ctx = QueryCtx | MutationCtx;
 type Cell = string | number | boolean | null;
@@ -175,23 +176,23 @@ type SetDef = { name: string; columns: ColumnDef[]; subjectColumn: string; subje
 /** Checks a definition and inserts the set (version 0). The caller has checked "manage" on the space. */
 async function insertSet(ctx: MutationCtx, userId: Id<"users">, workspaceId: Id<"workspaces">, spaceId: Id<"spaces">, def: SetDef) {
   const space = await ctx.db.get(spaceId);
-  if (!space || space.kind !== "shared") throw new OneBaseError("السجلات تكون في مساحة مشتركة");
+  if (!space || space.kind !== "shared") throw new OneBaseError(keyed(msg("srv.records.sharedOnly")));
   const clean = def.name.trim();
-  if (!clean) throw new OneBaseError("اكتب اسماً لمجموعة السجلات");
+  if (!clean) throw new OneBaseError(keyed(msg("srv.records.nameIt")));
   const { columns, subjectColumn } = def;
-  if (columns.length === 0 || columns.length > 100) throw new OneBaseError("عرّف عموداً واحداً على الأقل");
+  if (columns.length === 0 || columns.length > 100) throw new OneBaseError(keyed(msg("srv.records.needColumn")));
   const keys = new Set<string>();
   const headers = new Set<string>();
   for (const c of columns) {
-    if (!KEY_RE.test(c.key)) throw new OneBaseError(`مفتاح العمود "${c.key}" غير صالح (حروف لاتينية وأرقام و _)`);
-    if (!c.header.trim()) throw new OneBaseError("لكل عمود عنوان كما في ملف Excel");
-    if (keys.has(c.key) || headers.has(c.header.trim())) throw new OneBaseError(`عمود مكرر: ${c.header}`);
+    if (!KEY_RE.test(c.key)) throw new OneBaseError(keyed(msg("srv.records.badKey", { key: c.key })));
+    if (!c.header.trim()) throw new OneBaseError(keyed(msg("srv.records.needHeader")));
+    if (keys.has(c.key) || headers.has(c.header.trim())) throw new OneBaseError(keyed(msg("srv.records.dupColumn", { header: c.header })));
     keys.add(c.key);
     headers.add(c.header.trim());
   }
-  if (!keys.has(subjectColumn)) throw new OneBaseError("اختر عمود رقم الهوية أو الرقم الوظيفي");
+  if (!keys.has(subjectColumn)) throw new OneBaseError(keyed(msg("srv.records.pickOwner")));
   const unique = def.uniqueBy?.length ? def.uniqueBy : [subjectColumn];
-  for (const k of unique) if (!keys.has(k)) throw new OneBaseError(`عمود منع التكرار غير معروف: ${k}`);
+  for (const k of unique) if (!keys.has(k)) throw new OneBaseError(keyed(msg("srv.records.unknownUnique", { key: k })));
   const id = await ctx.db.insert("recordSets", {
     workspaceId,
     spaceId,
@@ -219,13 +220,13 @@ export const createSet = mutation({
 });
 
 function decode(base64: string): Uint8Array {
-  if (base64.length > 15 * 1024 * 1024) throw new OneBaseError("الملف أكبر من 10 م.ب");
+  if (base64.length > 15 * 1024 * 1024) throw new OneBaseError(keyed(msg("srv.records.tooBig")));
   return new Uint8Array(Buffer.from(base64, "base64"));
 }
 
 async function parseFor(set: ReturnType<typeof shapeSet>, kind: string, input: unknown) {
   const source = SOURCES[kind];
-  if (!source) throw new OneBaseError("مصدر غير معروف");
+  if (!source) throw new OneBaseError(keyed(msg("srv.records.unknownSource")));
   let raw: RawTable;
   try {
     raw = await source.read(input);
@@ -261,7 +262,7 @@ export const commitImport = action({
     const set = await ctx.runQuery(internal.records.setForManager, { userId, recordSetId });
     const bytes = decode(dataBase64);
     const parsed = await parseFor(set, "excel", { bytes });
-    if (parsed.errors.length) throw new OneBaseError("رُفض الملف ولم يُستورد أي صف:\n" + parsed.errors.join("\n"));
+    if (parsed.errors.length) throw new OneBaseError(keyed(msg("srv.records.importRejected", { errors: textMsg(errorLines(parsed.errors)) })));
     const storageId = await ctx.storage.store(new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     try {
       return await ctx.runMutation(internal.records.insertImport, {
@@ -308,8 +309,8 @@ export async function analyzeBytes(ctx: ActionCtx, userId: Id<"users">, spaceId:
   let raw: RawTable;
   try {
     raw = await excelSource.read({ bytes });
-    if (raw.headers.length === 0) throw new ImportError(["الصف الأول في الملف فارغ: يجب أن يحوي عناوين الأعمدة"]);
-    if (raw.rows.length === 0) throw new ImportError(["الملف لا يحوي أي صف بيانات"]);
+    if (raw.headers.length === 0) throw new ImportError([keyed(msg("srv.records.noHeaders"))]);
+    if (raw.rows.length === 0) throw new ImportError([keyed(msg("srv.records.noRows"))]);
   } catch (e) {
     if (e instanceof ImportError) return { ok: false, errors: e.errors, name, rowCount: 0, columns: [], owner: null, uniqueBy: [] };
     throw e;
@@ -358,8 +359,8 @@ type CreateArgs = { spaceId: Id<"spaces">; name: string; fileName: string; colum
 export async function createFromBytes(ctx: ActionCtx, userId: Id<"users">, args: CreateArgs, bytes: Uint8Array): Promise<CreateResult> {
   await ctx.runQuery(internal.records.sharedSpaceForManager, { userId, spaceId: args.spaceId });
   const headers = args.columns.map((c) => c.header.trim());
-  if (new Set(headers).size !== headers.length) throw new OneBaseError("عمود مكرر في الاختيار");
-  if (!headers.includes(args.ownerHeader.trim())) return { ok: false, errors: ["اعتمد عمود صاحب السجل (رقم الهوية أو الرقم الوظيفي)"] };
+  if (new Set(headers).size !== headers.length) throw new OneBaseError(keyed(msg("srv.records.dupChoice")));
+  if (!headers.includes(args.ownerHeader.trim())) return { ok: false, errors: [keyed(msg("srv.records.adoptOwner"))] };
   const keys = keysFor(headers);
   const columns: ColumnDef[] = args.columns.map((c) => ({ key: keys.get(c.header.trim())!, header: c.header.trim(), type: c.type, required: c.required }));
   const subjectColumn = keys.get(args.ownerHeader.trim())!;
@@ -455,7 +456,7 @@ export const sharedSpaceForManager = internalQuery({
   handler: async (ctx, { userId, spaceId }) => {
     await requireActor(ctx, userId);
     const { space } = await assertCan(ctx, userId, spaceId, "manage");
-    if (space.kind !== "shared") throw new OneBaseError("السجلات تكون في مساحة مشتركة");
+    if (space.kind !== "shared") throw new OneBaseError(keyed(msg("srv.records.sharedOnly")));
     return null;
   },
 });
@@ -506,14 +507,14 @@ export const fileForRecordSet = internalQuery({
     await requireActor(ctx, userId);
     const id = ctx.db.normalizeId("files", fileId);
     const file = id ? await ctx.db.get(id) : null;
-    const missing = "الملف غير موجود أو لا تملك صلاحية الوصول إليه.";
+    const missing = keyed(msg("srv.records.fileMissing"));
     if (!file || file.status !== "active" || !scopeSpaceIds.includes(file.spaceId) || (scopeFileIds && !scopeFileIds.includes(file._id))) return { error: missing };
     if (!(await readableSpaceIds(ctx, userId)).includes(file.spaceId)) return { error: missing };
-    if (!/\.xlsx$/i.test(file.name) && !file.mime.includes("spreadsheetml")) return { error: "السجلات تُنشأ من ملف Excel بصيغة ‎.xlsx" };
+    if (!/\.xlsx$/i.test(file.name) && !file.mime.includes("spreadsheetml")) return { error: keyed(msg("srv.records.xlsxOnly")) };
     const target = spaceId ? ctx.db.normalizeId("spaces", spaceId) : file.spaceId;
     const space = target ? await ctx.db.get(target) : null;
-    if (!space) return { error: "المساحة غير موجودة." };
-    if (space.kind !== "shared") return { error: "السجلات تكون في مساحة مشتركة يديرها المستخدم. اذكر المساحة (spaceId) التي يُنشأ فيها السجل." };
+    if (!space) return { error: keyed(msg("srv.records.noSpace")) };
+    if (space.kind !== "shared") return { error: keyed(msg("srv.records.sharedManaged")) };
     return { storageId: file.storageId, fileName: file.name, spaceId: space._id, spaceName: space.name };
   },
 });

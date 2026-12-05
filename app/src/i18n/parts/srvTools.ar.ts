@@ -2,4 +2,18 @@
 // the reader's language. English is in srvTools.en.ts.
 
 export const srvToolsAr = {
+  // What a general tool is doing while it runs (tool.<name>, read by toolLabel)
+  "tool.ls": "يعرض المحتويات…",
+  "tool.read": "يقرأ…",
+  "tool.search": "يبحث…",
+  "tool.write": "يكتب…",
+  "tool.edit": "يعدّل…",
+  "tool.run": "يشغّل…",
+  "tool.skill": "يحمّل المهارة…",
+  "tool.share": "يشارك…",
+
+  // Result lines on the action card
+  "srv.general.skillFileSaved": "حُفظ {file} في /{skill}",
+  "srv.general.skillFileEdited": "عُدّل {file} في /{skill}",
+  "srv.general.memoryEdited": "الذاكرة: صُحّح {changed} سطراً وحُذف {removed}.",
 } as const;

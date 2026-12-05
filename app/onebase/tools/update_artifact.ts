@@ -1,4 +1,5 @@
 import { internal } from "../_generated/api";
+import { keyed, msg } from "../lib/say";
 import type { AppTool } from "./types";
 
 type Args = {
@@ -75,6 +76,6 @@ export const update_artifact: AppTool<Args> = {
       sources,
       expectVersion: t.expectVersion,
     });
-    return { content: `حُفظت النسخة ${r.version} من المخرج. artifactId=${r.artifactId}`, display: `حُفظت النسخة ${r.version}.`, undo: { restore: { artifactId: r.artifactId, version: r.version - 1 } }, artifactIds: [r.artifactId], spaceIds: [r.spaceId], version: r.version };
+    return { content: `حُفظت النسخة ${r.version} من المخرج. artifactId=${r.artifactId}`, display: keyed(msg("srv.update_artifact.saved", { version: String(r.version) })), undo: { restore: { artifactId: r.artifactId, version: r.version - 1 } }, artifactIds: [r.artifactId], spaceIds: [r.spaceId], version: r.version };
   },
 };

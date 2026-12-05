@@ -15,6 +15,7 @@ import { assertCan, currentSpaceRole, Denied, readableSpaceIds, requireActive, r
 import { writeAudit } from "./audit";
 import { maskSecrets } from "./lib/secrets";
 import { fireTriggers } from "./triggers";
+import { keyed, msg, plainError } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 export type ColumnType = Doc<"lists">["columns"][number]["type"];
@@ -73,20 +74,20 @@ async function peopleOf(ctx: Ctx, space: Doc<"spaces">) {
 
 function cleanTitle(t: unknown) {
   const s = String(t ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, TITLE_MAX);
-  if (!s) throw new OneBaseError("اكتب اسماً للقائمة");
+  if (!s) throw new OneBaseError(keyed(msg("srv.lists.nameIt")));
   return s;
 }
 
 /** Columns as sent (keys kept for existing ones, new ones get the next key). */
 function cleanColumns(cols: { key?: string; name: string; type: string; options?: string[] }[], nextKey: number) {
-  if (!Array.isArray(cols) || !cols.length) throw new OneBaseError("القائمة تحتاج عموداً واحداً على الأقل");
-  if (cols.length > MAX_COLUMNS) throw new OneBaseError(`الحد ${MAX_COLUMNS} عموداً`);
+  if (!Array.isArray(cols) || !cols.length) throw new OneBaseError(keyed(msg("srv.lists.needColumn")));
+  if (cols.length > MAX_COLUMNS) throw new OneBaseError(keyed(msg("srv.lists.maxColumns", { n: MAX_COLUMNS })));
   const seen = new Set<string>();
   const out: Column[] = [];
   for (const c of cols) {
     const name = String(c?.name ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, COLUMN_NAME_MAX);
-    if (!name) throw new OneBaseError("عمود بلا اسم");
-    if (seen.has(name)) throw new OneBaseError(`عمودان باسم «${name}»`);
+    if (!name) throw new OneBaseError(keyed(msg("srv.lists.unnamedColumn")));
+    if (seen.has(name)) throw new OneBaseError(keyed(msg("srv.lists.twoColumns", { name })));
     seen.add(name);
     const type = (COLUMN_TYPES.includes(c.type as ColumnType) ? c.type : "text") as ColumnType;
     let key = typeof c.key === "string" && /^c\d+$/.test(c.key) ? c.key : "";
@@ -98,7 +99,7 @@ function cleanColumns(cols: { key?: string; name: string; type: string; options?
     }
     out.push(col);
   }
-  if (new Set(out.map((c) => c.key)).size !== out.length) throw new OneBaseError("مفاتيح الأعمدة مكررة");
+  if (new Set(out.map((c) => c.key)).size !== out.length) throw new OneBaseError(keyed(msg("srv.lists.dupKeys")));
   return { columns: out, nextKey };
 }
 
@@ -114,22 +115,22 @@ function cleanCell(col: Column, raw: unknown, people: { userId: string; name: st
   switch (col.type) {
     case "number": {
       const n = typeof raw === "number" ? raw : Number(toDigits(String(raw).trim()));
-      if (!Number.isFinite(n)) throw new OneBaseError(`«${col.name}» يقبل أرقاماً فقط`);
+      if (!Number.isFinite(n)) throw new OneBaseError(keyed(msg("srv.lists.numbersOnly", { column: col.name })));
       return n;
     }
     case "check":
       return raw === true || raw === "true" || raw === 1 || raw === "1" || raw === "نعم" || raw === "✓";
     case "date": {
       const s = toDigits(String(raw).trim()).slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) throw new OneBaseError(`«${col.name}»: التاريخ بصيغة YYYY-MM-DD`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) throw new OneBaseError(keyed(msg("srv.lists.dateFormat", { column: col.name })));
       return s;
     }
     case "status":
     case "select": {
       const s = String(raw).trim().slice(0, 60);
       if (col.options?.includes(s)) return s;
-      if (!grow) throw new OneBaseError(`«${s}» ليست من خيارات «${col.name}»`);
-      if ((col.options?.length ?? 0) >= MAX_OPTIONS) throw new OneBaseError(`«${col.name}»: الحد ${MAX_OPTIONS} خياراً`);
+      if (!grow) throw new OneBaseError(keyed(msg("srv.lists.notAnOption", { value: s, column: col.name })));
+      if ((col.options?.length ?? 0) >= MAX_OPTIONS) throw new OneBaseError(keyed(msg("srv.lists.maxOptions", { column: col.name, n: MAX_OPTIONS })));
       col.options = [...(col.options ?? []), s];
       return s;
     }
@@ -137,8 +138,8 @@ function cleanCell(col: Column, raw: unknown, people: { userId: string; name: st
       const s = String(raw).trim();
       const partial = s.length >= 2 ? people.filter((p) => p.name.includes(s)) : [];
       const hit = people.find((p) => p.userId === s) ?? people.find((p) => p.name === s) ?? (partial.length === 1 ? partial[0] : undefined);
-      if (!hit && partial.length > 1) throw new OneBaseError(`«${s}» يطابق أكثر من شخص: ${partial.map((p) => p.name).join("، ")}`);
-      if (!hit) throw new OneBaseError(`«${s}» ليس ممن يرون هذه المساحة`);
+      if (!hit && partial.length > 1) throw new OneBaseError(keyed(msg("srv.lists.manyPeople", { name: s, people: partial.map((p) => p.name) })));
+      if (!hit) throw new OneBaseError(keyed(msg("srv.lists.notInSpace", { name: s })));
       return hit.userId;
     }
     default:
@@ -151,7 +152,7 @@ function cleanCells(columns: Column[], cells: Record<string, unknown>, people: {
   const out: Record<string, Cell> = {};
   for (const [k, raw] of Object.entries(cells ?? {})) {
     const col = columns.find((c) => c.key === k) ?? columns.find((c) => c.name === k);
-    if (!col) throw new OneBaseError(`لا يوجد عمود «${k}». الأعمدة: ${columns.map((c) => c.name).join("، ")}`);
+    if (!col) throw new OneBaseError(keyed(msg("srv.lists.noColumn", { name: k, columns: columns.map((c) => c.name) })));
     out[col.key] = cleanCell(col, raw, people, grow);
   }
   return out;
@@ -179,7 +180,7 @@ async function insertList(
 ) {
   const { space } = await assertCan(ctx, userId, spaceId, "write");
   const count = (await ctx.db.query("lists").withIndex("by_space", (q) => q.eq("spaceId", space._id)).collect()).length;
-  if (count >= MAX_LISTS_PER_SPACE) throw new OneBaseError(`الحد ${MAX_LISTS_PER_SPACE} قائمة في المساحة`);
+  if (count >= MAX_LISTS_PER_SPACE) throw new OneBaseError(keyed(msg("srv.lists.maxLists", { n: MAX_LISTS_PER_SPACE })));
   const cols = a.columns?.length ? a.columns : [{ name: "المهمة", type: "text" }, { name: "الحالة", type: "status" }, { name: "الموعد", type: "date" }];
   const { columns, nextKey } = cleanColumns(cols, 1);
   const rows = (a.rows ?? []).slice(0, MAX_ROWS);
@@ -266,7 +267,7 @@ async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"li
   if (c.addColumns?.length) {
     for (const n of c.addColumns) {
       const name = String(n?.name ?? "").trim();
-      if (columns.some((x) => x.name === name)) throw new OneBaseError(`العمود «${name}» موجود في «${list.title}»؛ عبّئه بـ update بدل إضافته`);
+      if (columns.some((x) => x.name === name)) throw new OneBaseError(keyed(msg("srv.lists.columnExists", { name, list: list.title })));
     }
     const r = cleanColumns([...columns, ...c.addColumns.map((n) => ({ name: n.name, type: n.type, options: n.options }))], nextKey);
     addedColumns.push(...r.columns.slice(columns.length).map((x) => x.key));
@@ -284,7 +285,7 @@ async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"li
   let count = rows.length;
   for (const u of c.update ?? []) {
     const row = byId.get(String(u.rowId));
-    if (!row) throw new OneBaseError(`لا يوجد صف ${u.rowId} في «${list.title}»`);
+    if (!row) throw new OneBaseError(keyed(msg("srv.lists.noRow", { row: String(u.rowId), list: list.title })));
     const cells = cleanCells(columns, u.cells ?? {}, people, grow);
     restore.push({ rowId: row._id, cells: row.cells, order: row.order });
     const next = { ...row.cells, ...cells };
@@ -294,14 +295,14 @@ async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"li
   }
   for (const id of c.remove ?? []) {
     const row = byId.get(String(id));
-    if (!row) throw new OneBaseError(`لا يوجد صف ${id} في «${list.title}»`);
+    if (!row) throw new OneBaseError(keyed(msg("srv.lists.noRow", { row: String(id), list: list.title })));
     restore.push({ cells: row.cells, order: row.order });
     await ctx.db.delete(row._id);
     count--;
   }
   let order = rows.reduce((m, r) => Math.max(m, r.order), 0);
   for (const cellsIn of c.add ?? []) {
-    if (count >= MAX_ROWS) throw new OneBaseError(`الحد ${MAX_ROWS} صف للقائمة`);
+    if (count >= MAX_ROWS) throw new OneBaseError(keyed(msg("srv.lists.maxRows", { n: String(MAX_ROWS) })));
     const cells = cleanCells(columns, cellsIn ?? {}, people, grow);
     const rowId = await ctx.db.insert("listRows", { listId: list._id, cells, order: ++order, createdBy: userId, updatedBy: userId, createdAt: now, updatedAt: now });
     added.push(rowId);
@@ -321,9 +322,9 @@ async function applyChanges(ctx: MutationCtx, userId: Id<"users">, list: Doc<"li
  */
 export async function appendFromForm(ctx: MutationCtx, listId: Id<"lists">, cells: Record<string, unknown>, userId: Id<"users">, senderKey?: string) {
   const list = await ctx.db.get(listId);
-  if (!list) throw new OneBaseError("القائمة المرتبطة بالنموذج حُذفت");
+  if (!list) throw new OneBaseError(keyed(msg("srv.lists.formListGone")));
   const space = await ctx.db.get(list.spaceId);
-  if (!space) throw new OneBaseError("القائمة المرتبطة بالنموذج حُذفت");
+  if (!space) throw new OneBaseError(keyed(msg("srv.lists.formListGone")));
   const rowId = (await applyChanges(ctx, userId, list, space, { add: [cells] }, false, "form")).added[0]!;
   // A reply is outside text: the assistant reads it as data (read_list), and the guard screens it (plans/12).
   await ctx.db.patch(rowId as Id<"listRows">, { fromForm: true });
@@ -374,7 +375,7 @@ export const recent = query({
       const space = await ctx.db.get(sid);
       if (!space) continue;
       const rows = await ctx.db.query("lists").withIndex("by_space", (q) => q.eq("spaceId", sid)).order("desc").take(100);
-      for (const l of rows) out.push({ ...summary(l), spaceName: space.kind === "personal" ? "مساحتي" : space.name, personal: space.kind === "personal" });
+      for (const l of rows) out.push({ ...summary(l), spaceName: space.kind === "personal" ? keyed(msg("space.mine")) : space.name, personal: space.kind === "personal" });
     }
     return out.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200);
   },
@@ -406,7 +407,7 @@ export const get = query({
     return {
       list: { _id: list._id, title: list.title, description: list.description ?? "", columns: list.columns, view: list.view, updatedAt: list.updatedAt },
       rows: rows.map((r) => ({ _id: r._id, cells: r.cells, order: r.order, steering: r.steering?.quote ?? null })),
-      space: { _id: space._id, name: space.kind === "personal" ? "مساحتي" : space.name, personal: space.kind === "personal" },
+      space: { _id: space._id, name: space.kind === "personal" ? keyed(msg("space.mine")) : space.name, personal: space.kind === "personal" },
       people: await withSenders(ctx, await peopleOf(ctx, space), list, rows),
       canWrite,
       canDelete,
@@ -516,7 +517,7 @@ async function placeFor(ctx: Ctx, userId: Id<"users">, threadId: string | undefi
     }
   }
   const personal = (await ctx.db.query("spaces").withIndex("by_owner", (q) => q.eq("ownerId", userId)).collect()).find((s) => s.kind === "personal");
-  if (!personal) throw new OneBaseError("لا توجد مساحة خاصة");
+  if (!personal) throw new OneBaseError(keyed(msg("srv.lists.noPersonal")));
   return personal;
 }
 
@@ -536,7 +537,7 @@ const tryTool = async <T>(f: () => Promise<T>) => {
   try {
     return { ok: true as const, ...(await f()) };
   } catch (e) {
-    return { ok: false as const, error: e instanceof Denied ? "القائمة غير موجودة أو لا تملك تعديلها" : e instanceof Error ? e.message : String(e) };
+    return { ok: false as const, error: e instanceof Denied ? "القائمة غير موجودة أو لا تملك تعديلها" : plainError(e) };
   }
 };
 

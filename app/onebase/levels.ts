@@ -8,6 +8,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { Denied, requireActive, requireAdmin, statusOf } from "./access";
 import { writeAudit } from "./audit";
+import { keyed, msg } from "./lib/say";
 import { asLevel, levelOf, levelSource, MAX_SUBAGENTS, usedToday } from "./lib/levels";
 import { COMPANION_TOOLS, currentToolName, tools as registry } from "./tools";
 
@@ -61,16 +62,16 @@ export const save = mutation({
   handler: async (ctx, { levelId, ...a }) => {
     const me = await requireAdmin(ctx);
     const name = a.name.trim().slice(0, NAME_MAX);
-    if (!name) throw new OneBaseError("اكتب اسم المستوى");
+    if (!name) throw new OneBaseError(keyed(msg("srv.levels.writeName")));
     const tools = a.tools === null ? undefined : [...new Set(a.tools.map(currentToolName))];
-    if (tools?.some((t) => !Object.hasOwn(registry, t))) throw new OneBaseError("أداة غير معروفة");
+    if (tools?.some((t) => !Object.hasOwn(registry, t))) throw new OneBaseError(keyed(msg("srv.levels.unknownTool")));
     const sources = a.sources == null ? undefined : [...new Set(a.sources)].map((sid) => ctx.db.normalizeId("dataSources", sid));
-    if (sources?.some((x) => !x)) throw new OneBaseError("مصدر بيانات غير معروف");
+    if (sources?.some((x) => !x)) throw new OneBaseError(keyed(msg("srv.levels.unknownSource")));
     const spaceIds: Id<"spaces">[] = [];
     for (const sid of new Set(a.spaceIds ?? [])) {
       const nid = ctx.db.normalizeId("spaces", sid);
       const sp = nid ? await ctx.db.get(nid) : null;
-      if (!sp || sp.kind !== "shared" || sp.workspaceId !== me.workspace._id) throw new OneBaseError("مساحة غير صالحة");
+      if (!sp || sp.kind !== "shared" || sp.workspaceId !== me.workspace._id) throw new OneBaseError(keyed(msg("srv.levels.badSpace")));
       spaceIds.push(sp._id);
     }
     const row = {
@@ -87,7 +88,7 @@ export const save = mutation({
       updatedAt: Date.now(),
     };
     const clash = (await ctx.db.query("levels").collect()).find((l) => l.name === name && l._id !== levelId);
-    if (clash) throw new OneBaseError(`يوجد مستوى باسم «${name}»`);
+    if (clash) throw new OneBaseError(keyed(msg("srv.levels.nameTaken", { name })));
     let id: Id<"levels">;
     if (levelId) {
       const nid = ctx.db.normalizeId("levels", levelId);
@@ -96,7 +97,7 @@ export const save = mutation({
       await ctx.db.patch(id, row);
     } else {
       const count = (await ctx.db.query("levels").collect()).length;
-      if (count >= MAX_LEVELS) throw new OneBaseError(`الحد ${MAX_LEVELS} مستوى`);
+      if (count >= MAX_LEVELS) throw new OneBaseError(keyed(msg("srv.levels.max", { n: MAX_LEVELS })));
       // The first level becomes the default (until then, everyone has no limits), unless it's a
       // team level: that one is only for its spaces' members.
       const firstGeneral = !spaceIds.length && !(await ctx.db.query("levels").collect()).some((l) => !l.spaceIds?.length);

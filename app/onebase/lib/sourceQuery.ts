@@ -17,11 +17,16 @@
 
 import { SQL } from "bun";
 import { mcpHash, type ConnectorTool, type McpToolDef, type TableInfo } from "./connectorTools";
+import { arabic, keyed, msg, type Msg, type MsgValue } from "./say";
+
+/** An error people may read (the admin's «افحص», an action card), keyed (plans/22). */
+const fail = (key: Parameters<typeof msg>[0], values?: Record<string, MsgValue>) => new Error(keyed(msg(key, values)));
 
 export type SourceKind = "postgres" | "mysql" | "sqlite" | "http" | "search" | "mcp";
 /** `bearer`: the caller's own access token, for a connector that runs as each person's account (plans/21 §5). */
 export type SourceSecret = { kind: SourceKind; url: string; headerName?: string; headerValue?: string; paths?: string[]; rowLimit: number; writeLimit: number; bearer?: string };
-export type SourceAnswer = { columns?: string[]; rows?: Record<string, unknown>[]; text?: string; truncated: boolean; changed?: number; undo?: DbUndo };
+/** `said`: a database write's `text` as a message, for the action card (plans/22). */
+export type SourceAnswer = { columns?: string[]; rows?: Record<string, unknown>[]; text?: string; said?: Msg; truncated: boolean; changed?: number; undo?: DbUndo };
 /** What «تراجع» needs to put a database write back. Server code only; never the model's words. */
 export type DbUndo = { op: "add" | "edit" | "delete"; table: string; key: string[]; columns: string[]; rows: Record<string, unknown>[]; keys: Record<string, unknown>[] };
 
@@ -43,13 +48,13 @@ function skeleton(sql: string): string {
 /** Throws with an Arabic reason unless `sql` is a single read-only SELECT. Returns it without a trailing ";". */
 export function checkReadOnlySql(sql: string): string {
   const text = sql.trim().replace(/;\s*$/, "");
-  if (!text) throw new Error("الاستعلام فارغ");
-  if (text.length > 8000) throw new Error("الاستعلام أطول من المسموح");
+  if (!text) throw fail("srv.sourceQuery.emptyQuery");
+  if (text.length > 8000) throw fail("srv.sourceQuery.queryTooLong");
   const sk = skeleton(text);
-  if (sk.includes(";")) throw new Error("استعلام واحد فقط في كل مرة");
-  if (!/^\s*(select|with)\b/i.test(sk)) throw new Error("القراءة فقط: يبدأ الاستعلام بـ SELECT أو WITH");
+  if (sk.includes(";")) throw fail("srv.sourceQuery.oneQuery");
+  if (!/^\s*(select|with)\b/i.test(sk)) throw fail("srv.sourceQuery.selectOnly");
   const bad = sk.match(WRITE_WORDS);
-  if (bad) throw new Error(`القراءة فقط: «${bad[0]}» غير مسموحة`);
+  if (bad) throw fail("srv.sourceQuery.wordNotAllowed", { word: bad[0] });
   return text;
 }
 
@@ -73,7 +78,7 @@ function plain(v: unknown): unknown {
 
 function withTimeout<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
-  const t = new Promise<never>((_, rej) => (timer = setTimeout(() => rej(new Error("تجاوز الطلب الوقت المسموح")), TIMEOUT_MS)));
+  const t = new Promise<never>((_, rej) => (timer = setTimeout(() => rej(fail("srv.sourceQuery.timeout")), TIMEOUT_MS)));
   return Promise.race([work, t]).finally(() => clearTimeout(timer));
 }
 
@@ -123,20 +128,20 @@ class Params {
   }
 }
 
-function checkValues(what: string, raw: unknown, columns: string[], required: boolean): Record<string, Value> {
+function checkValues(what: MsgValue, raw: unknown, columns: string[], required: boolean): Record<string, Value> {
   if (raw === undefined || raw === null) {
-    if (required) throw new Error(`أرسل ${what}`);
+    if (required) throw fail("srv.sourceQuery.send", { what });
     return {};
   }
-  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${what}: كائن من «عمود: قيمة»`);
+  if (typeof raw !== "object" || Array.isArray(raw)) throw fail("srv.sourceQuery.notObject", { what });
   const out: Record<string, Value> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!columns.includes(k)) throw new Error(`${what}: لا يوجد عمود «${k}». الأعمدة: ${columns.join("، ")}`);
-    if (v !== null && typeof v !== "string" && typeof v !== "boolean" && !(typeof v === "number" && Number.isFinite(v))) throw new Error(`${what}: قيمة «${k}» نص أو رقم أو صح/خطأ أو null فقط`);
-    if (typeof v === "string" && v.length > 100_000) throw new Error(`${what}: قيمة «${k}» أطول من المسموح`);
+    if (!columns.includes(k)) throw fail("srv.sourceQuery.noColumn", { what, column: k, columns });
+    if (v !== null && typeof v !== "string" && typeof v !== "boolean" && !(typeof v === "number" && Number.isFinite(v))) throw fail("srv.sourceQuery.badValue", { what, column: k });
+    if (typeof v === "string" && v.length > 100_000) throw fail("srv.sourceQuery.valueTooLong", { what, column: k });
     out[k] = v as Value;
   }
-  if (required && !Object.keys(out).length) throw new Error(`${what} فارغ`);
+  if (required && !Object.keys(out).length) throw fail("srv.sourceQuery.empty", { what });
   return out;
 }
 
@@ -151,7 +156,7 @@ function keepable(v: unknown): Value {
   if (v === null || v === undefined) return null;
   if (typeof v === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
   if (v instanceof Date) return v.toISOString();
-  if (v instanceof Uint8Array) throw new Error("في الصفوف بيانات ثنائية لا يمكن حفظها للتراجع، فلم يتغيّر شيء");
+  if (v instanceof Uint8Array) throw fail("srv.sourceQuery.binary");
   if (typeof v === "object") return JSON.stringify(v);
   return v as Value;
 }
@@ -198,9 +203,9 @@ export async function runDbWrite(src: SourceSecret, tool: ConnectorTool, args: R
   const lock = kind === "sqlite" ? "" : " FOR UPDATE";
   if (tool.op === "add") {
     const rows = Array.isArray(args.rows) ? args.rows : args.values ? [args.values] : [];
-    if (!rows.length) throw new Error("أرسل rows: صفوفاً من «عمود: قيمة»");
-    if (rows.length > ceiling) throw new Error(`أكثر من الحد المسموح (${ceiling} صفاً في كل مرة)، فلم يتغيّر شيء`);
-    const vals = rows.map((r, i) => checkValues(`الصف ${i + 1}`, r, columns, true));
+    if (!rows.length) throw fail("srv.sourceQuery.sendRows");
+    if (rows.length > ceiling) throw fail("srv.sourceQuery.overLimit", { limit: ceiling });
+    const vals = rows.map((r, i) => checkValues(msg("srv.sourceQuery.row", { n: i + 1 }), r, columns, true));
     const returning = tool.undo && kind !== "mysql" ? ` RETURNING ${keySelect(kind, key)}` : "";
     const keys = await inWriteTx(src, async (tx) => {
       const out: Record<string, unknown>[] = [];
@@ -212,17 +217,18 @@ export async function runDbWrite(src: SourceSecret, tool: ConnectorTool, args: R
       }
       return out;
     });
-    return { changed: vals.length, text: `أُضيف ${vals.length} صف إلى ${table}.`, truncated: false, ...(returning ? { undo: { op: "add", table, key, columns, rows: [], keys } } : {}) };
+    const said = msg("srv.sourceQuery.rowsAdded", { n: vals.length, table });
+    return { changed: vals.length, text: arabic(said), said, truncated: false, ...(returning ? { undo: { op: "add", table, key, columns, rows: [], keys } } : {}) };
   }
-  if (tool.op !== "edit" && tool.op !== "delete") throw new Error("أداة غير معروفة");
-  const where = checkValues("where (الشرط)", args.where, columns, true);
-  const set = tool.op === "edit" ? checkValues("set (القيم الجديدة)", args.set, columns, true) : {};
+  if (tool.op !== "edit" && tool.op !== "delete") throw fail("srv.sourceQuery.unknownTool");
+  const where = checkValues(msg("srv.sourceQuery.whereWhat"), args.where, columns, true);
+  const set = tool.op === "edit" ? checkValues(msg("srv.sourceQuery.setWhat"), args.set, columns, true) : {};
   const captured = await inWriteTx(src, async (tx) => {
     // Count (and lock) the matching rows first: over the ceiling, nothing is changed.
     const p = new Params(kind);
     const sel = `SELECT ${key.length ? keySelect(kind, key) + ", " : ""}* FROM ${T} WHERE ${whereSql(kind, p, where)} LIMIT ${ceiling + 1}${lock}`;
     const before = [...(await tx.unsafe(sel, p.list))] as Record<string, unknown>[];
-    if (before.length > ceiling) throw new OverCeiling(`الشرط يطابق أكثر من ${ceiling} صفاً، فلم يتغيّر شيء. ضيّق الشرط.`);
+    if (before.length > ceiling) throw new OverCeiling(keyed(msg("srv.sourceQuery.matchOver", { limit: ceiling })));
     if (!before.length) return { rows: [] as Record<string, Value>[], keys: [] as Record<string, unknown>[] };
     const kept = before.map((r) => keepRow(r, [...new Set([...key, ...(tool.op === "edit" ? Object.keys(set) : columns)])]));
     const q = new Params(kind);
@@ -234,16 +240,17 @@ export async function runDbWrite(src: SourceSecret, tool: ConnectorTool, args: R
         : `DELETE FROM ${T} WHERE ${whereSql(kind, q, where)}`;
     const r = await tx.unsafe(stmt, q.list);
     // Counted again in the same transaction: anything else means roll back.
-    if (countOf(r) !== before.length) throw new OverCeiling(`تغيّر عدد الصفوف أثناء التنفيذ (${countOf(r)} بدل ${before.length})، فلم يتغيّر شيء`);
+    if (countOf(r) !== before.length) throw new OverCeiling(keyed(msg("srv.sourceQuery.countChanged", { got: countOf(r), want: before.length })));
     // Where the edited rows are now: their key, with any new key values from `set`.
     const keys = kept.map((row) => Object.fromEntries(key.map((k) => [k, k in set ? set[k] : row[k]])));
     return { rows: kept, keys };
   });
   const n = captured.rows.length;
-  const verb = tool.op === "edit" ? "عُدّل" : "حُذف";
+  const said = n ? msg(tool.op === "edit" ? "srv.sourceQuery.rowsEdited" : "srv.sourceQuery.rowsDeleted", { n, table }) : msg("srv.sourceQuery.noMatch", { table });
   return {
     changed: n,
-    text: n ? `${verb} ${n} صف في ${table}.` : `لا صفوف تطابق الشرط في ${table}؛ لم يتغيّر شيء.`,
+    text: arabic(said),
+    said,
     truncated: false,
     ...(n && tool.undo ? { undo: { op: tool.op, table, key, columns: tool.op === "edit" ? Object.keys(set) : columns, rows: captured.rows, keys: captured.keys } } : {}),
   };
@@ -254,7 +261,7 @@ export async function undoDbWrite(src: SourceSecret, u: DbUndo): Promise<number>
   const kind = src.kind;
   const T = qid(kind, u.table, true);
   const keyWhere = (p: Params, k: Record<string, unknown>) => u.key.map((c) => (k[c] === null ? `${c === "rowid" && kind === "sqlite" ? "rowid" : qid(kind, c)} IS NULL` : `${c === "rowid" && kind === "sqlite" ? "rowid" : qid(kind, c)} = ${p.add(k[c] as Value)}`)).join(" AND ");
-  const stale = () => new Error("تغيّرت هذه الصفوف في النظام منذ ذلك، فلم يتغيّر شيء");
+  const stale = () => fail("srv.sourceQuery.stale");
   return await inWriteTx(src, async (tx) => {
     let n = 0;
     if (u.op === "add") {
@@ -314,11 +321,11 @@ async function readBody(res: Response): Promise<{ text: string; truncated: boole
 export function httpTarget(src: Pick<SourceSecret, "url" | "paths">, path = "", params: Record<string, string> = {}): string {
   const base = new URL(src.url.endsWith("/") ? src.url : src.url + "/");
   const rel = String(path).replace(/^\/+/, "");
-  if (/^[a-z]+:/i.test(rel) || rel.includes("..") || rel.includes("\\")) throw new Error("مسار غير مسموح");
+  if (/^[a-z]+:/i.test(rel) || rel.includes("..") || rel.includes("\\")) throw fail("srv.sourceQuery.pathNotAllowed");
   const url = new URL(rel, base);
-  if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) throw new Error("مسار خارج عنوان المصدر");
+  if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) throw fail("srv.sourceQuery.pathOutside");
   const sub = "/" + url.pathname.slice(base.pathname.length);
-  if (src.paths?.length && !src.paths.some((p) => sub.startsWith("/" + p.replace(/^\/+/, "")))) throw new Error(`المسارات المسموحة: ${src.paths.join("، ")}`);
+  if (src.paths?.length && !src.paths.some((p) => sub.startsWith("/" + p.replace(/^\/+/, "")))) throw fail("srv.sourceQuery.allowedPaths", { paths: src.paths });
   for (const [k, v] of Object.entries(params ?? {})) url.searchParams.set(String(k), String(v));
   return url.toString();
 }
@@ -327,7 +334,7 @@ const stringParams = (p: unknown): Record<string, string> => (p && typeof p === 
 
 async function runHttp(src: SourceSecret, args: Record<string, unknown>): Promise<SourceAnswer> {
   const res = await fetch(httpTarget(src, String(args.path ?? ""), stringParams(args.params)), { method: "GET", headers: headers(src), redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`ردّ النظام بـ HTTP ${res.status}`);
+  if (!res.ok) throw fail("srv.sourceQuery.httpStatus", { status: String(res.status) });
   return await readBody(res);
 }
 
@@ -335,19 +342,19 @@ const METHOD = { post: "POST", put: "PUT", patch: "PATCH", remove: "DELETE" } as
 
 async function runHttpWrite(src: SourceSecret, tool: ConnectorTool, args: Record<string, unknown>): Promise<SourceAnswer> {
   const method = METHOD[tool.op as keyof typeof METHOD];
-  if (!method) throw new Error("أداة غير معروفة");
+  if (!method) throw fail("srv.sourceQuery.unknownTool");
   // Only under this tool's prefix (and the base URL), whatever the model sends.
   const url = httpTarget({ url: src.url, paths: [tool.path ?? "/"] }, String(args.path ?? ""), stringParams(args.params));
   const body = args.body === undefined ? undefined : JSON.stringify(args.body);
-  if (body && body.length > 200_000) throw new Error("المحتوى أطول من المسموح");
+  if (body && body.length > 200_000) throw fail("srv.sourceQuery.bodyTooLong");
   const res = await fetch(url, { method, headers: { ...headers(src), ...(body ? { "Content-Type": "application/json" } : {}) }, body, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`ردّ النظام بـ HTTP ${res.status}`);
+  if (!res.ok) throw fail("srv.sourceQuery.httpStatus", { status: String(res.status) });
   return { ...(await readBody(res)), changed: 1 };
 }
 
 async function runSearch(src: SourceSecret, query: string): Promise<SourceAnswer> {
   const q = query.trim().slice(0, 400);
-  if (!q) throw new Error("اكتب ما تبحث عنه");
+  if (!q) throw fail("srv.sourceQuery.writeQuery");
   let url: string;
   if (src.url.includes("{q}")) url = src.url.replace("{q}", encodeURIComponent(q));
   else {
@@ -357,7 +364,7 @@ async function runSearch(src: SourceSecret, query: string): Promise<SourceAnswer
     url = u.toString();
   }
   const res = await fetch(url, { headers: headers(src), redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`ردّ محرك البحث بـ HTTP ${res.status}`);
+  if (!res.ok) throw fail("srv.sourceQuery.searchStatus", { status: String(res.status) });
   const data: any = await res.json().catch(() => null);
   const items: any[] = data?.results ?? data?.items ?? data?.hits ?? [];
   if (!Array.isArray(items)) return await readBody(res);
@@ -386,22 +393,22 @@ async function rpc(src: SourceSecret, session: { id?: string }, method: string, 
   const sid = res.headers.get("mcp-session-id");
   if (sid) session.id = sid;
   if (id === null) return null;
-  if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "رفض خادم MCP الدخول" : `ردّ خادم MCP بـ HTTP ${res.status}`);
+  if (!res.ok) throw res.status === 401 || res.status === 403 ? fail("srv.sourceQuery.mcpDenied") : fail("srv.sourceQuery.mcpStatus", { status: String(res.status) });
   const type = res.headers.get("content-type") ?? "";
   const text = await res.text();
-  let msg: any = null;
+  let reply: any = null;
   if (type.includes("event-stream")) {
     for (const line of text.split(/\r?\n/)) {
       if (!line.startsWith("data:")) continue;
       try {
         const m = JSON.parse(line.slice(5).trim());
-        if (m?.id === id) msg = m;
+        if (m?.id === id) reply = m;
       } catch {}
     }
-  } else msg = JSON.parse(text);
-  if (!msg) throw new Error("رد غير مفهوم من خادم MCP");
-  if (msg.error) throw new Error(`خادم MCP: ${String(msg.error.message ?? "خطأ").slice(0, 200)}`);
-  return msg.result;
+  } else reply = JSON.parse(text);
+  if (!reply) throw fail("srv.sourceQuery.mcpUnclear");
+  if (reply.error) throw fail("srv.sourceQuery.mcpError", { error: reply.error.message ? String(reply.error.message).slice(0, 200) : msg("srv.sourceQuery.error") });
+  return reply.result;
 }
 
 async function mcpSession(src: SourceSecret) {
@@ -430,7 +437,7 @@ export async function listMcpTools(src: SourceSecret): Promise<McpToolDef[]> {
 /** The server describes a pinned tool differently now (or dropped it): it is not called. */
 export class ToolChanged extends Error {
   constructor() {
-    super("تغيّرت هذه الأداة على الخادم منذ آخر فحص، فهي محظورة حتى يراجعها مدير النظام");
+    super(keyed(msg("srv.sourceQuery.toolChanged")));
   }
 }
 
@@ -450,7 +457,7 @@ async function runMcp(src: SourceSecret, tool: ConnectorTool, args: Record<strin
   }
   if (!parts.length && r?.structuredContent) parts.push(JSON.stringify(r.structuredContent, null, 1));
   const text = parts.join("\n\n");
-  if (r?.isError) throw new Error(`فشلت أداة MCP: ${text.slice(0, 300)}`);
+  if (r?.isError) throw fail("srv.sourceQuery.mcpFailed", { text: text.slice(0, 300) });
   return { text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT };
 }
 
@@ -459,7 +466,7 @@ export async function runTool(src: SourceSecret, tool: ConnectorTool, args: Reco
   if (src.kind === "mcp") return await runMcp(src, tool, args);
   switch (tool.op) {
     case "query":
-      if (typeof args.sql !== "string" || !args.sql.trim()) throw new Error("أرسل sql: استعلام SELECT واحد");
+      if (typeof args.sql !== "string" || !args.sql.trim()) throw fail("srv.sourceQuery.sendSql");
       return await runSql(src, args.sql);
     case "add":
     case "edit":
@@ -475,7 +482,7 @@ export async function runTool(src: SourceSecret, tool: ConnectorTool, args: Reco
     case "search":
       return await runSearch(src, String(args.query ?? ""));
   }
-  throw new Error("أداة غير معروفة");
+  throw fail("srv.sourceQuery.unknownTool");
 }
 
 // ---------------------------------------------------------------- «افحص»

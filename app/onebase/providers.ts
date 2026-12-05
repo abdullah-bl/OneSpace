@@ -19,7 +19,8 @@ import { decideFromEnv, embedConfigFromDb, embeddingSignature, ensureEmbeddingIn
 import { writeAudit } from "./audit";
 import { scheduleIngest } from "./ingest";
 import { isTooLong, PROBE_SIZES, probeLimit } from "./lib/inputLimit";
-import { detectFlavor, explainModelError, fitsRole, FLAVOR_LABEL, readModels, TINY_PNG, type Flavor, type ModelInfo, type ServerRole } from "./lib/modelServers";
+import { detectFlavor, explainModelMsg, fitsRole, FLAVOR_LABEL, readModels, TINY_PNG, type Flavor, type ModelInfo, type ServerRole } from "./lib/modelServers";
+import { keyed, msg, type Msg } from "./lib/say";
 
 const ROLES: RoleName[] = ["main", "fast", "vision", "decide"];
 type RoleChoice = { providerId: Id<"aiProviders">; model: string; maxInputChars?: number };
@@ -31,10 +32,10 @@ export function cleanBaseUrl(raw: string): string {
   try {
     u = new URL(raw.trim());
   } catch {
-    throw new OneBaseError("عنوان غير صالح. مثال: http://localhost:8401/v1");
+    throw new OneBaseError(keyed(msg("srv.providers.badUrl")));
   }
-  if (u.protocol !== "http:" && u.protocol !== "https:") throw new OneBaseError("العنوان يجب أن يبدأ بـ http أو https");
-  if (u.username || u.password) throw new OneBaseError("ضع المفتاح في حقل المفتاح، لا في العنوان");
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new OneBaseError(keyed(msg("srv.providers.httpOnly")));
+  if (u.username || u.password) throw new OneBaseError(keyed(msg("srv.providers.keyInUrl")));
   return u.toString().replace(/\/+$/, "");
 }
 
@@ -107,15 +108,15 @@ export const save = mutation({
   handler: async (ctx, a) => {
     const me = await requireAdmin(ctx);
     const name = a.name.trim().slice(0, 80);
-    if (!name) throw new OneBaseError("اكتب اسماً للمزوّد");
+    if (!name) throw new OneBaseError(keyed(msg("srv.providers.writeName")));
     const baseUrl = cleanBaseUrl(a.baseUrl);
     const key = a.apiKey?.trim();
     const now = Date.now();
     if (a.providerId) {
       const id = ctx.db.normalizeId("aiProviders", a.providerId);
       const p = id ? await ctx.db.get(id) : null;
-      if (!p) throw new OneBaseError("المزوّد غير موجود");
-      if (!a.enabled && Object.values(await readRoles(ctx)).some((r) => (r as RoleChoice | undefined)?.providerId === p._id)) throw new OneBaseError("هذا المزوّد مستخدم في دور؛ غيّر الدور أولاً");
+      if (!p) throw new OneBaseError(keyed(msg("srv.providers.notFound")));
+      if (!a.enabled && Object.values(await readRoles(ctx)).some((r) => (r as RoleChoice | undefined)?.providerId === p._id)) throw new OneBaseError(keyed(msg("srv.providers.inUse")));
       await ctx.db.patch(p._id, { name, baseUrl, enabled: a.enabled, updatedAt: now, ...(key ? { apiKey: key } : a.clearKey ? { apiKey: undefined } : {}), ...(baseUrl !== p.baseUrl ? { models: [], modelInfo: undefined, flavor: undefined, lastCheck: undefined } : {}) });
       await writeAudit(ctx, { userId: me.userId, action: "provider.update", resourceType: "aiProvider", resourceId: p._id, detail: { name, host: new URL(baseUrl).host, keyChanged: !!key || !!a.clearKey, enabled: a.enabled } });
       return p._id;
@@ -133,7 +134,7 @@ export const remove = mutation({
     const id = ctx.db.normalizeId("aiProviders", providerId);
     const p = id ? await ctx.db.get(id) : null;
     if (!p) return;
-    if (Object.values(await readRoles(ctx)).some((r) => (r as RoleChoice | undefined)?.providerId === p._id)) throw new OneBaseError("هذا المزوّد مستخدم في دور؛ غيّر الدور أولاً");
+    if (Object.values(await readRoles(ctx)).some((r) => (r as RoleChoice | undefined)?.providerId === p._id)) throw new OneBaseError(keyed(msg("srv.providers.inUse")));
     await ctx.db.delete(p._id);
     await writeAudit(ctx, { userId: me.userId, action: "provider.delete", resourceType: "aiProvider", resourceId: p._id, detail: { name: p.name } });
   },
@@ -161,11 +162,11 @@ async function applyRole(ctx: MutationCtx, userId: Id<"users">, role: RoleName, 
   else {
     const id = ctx.db.normalizeId("aiProviders", providerId);
     const p = id ? await ctx.db.get(id) : null;
-    if (!p) throw new OneBaseError("المزوّد غير موجود");
-    if (!p.enabled) throw new OneBaseError("المزوّد معطّل");
+    if (!p) throw new OneBaseError(keyed(msg("srv.providers.notFound")));
+    if (!p.enabled) throw new OneBaseError(keyed(msg("srv.providers.disabled")));
     const m = (model ?? "").trim();
-    if (!m) throw new OneBaseError("اختر نموذجاً");
-    if (p.models.length && !p.models.includes(m)) throw new OneBaseError("النموذج غير موجود لدى المزوّد؛ افحص المزوّد مجدداً");
+    if (!m) throw new OneBaseError(keyed(msg("srv.providers.pickModel")));
+    if (p.models.length && !p.models.includes(m)) throw new OneBaseError(keyed(msg("srv.providers.modelMissing")));
     roles[role] = { providerId: p._id, model: m, ...(maxInputChars ? { maxInputChars } : {}) };
   }
   const row = await ctx.db.query("aiSettings").withIndex("by_key", (q) => q.eq("key", "roles")).unique();
@@ -189,7 +190,7 @@ export const saveTriedRole = internalMutation({
   args: { userId: v.id("users"), role: roleV, providerId: v.string(), model: v.string(), maxInputChars: v.optional(v.number()) },
   handler: async (ctx, a) => {
     const actor = await actorFor(ctx, a.userId);
-    if (actor?.role !== "admin") throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+    if (actor?.role !== "admin") throw new OneBaseError(keyed(msg("refuse.adminOnly")));
     await applyRole(ctx, a.userId, a.role, a.providerId, a.model, a.maxInputChars);
   },
 });
@@ -223,13 +224,13 @@ async function call(p: Server, path: string, body: unknown, timeoutMs: number): 
  * fast), a chat with an image (vision), or a decision (decide: /v1/systemone for a decision model,
  * else a short chat). Returns null when it worked, else what went wrong and how to fix it.
  */
-async function tryModel(p: Server, role: Exclude<ServerRole, "embed">, model: string, info: ModelInfo | undefined): Promise<string | null> {
+async function tryModel(p: Server, role: Exclude<ServerRole, "embed">, model: string, info: ModelInfo | undefined): Promise<Msg | null> {
   const kinds = info?.kinds ?? ["chat"];
   if (!fitsRole(kinds, role)) {
-    if (kinds.includes("decide")) return "هذا نموذج قرار: يجيب عن أسئلة محددة ولا يكتب نصاً. يصلح لدور «نموذج القرار» فقط.";
-    if (kinds.includes("embed")) return "هذا نموذج تضمين: يحوّل النص إلى أرقام للبحث ولا يكتب نصاً. يصلح لدور «نموذج التضمين» فقط.";
-    if (kinds.includes("rerank")) return "هذا نموذج ترتيب نتائج البحث ولا يكتب نصاً، فلا يصلح لهذا الدور.";
-    return "هذا النموذج لا يكتب نصاً (صوت أو صور)، فلا يصلح لهذا الدور.";
+    if (kinds.includes("decide")) return msg("srv.modelServers.decisionModel");
+    if (kinds.includes("embed")) return msg("srv.providers.embedModel");
+    if (kinds.includes("rerank")) return msg("srv.providers.rerankModel");
+    return msg("srv.providers.noText");
   }
   const timeoutMs = 90_000; // a router may start the model on the first request
   let r;
@@ -241,7 +242,7 @@ async function tryModel(p: Server, role: Exclude<ServerRole, "embed">, model: st
     r = await call(p, "/chat/completions", { model, messages: [{ role: "user", content }], max_tokens: 16, temperature: 0 }, timeoutMs);
     if (r.status === 200 && Array.isArray(r.json?.choices)) return null;
   }
-  return explainModelError({ role, flavor: p.flavor, model, status: r.status === 200 ? 500 : r.status, body: r.status === 200 ? "الرد ليس بالشكل المتوقع" : r.body, timeout: r.timeout });
+  return explainModelMsg({ role, flavor: p.flavor, model, status: r.status === 200 ? 500 : r.status, body: r.status === 200 ? "الرد ليس بالشكل المتوقع" : r.body, timeout: r.timeout });
 }
 
 /**
@@ -271,10 +272,10 @@ export const tryRole = action({
     const userId = await requireUserId(ctx);
     const p = await ctx.runQuery(internal.providers.forCheck, { userId, providerId: providerId as Id<"aiProviders"> });
     const m = model.trim();
-    if (!m) throw new OneBaseError("اختر نموذجاً");
+    if (!m) throw new OneBaseError(keyed(msg("srv.providers.pickModel")));
     const info = p.modelInfo.find((x) => x.id === m);
     const error = await tryModel(p, role, m, info);
-    if (error) throw new OneBaseError(`لم ينجح التجريب: ${error}`);
+    if (error) throw new OneBaseError(keyed(msg("srv.providers.tryFailed", { error })));
     // The decision model gets files' text: how much one request may carry (lib/inputLimit.ts).
     const maxInputChars = role === "decide" ? await decideLimit(p, m, (info?.kinds ?? []).includes("decide")) : undefined;
     await ctx.runMutation(internal.providers.saveTriedRole, { userId, role, providerId, model: m, ...(maxInputChars ? { maxInputChars } : {}) });
@@ -307,9 +308,9 @@ export const forCheck = internalQuery({
   args: { userId: v.id("users"), providerId: v.id("aiProviders") },
   handler: async (ctx, { userId, providerId }) => {
     const actor = await actorFor(ctx, userId);
-    if (actor?.role !== "admin") throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+    if (actor?.role !== "admin") throw new OneBaseError(keyed(msg("refuse.adminOnly")));
     const p = await ctx.db.get(providerId);
-    if (!p) throw new OneBaseError("المزوّد غير موجود");
+    if (!p) throw new OneBaseError(keyed(msg("srv.providers.notFound")));
     return { baseUrl: p.baseUrl, apiKey: p.apiKey, flavor: (p.flavor ?? detectFlavor(p.baseUrl, null)) as Flavor, modelInfo: (p.modelInfo ?? []) as ModelInfo[] };
   },
 });
@@ -341,7 +342,7 @@ export const check = action({
     let extra: { modelInfo?: ModelInfo[]; flavor?: Flavor } = {};
     try {
       const r = await fetch(`${p.baseUrl}/models`, { headers: p.apiKey ? { Authorization: `Bearer ${p.apiKey}` } : {}, signal: AbortSignal.timeout(8000) });
-      if (!r.ok) result = { ok: false, models: [], error: explainModelError({ role: "main", flavor: p.flavor, model: "", status: r.status, body: (await r.text()).slice(0, 500) }) };
+      if (!r.ok) result = { ok: false, models: [], error: keyed(explainModelMsg({ role: "main", flavor: p.flavor, model: "", status: r.status, body: (await r.text()).slice(0, 500) })) };
       else {
         const data: any = await r.json().catch(() => null);
         const modelInfo = readModels(data);
@@ -349,7 +350,7 @@ export const check = action({
         result = { ok: true, models: modelInfo.map((m) => m.id) };
       }
     } catch (e) {
-      result = { ok: false, models: [], error: (e as Error)?.name === "TimeoutError" ? "لا رد خلال 8 ثوانٍ: تأكد أن الخادم يعمل" : "تعذّر الوصول إلى الخادم: تأكد أنه يعمل وأن العنوان صحيح (وينتهي بـ ‎/v1‎)" };
+      result = { ok: false, models: [], error: keyed(msg((e as Error)?.name === "TimeoutError" ? "srv.providers.noReply" : "srv.providers.unreachable")) };
     }
     await ctx.runMutation(internal.providers.recordCheck, { providerId: id, ...result, ...extra });
     setAiOverrides(await ctx.runQuery(internal.providers.resolved, {}));
@@ -363,7 +364,7 @@ export const saveEmbedRole = internalMutation({
   args: { userId: v.id("users"), choice: v.union(v.null(), v.object({ providerId: v.id("aiProviders"), model: v.string(), sendDimensions: v.boolean(), queryPrefix: v.string(), docPrefix: v.string(), maxInputChars: v.optional(v.number()) })) },
   handler: async (ctx, { userId, choice }) => {
     const actor = await actorFor(ctx, userId);
-    if (actor?.role !== "admin") throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+    if (actor?.role !== "admin") throw new OneBaseError(keyed(msg("refuse.adminOnly")));
     const roles = await readRoles(ctx);
     if (choice) roles.embed = choice;
     else delete roles.embed;
@@ -389,7 +390,7 @@ export const setEmbedding = action({
     const id = providerId as Id<"aiProviders">;
     const p = await ctx.runQuery(internal.providers.forCheck, { userId, providerId: id });
     const m = (model ?? "").trim();
-    if (!m) throw new OneBaseError("اختر نموذجاً");
+    if (!m) throw new OneBaseError(keyed(msg("srv.providers.pickModel")));
     const probe = async (withDims: boolean) => {
       const r = await fetch(`${p.baseUrl}/embeddings`, {
         method: "POST",
@@ -397,19 +398,19 @@ export const setEmbedding = action({
         body: JSON.stringify({ model: m, input: ["اختبار"], ...(withDims ? { dimensions: INDEX_DIMENSIONS } : {}) }),
         signal: AbortSignal.timeout(20_000),
       }).catch(() => null);
-      if (!r) throw new OneBaseError(`لم ينجح التجريب: ${explainModelError({ role: "embed", flavor: p.flavor, model: m, status: 0 })}`);
-      if (!r.ok) return { error: explainModelError({ role: "embed", flavor: p.flavor, model: m, status: r.status, body: await r.text() }) };
+      if (!r) throw new OneBaseError(keyed(msg("srv.providers.tryFailed", { error: explainModelMsg({ role: "embed", flavor: p.flavor, model: m, status: 0 }) })));
+      if (!r.ok) return { error: explainModelMsg({ role: "embed", flavor: p.flavor, model: m, status: r.status, body: await r.text() }) };
       const data: any = await r.json().catch(() => null);
       const vec = data?.data?.[0]?.embedding;
-      return Array.isArray(vec) ? { size: vec.length } : { error: "الرد ليس متجه تضمين: هل هذا نموذج تضمين؟" };
+      return Array.isArray(vec) ? { size: vec.length } : { error: msg("srv.providers.notAVector") };
     };
     let first = await probe(false);
     let sendDimensions = false;
     if ("size" in first && first.size !== INDEX_DIMENSIONS) {
       const second = await probe(true);
       if ("size" in second && second.size === INDEX_DIMENSIONS) sendDimensions = true;
-      else throw new OneBaseError(`أبعاد هذا النموذج ${first.size}، والفهرس مبني على ${INDEX_DIMENSIONS}. اختر نموذجاً بأبعاد ${INDEX_DIMENSIONS} (أو يدعم تقليصها).`);
-    } else if ("error" in first) throw new OneBaseError(`لم ينجح التجريب: ${first.error}`);
+      else throw new OneBaseError(keyed(msg("srv.providers.dimensions", { size: String(first.size), dims: String(INDEX_DIMENSIONS) })));
+    } else if ("error" in first) throw new OneBaseError(keyed(msg("srv.providers.tryFailed", { error: first.error! })));
     const prefixes = /embeddinggemma/i.test(m) ? GEMMA_PREFIXES : { queryPrefix: "", docPrefix: "" };
     // How long a text the server embeds in one go (lib/inputLimit.ts): chunks are cut to it.
     const best = await probeLimit(async (text) => {

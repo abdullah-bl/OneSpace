@@ -5,6 +5,7 @@
 import { v } from "onebase/values";
 import { query } from "./_generated/server";
 import { readableSpaceIds, requireActive } from "./access";
+import { keyed, msg } from "./lib/say";
 
 const PER_KIND = 6;
 
@@ -37,9 +38,11 @@ export const find = query({
     for (const id of spaceIds) {
       const s = await ctx.db.get(id);
       if (!s) continue;
+      // «مساحتي» is matched as typed in Arabic; the screen words it in the reader's language.
       const name = s.kind === "personal" ? "مساحتي" : s.name;
-      spaceName.set(s._id, name);
-      if (hit(name)) spaces.push({ _id: s._id, name, kind: s.kind });
+      const shown = s.kind === "personal" ? keyed(msg("space.mine")) : s.name;
+      spaceName.set(s._id, shown);
+      if (hit(name)) spaces.push({ _id: s._id, name: shown, kind: s.kind });
     }
 
     const files = [];

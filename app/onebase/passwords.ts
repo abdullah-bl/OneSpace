@@ -9,6 +9,7 @@ import { internal } from "./_generated/api";
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { Denied, requireAdmin, statusOf } from "./access";
 import { writeAudit } from "./audit";
+import { keyed, msg } from "./lib/say";
 
 const MIN_LENGTH = 8;
 // No 0/O, 1/l/I: the admin reads it out or types it into a message.
@@ -28,9 +29,9 @@ export function temporaryPassword(length = 12): string {
 
 /** Hashing errors from onebase (no password sign-in, too many wrong answers) in the app's words. */
 function arabic(err: unknown): never {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (/Too many wrong passwords/i.test(msg)) throw new OneBaseError("محاولات خاطئة كثيرة. حاول بعد ساعة.");
-  if (/password\(\)|needs password/i.test(msg)) throw new OneBaseError("الدخول بكلمة مرور غير مفعّل على هذا الخادم؛ يدخل الموظفون بحساب الجهة.");
+  const text = err instanceof Error ? err.message : String(err);
+  if (/Too many wrong passwords/i.test(text)) throw new OneBaseError(keyed(msg("srv.passwords.tooMany")));
+  if (/password\(\)|needs password/i.test(text)) throw new OneBaseError(keyed(msg("srv.passwords.off")));
   throw err;
 }
 
@@ -38,13 +39,13 @@ export const canIssue = internalQuery({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }) => {
     const me = await requireAdmin(ctx);
-    if (userId === me.userId) throw new OneBaseError("غيّر كلمة مرورك من قائمتك: «تغيير كلمة المرور»");
+    if (userId === me.userId) throw new OneBaseError(keyed(msg("srv.passwords.changeOwn")));
     const user = await ctx.db.get(userId);
     if (!user) throw new Denied();
     // plans/21: a member agent never signs in, so it never gets a password.
-    if (user.kind === "agent") throw new OneBaseError("الوكيل لا يدخل بكلمة مرور");
-    if (statusOf(user) === "disabled") throw new OneBaseError("الحساب معطّل؛ أعد تفعيله أولاً");
-    if (!user.email) throw new OneBaseError("لا بريد لهذا الحساب");
+    if (user.kind === "agent") throw new OneBaseError(keyed(msg("srv.passwords.agent")));
+    if (statusOf(user) === "disabled") throw new OneBaseError(keyed(msg("srv.passwords.disabled")));
+    if (!user.email) throw new OneBaseError(keyed(msg("srv.passwords.noEmail")));
     return null;
   },
 });
@@ -88,11 +89,11 @@ export const change = action({
   args: { current: v.string(), next: v.string() },
   handler: async (ctx, { current, next }) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) throw new OneBaseError("سجّل الدخول أولاً");
-    if (next.length < MIN_LENGTH) throw new OneBaseError(`كلمة المرور الجديدة ${MIN_LENGTH} أحرف على الأقل`);
-    if (next === current) throw new OneBaseError("اختر كلمة مرور غير الحالية");
+    if (!userId) throw new OneBaseError(keyed(msg("srv.passwords.signIn")));
+    if (next.length < MIN_LENGTH) throw new OneBaseError(keyed(msg("srv.passwords.minLength", { n: String(MIN_LENGTH) })));
+    if (next === current) throw new OneBaseError(keyed(msg("srv.passwords.same")));
     const ok = await ctx.auth.verifyPassword(userId, current).catch(arabic);
-    if (!ok) throw new OneBaseError("كلمة المرور الحالية غير صحيحة");
+    if (!ok) throw new OneBaseError(keyed(msg("srv.passwords.wrongCurrent")));
     await ctx.auth.setPassword(userId, next).catch(arabic);
     await ctx.runMutation(internal.passwords.recordChange, {});
   },

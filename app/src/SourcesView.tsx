@@ -13,7 +13,7 @@ import { api, errorText, formatDate, type SpaceInfo } from "./lib";
 import { Icon, type IconName } from "./icons";
 import { ask, EmptyState, Menu, PageHeader, tell } from "./ui";
 import { useConnectAccount } from "./ConnectedAccounts";
-import { joinList, t, tn, tx, type Key } from "./i18n";
+import { joinList, say, t, tn, tx, type Key } from "./i18n";
 
 type Kind = "postgres" | "mysql" | "sqlite" | "http" | "search" | "mcp";
 const KINDS: { key: Kind; title: Key; detail: Key; icon: IconName; url: string }[] = [
@@ -149,7 +149,7 @@ function SourceRow({ s, spaces, onEdit, onTools, onAccounts, onError }: { s: Sou
             <span className="text-positive">{t("sources.connected")} · {formatDate(s.lastCheck.at)}</span>
           ) : (
             <span className="text-negative">
-              {s.lastCheck.error} · {formatDate(s.lastCheck.at)}
+              {say(s.lastCheck.error)} · {formatDate(s.lastCheck.at)}
             </span>
           )}
         </p>
@@ -253,7 +253,7 @@ function ToolsPanel({ s, onDone }: { s: Source; onDone: () => void }) {
   const recheck = () =>
     run(async () => {
       const r = await check({ sourceId: s._id });
-      if (!r.ok) return setError(t("sources.connectFailed", { error: r.error ?? "" }));
+      if (!r.ok) return setError(t("sources.connectFailed", { error: say(r.error) }));
       const fresh = (r.added?.length ?? 0) + (r.changed?.length ?? 0);
       setNote(fresh ? tn("sources.count.freshBlocked", fresh) : t("sources.noToolChange"));
     });
@@ -457,7 +457,7 @@ function SourceForm({ source, entry, onChangeKind, spaces, onDone }: { source: S
       // Each employee's own account: the admin checks it once their own account is connected.
       if (person && !source) return onDone();
       const r = await check({ sourceId: id });
-      if (!r.ok) setError(t("sources.savedConnectFailed", { error: r.error ?? "" }));
+      if (!r.ok) setError(t("sources.savedConnectFailed", { error: say(r.error) }));
       // Connected: on to its tools, to set what the assistant may do.
       else onDone(id);
     } catch (e) {
@@ -760,7 +760,7 @@ function AccountsPanel({ s, onDone }: { s: Source; onDone: () => void }) {
               <li key={a.userId} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <Icon name="bot" size={16} className="text-muted" />
                 <div className="min-w-48 flex-1">
-                  <p className="text-sm font-medium">{a.name}</p>
+                  <p className="text-sm font-medium">{say(a.name)}</p>
                   <p className={`text-xs ${a.connected ? "text-positive" : "text-muted"}`}>{!a.canUse ? t("sources.agentCantUse") : a.connected && a.connectedAt ? t("accounts.connectedAt", { date: formatDate(a.connectedAt) }) : t("accounts.notConnected")}</p>
                 </div>
                 {a.connected ? (

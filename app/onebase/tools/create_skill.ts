@@ -5,6 +5,7 @@
 
 import { internal } from "../_generated/api";
 import type { AppTool, ToolContext, ToolResult } from "./types";
+import { arabic, keyed, msg, plainText, textMsg } from "../lib/say";
 
 type Args = {
   name: string;
@@ -65,20 +66,21 @@ export const create_skill: AppTool<Args> = {
     let spaceId: string | undefined;
     if (a?.scope === "space") {
       spaceId = (await t.ctx.runQuery(internal.skills.spaceForTool, { userId: t.userId, threadId: t.threadId, scopeSpaceIds: t.scopeSpaceIds as string[] })) ?? undefined;
-      if (!spaceId) return { content: "لم تُحفظ المهارة: هذه المحادثة ليست في مساحة مشتركة. احفظها في «مهاراتي» (scope=user).", display: "لم تُحفظ المهارة: المحادثة ليست في مساحة مشتركة." };
+      if (!spaceId) return { content: "لم تُحفظ المهارة: هذه المحادثة ليست في مساحة مشتركة. احفظها في «مهاراتي» (scope=user).", display: keyed(msg("srv.createSkill.notSharedChat")) };
     }
     const r = await t.ctx.runMutation(internal.skills.createFromTool, { userId: t.userId, name: String(a?.name ?? ""), title: String(a?.title ?? ""), description: String(a?.description ?? ""), instructions: String(a?.instructions ?? ""), threadId: t.threadId, spaceId, runIds: Array.isArray(a?.runIds) ? a.runIds.map(String).slice(0, 3) : undefined, ...(a?.tool !== undefined ? { tool: a.tool } : {}) });
-    if (!r.ok) return { content: `لم تُحفظ المهارة: ${r.error}`, display: `لم تُحفظ المهارة: ${r.error}`, ...(a?.tool !== undefined ? { failed: true } : {}) };
+    if (!r.ok) return { content: `لم تُحفظ المهارة: ${plainText(r.error)}`, display: keyed(msg("srv.createSkill.notSaved", { error: textMsg(r.error) })), ...(a?.tool !== undefined ? { failed: true } : {}) };
     // plans/21 §6: a new version of a made tool in an existing skill (the earlier one is kept).
     if ("update" in r && r.update) {
-      const msg = `حُفظت النسخة ${r.version} من أداة ${a.tool!.name} في /${r.name} (النسخ السابقة محفوظة).`;
-      return { content: `${msg} تُشغَّل بأداة run_tool.`, display: msg };
+      const m = msg("srv.createSkill.newVersion", { version: r.version, tool: a.tool!.name, name: r.name });
+      return { content: `${arabic(m)} تُشغَّل بأداة run_tool.`, display: keyed(m) };
     }
-    const kept = r.files.length ? ` ومعها: ${r.files.join("، ")}` : "";
+    const keptM = r.files.length ? msg("srv.createSkill.kept", { files: r.files }) : "";
+    const kept = typeof keptM === "string" ? keptM : arabic(keptM);
     if (r.space) {
-      const msg = r.state === "active" ? `حُفظت المهارة /${r.name}${kept} في «مهارات المساحة» (${r.space}). يستخدمها أعضاء المساحة بكتابة /${r.name}.` : `اقتُرحت المهارة /${r.name}${kept} على مديري مساحة «${r.space}»، وتظهر للأعضاء بعد اعتمادها.`;
-      return { content: msg, display: msg };
+      const m = msg(r.state === "active" ? "srv.createSkill.savedSpace" : "srv.createSkill.proposedSpace", { name: r.name, kept: keptM, space: r.space });
+      return { content: arabic(m), display: keyed(m) };
     }
-    return { content: `حُفظت المهارة /${r.name}${kept} في «مهاراتي». يشغّلها المستخدم بكتابة /${r.name} في أي محادثة.`, display: `حُفظت المهارة /${r.name}${kept} في «مهاراتي».`, undo: { deleteSkills: [r.id] } };
+    return { content: `حُفظت المهارة /${r.name}${kept} في «مهاراتي». يشغّلها المستخدم بكتابة /${r.name} في أي محادثة.`, display: keyed(msg("srv.createSkill.savedMine", { name: r.name, kept: keptM })), undo: { deleteSkills: [r.id] } };
   },
 };

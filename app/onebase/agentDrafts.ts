@@ -11,6 +11,7 @@ import { actorFor, Denied, requireUserId } from "./access";
 import { chat, primeAi } from "./ai";
 import { MAX_STEPS_LIMIT } from "./agents";
 import { tools as registry } from "./tools";
+import { keyed, msg } from "./lib/say";
 
 const GOAL_MAX = 4000;
 type ToolInfo = { name: string; label: string; description: string; writes: boolean };
@@ -50,7 +51,7 @@ export const draftWithAI = action({
     const userId = await requireUserId(ctx);
     const tools: ToolInfo[] = await ctx.runQuery(internal.agentDrafts.draftContext, { userId });
     const want = goal.trim().slice(0, GOAL_MAX);
-    if (!want && !current) throw new OneBaseError("صف ما تريد أن يفعله الوكيل");
+    if (!want && !current) throw new OneBaseError(keyed(msg("srv.agentDrafts.describe")));
     const list = tools.map((t) => `- ${t.name} («${t.label}»${t.writes ? "، كتابة" : ""}): ${t.description}`).join("\n");
     const user = [
       `الأدوات المتاحة:\n${list}`,
@@ -87,7 +88,7 @@ export const draftWithAI = action({
     try {
       d = JSON.parse(res.text.trim().replace(/^```(?:json)?|```$/g, ""));
     } catch {
-      throw new OneBaseError("تعذّر تجهيز مسودة الوكيل، حاول مرة أخرى");
+      throw new OneBaseError(keyed(msg("srv.agentDrafts.failed")));
     }
     const names = new Set(tools.map((t) => t.name));
     // Only what the form takes, and only allowed values: the admin still reviews and saves it.

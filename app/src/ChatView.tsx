@@ -81,10 +81,10 @@ function useStarters(spaceId: string | undefined): Starter[] {
   return useMemo(() => {
     const personal: Starter[] = (mine ?? []).map((s) =>
       s.kind === "file"
-        ? { title: s.title, text: s.text, mention: { kind: "file", id: s.file.id, name: s.file.name, spaceId: s.file.spaceId }, personal: true }
+        ? { title: say(s.title), text: say(s.text), mention: { kind: "file", id: s.file.id, name: s.file.name, spaceId: s.file.spaceId }, personal: true }
         : s.kind === "skill"
           ? { title: s.title, text: s.text, skill: s.skill, personal: true }
-          : { title: s.title, threadId: s.threadId, personal: true },
+          : { title: say(s.title), threadId: s.threadId, personal: true },
     );
     const h = new Date().getHours();
     const general = shuffle([...GENERAL, ...BY_TIME[h >= 4 && h < 12 ? "morning" : "evening"]!].map(starter), seed);
@@ -288,7 +288,7 @@ export function ChatScreen({ threadId, spaceId, mentionSpace, spaces, go }: { th
                 )}
               </div>
             )}
-            {data?.agent?.error && <div className="rounded-md bg-warning-soft p-3 text-sm text-warning">{data.agent.error}</div>}
+            {data?.agent?.error && <div className="rounded-md bg-warning-soft p-3 text-sm text-warning">{say(data.agent.error)}</div>}
             {threadId && !!data?.earlier && (
               <div className="flex justify-center">
                 <button className="btn-ghost h-8 text-xs" disabled={loadingOlder} onClick={showOlder}>
@@ -494,9 +494,9 @@ function Composer(props: {
     const callAssistant = props.shared && !mentions.some((m) => m.kind === "assistant") && (!q || "المساعد".includes(q) || "مساعد".startsWith(q) || "assistant".startsWith(q.toLowerCase()));
     return [
       ...(callAssistant ? [{ kind: "assistant" as const, id: "assistant", name: assistantName(), detail: "" }] : []),
-      ...suggestions.people.map((x) => ({ kind: "person" as const, id: x.id, name: x.name, detail: x.detail })),
-      ...suggestions.files.map((x) => ({ kind: "file" as const, id: x.id, name: x.name, detail: x.detail })),
-      ...suggestions.spaces.map((x) => ({ kind: "space" as const, id: x.id, name: x.name, detail: x.detail })),
+      ...suggestions.people.map((x) => ({ kind: "person" as const, id: x.id, name: x.name, detail: say(x.detail) })),
+      ...suggestions.files.map((x) => ({ kind: "file" as const, id: x.id, name: x.name, detail: say(x.detail) })),
+      ...suggestions.spaces.map((x) => ({ kind: "space" as const, id: x.id, name: say(x.name), detail: say(x.detail) })),
       ...suggestions.agents.map((x) => ({ kind: "agent" as const, id: x.id, name: x.name, detail: x.detail })),
     ] as (Mention & { detail: string })[];
   }, [suggestions, query, props.shared, mentions]);
@@ -1219,14 +1219,14 @@ function proposalSummary(p: Proposal): string[] {
   if (p.tool === "publish_output") {
     out.push(field("prop.f.audience", a.audience === "public" ? t("prop.audience.public") : a.audience === "workspace" ? t("prop.audience.workspace") : t("prop.audience.space")));
     if (typeof a.version === "number") out.push(field("prop.f.version", a.version));
-    if (Array.isArray(a.grants)) out.push(...(a.grants.length ? a.grants.map((g: string) => field("prop.f.appCan", g)) : [t("prop.appNoLists")]));
+    if (Array.isArray(a.grants)) out.push(...(a.grants.length ? a.grants.map((g: string) => field("prop.f.appCan", say(g))) : [t("prop.appNoLists")]));
     else if (a.form) out.push(t("prop.formToList"));
     return out;
   }
   if (p.tool === "propose_record_set") {
     const sm = a.summary;
     if (!sm) return out;
-    if (sm.errors?.length) return [...out, ...sm.errors.map((e: string) => field("prop.f.failed", e))];
+    if (sm.errors?.length) return [...out, ...sm.errors.map((e: string) => field("prop.f.failed", say(e)))];
     if (a.name) out.push(field("prop.f.record", a.name));
     if (sm.space) out.push(field("prop.f.inSpace", sm.space));
     out.push(field("prop.f.rows", sm.rows));
@@ -1238,7 +1238,7 @@ function proposalSummary(p: Proposal): string[] {
   }
   if (p.tool === "fill_template" && a.summary) {
     const sm = a.summary;
-    if (sm.error) return [field("prop.f.failed", sm.error)];
+    if (sm.error) return [field("prop.f.failed", say(sm.error))];
     out.push(field("prop.f.template", sm.template));
     out.push(field("prop.f.drafts", sm.count));
     if (sm.existing) out.push(t("prop.existing", { n: sm.existing }));
@@ -1261,7 +1261,7 @@ function proposalSummary(p: Proposal): string[] {
   }
   if (p.tool === "create_task" || p.tool === "update_task") {
     const sm = a.summary;
-    if (sm?.error) return [field("prop.f.failed", sm.error)];
+    if (sm?.error) return [field("prop.f.failed", say(sm.error))];
     // The task's own line is the card's title. Keyed lines (plans/22) are worded in the reader's
     // language; a card stored before keys shows its Arabic lines, where an update's first is the task.
     if (Array.isArray(sm?.linesMsg)) return sm.linesMsg.filter((l: Said) => l.key !== "taskLine.task").map((l: Said) => say(l));

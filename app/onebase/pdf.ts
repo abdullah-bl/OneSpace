@@ -16,6 +16,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { PDFDocument, PDFName, PDFString, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { keyed, msg } from "./lib/say";
 
 export type Align = "left" | "center" | "right";
 type Pos = { x: number; y: number; size?: number; align?: Align; bold?: boolean; maxWidth?: number; color?: [number, number, number] };
@@ -48,39 +49,39 @@ export function parseLayout(json: string, fieldKeys: string[]): TemplateLayout {
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new Error("تخطيط القالب ليس JSON صالحاً");
+    throw new Error(keyed(msg("srv.pdf.notJson")));
   }
-  if (!raw || !Array.isArray(raw.elements)) throw new Error("تخطيط القالب يحتاج elements");
-  if (raw.elements.length > 200) throw new Error("عناصر كثيرة في القالب");
+  if (!raw || !Array.isArray(raw.elements)) throw new Error(keyed(msg("srv.pdf.needsElements")));
+  if (raw.elements.length > 200) throw new Error(keyed(msg("srv.pdf.tooMany")));
   const page = raw.page ?? A4_LANDSCAPE;
-  if (!num(page.width, 50, 3000) || !num(page.height, 50, 3000)) throw new Error("مقاس الصفحة غير صالح");
+  if (!num(page.width, 50, 3000) || !num(page.height, 50, 3000)) throw new Error(keyed(msg("srv.pdf.badPage")));
   const elements: LayoutElement[] = [];
   for (const e of raw.elements) {
     const pos = (): Pos => {
-      if (!num(e.x, -10, 3000) || !num(e.y, -10, 3000)) throw new Error("موضع عنصر غير صالح");
-      if (e.size !== undefined && !num(e.size, 4, 200)) throw new Error("حجم خط غير صالح");
-      if (e.align !== undefined && !["left", "center", "right"].includes(e.align)) throw new Error("محاذاة غير صالحة");
-      if (e.maxWidth !== undefined && !num(e.maxWidth, 10, 3000)) throw new Error("عرض غير صالح");
+      if (!num(e.x, -10, 3000) || !num(e.y, -10, 3000)) throw new Error(keyed(msg("srv.pdf.badPos")));
+      if (e.size !== undefined && !num(e.size, 4, 200)) throw new Error(keyed(msg("srv.pdf.badSize")));
+      if (e.align !== undefined && !["left", "center", "right"].includes(e.align)) throw new Error(keyed(msg("srv.pdf.badAlign")));
+      if (e.maxWidth !== undefined && !num(e.maxWidth, 10, 3000)) throw new Error(keyed(msg("srv.pdf.badWidth")));
       const color = Array.isArray(e.color) && e.color.length === 3 && e.color.every((c: unknown) => num(c, 0, 1)) ? (e.color as [number, number, number]) : undefined;
       return { x: e.x, y: e.y, size: e.size, align: e.align, bold: e.bold === true, maxWidth: e.maxWidth, color };
     };
     const str = (s: unknown, max = 500) => (typeof s === "string" ? s.slice(0, max) : undefined);
     if (e?.type === "text") {
-      if (typeof e.text !== "string" || !e.text) throw new Error("عنصر نص بلا نص");
+      if (typeof e.text !== "string" || !e.text) throw new Error(keyed(msg("srv.pdf.emptyText")));
       elements.push({ type: "text", text: e.text.slice(0, 1000), ...pos() });
     } else if (e?.type === "field") {
-      if (!fieldKeys.includes(e.field)) throw new Error(`حقل غير معرّف في القالب: ${e.field}`);
+      if (!fieldKeys.includes(e.field)) throw new Error(keyed(msg("srv.pdf.unknownField", { field: String(e.field) })));
       elements.push({ type: "field", field: e.field, prefix: str(e.prefix), suffix: str(e.suffix), ...pos() });
     } else if (e?.type === "serial" || e?.type === "verifyCode" || e?.type === "issuedDate") {
       elements.push({ type: e.type, prefix: str(e.prefix), ...pos() });
     } else if (e?.type === "line") {
-      if (![e.x1, e.y1, e.x2, e.y2].every((n) => num(n, -10, 3000))) throw new Error("خط غير صالح");
+      if (![e.x1, e.y1, e.x2, e.y2].every((n) => num(n, -10, 3000))) throw new Error(keyed(msg("srv.pdf.badLine")));
       elements.push({ type: "line", x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, width: num(e.width, 0.1, 20) ? e.width : 1 });
     } else if (e?.type === "rect") {
-      if (![e.x, e.y, e.w, e.h].every((n) => num(n, -10, 3000))) throw new Error("مستطيل غير صالح");
+      if (![e.x, e.y, e.w, e.h].every((n) => num(n, -10, 3000))) throw new Error(keyed(msg("srv.pdf.badRect")));
       elements.push({ type: "rect", x: e.x, y: e.y, w: e.w, h: e.h, width: num(e.width, 0.1, 20) ? e.width : 1 });
     } else {
-      throw new Error("نوع عنصر غير معروف في القالب");
+      throw new Error(keyed(msg("srv.pdf.unknownType")));
     }
   }
   return { page: { width: page.width, height: page.height }, elements };

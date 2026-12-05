@@ -18,6 +18,7 @@ import { actorFor, assertCan, Denied, readableSpaceIds, requireActive, requireAd
 import { writeAudit } from "./audit";
 import { agentConfig } from "./agentsSchema";
 import { queueTurn } from "./lib/turns";
+import { keyed, msg, type Msg } from "./lib/say";
 import { AGENT_TASK_TOOLS, COMPANION_TOOLS, currentToolName, MEMORY_TOOLS, PERSONAL_TOOLS, tools as registry } from "./tools";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -33,9 +34,9 @@ const INSTRUCTIONS_MAX = 8000;
 const MAX_TEST_QUESTIONS = 10;
 
 export const DATA_SCOPE_LABELS: Record<DataScope, string> = {
-  everyone: "مساحات «للجميع» فقط",
-  member: "المساحات التي المستخدم عضو فيها",
-  all: "ما يختاره المستخدم من مساحاته",
+  everyone: keyed(msg("srv.agents.scopeEveryone")),
+  member: keyed(msg("srv.agents.scopeMember")),
+  all: keyed(msg("srv.agents.scopeAll")),
 };
 
 // ---------------------------------------------------------------- starter agents
@@ -166,10 +167,10 @@ export function groundingOf(cfg: AgentConfig): "open" | "documents" {
 
 // ---------------------------------------------------------------- validation
 
-function cleanText(s: string, max: number, what: string, required = false) {
+function cleanText(s: string, max: number, what: Msg, required = false) {
   const t = s.replace(/\u0000/g, "").trim();
-  if (required && !t) throw new OneBaseError(`${what} مطلوب`);
-  if (t.length > max) throw new OneBaseError(`${what} أطول من المسموح (${max} حرفاً)`);
+  if (required && !t) throw new OneBaseError(keyed(msg("srv.agents.required", { what })));
+  if (t.length > max) throw new OneBaseError(keyed(msg("srv.agents.tooLong", { what, max: String(max) })));
   return t;
 }
 
@@ -177,21 +178,21 @@ function cleanText(s: string, max: number, what: string, required = false) {
 export async function normalizeConfig(ctx: Ctx, workspaceId: Id<"workspaces">, c: AgentConfig): Promise<AgentConfig> {
   const tools = [...new Set(c.allowedTools.map((t) => currentToolName(String(t))))];
   const unknown = tools.filter((t) => !Object.hasOwn(registry, t));
-  if (unknown.length) throw new OneBaseError(`أدوات غير موجودة في السجل: ${unknown.join("، ")}`);
+  if (unknown.length) throw new OneBaseError(keyed(msg("srv.agents.unknownTools", { tools: unknown })));
   const steps = Math.floor(Number(c.maxSteps));
-  if (!Number.isFinite(steps) || steps < 1 || steps > MAX_STEPS_LIMIT) throw new OneBaseError(`عدد الخطوات بين 1 و ${MAX_STEPS_LIMIT}`);
+  if (!Number.isFinite(steps) || steps < 1 || steps > MAX_STEPS_LIMIT) throw new OneBaseError(keyed(msg("srv.agents.stepsRange", { n: MAX_STEPS_LIMIT })));
   const spaceIds = [...new Set(c.visibility.spaceIds)];
   if (c.visibility.kind === "spaces") {
-    if (!spaceIds.length) throw new OneBaseError("اختر مساحة واحدة على الأقل، أو أتحه لكل مساحة العمل");
+    if (!spaceIds.length) throw new OneBaseError(keyed(msg("srv.agents.pickSpace")));
     for (const id of spaceIds) {
       const s = await ctx.db.get(id);
-      if (!s || s.kind !== "shared" || s.workspaceId !== workspaceId) throw new OneBaseError("مساحة غير صالحة في من يستخدم الوكيل");
+      if (!s || s.kind !== "shared" || s.workspaceId !== workspaceId) throw new OneBaseError(keyed(msg("srv.agents.badSpace")));
     }
   }
   return {
-    name: cleanText(c.name, NAME_MAX, "اسم الوكيل", true),
-    description: cleanText(c.description, DESCRIPTION_MAX, "الوصف"),
-    instructions: cleanText(c.instructions, INSTRUCTIONS_MAX, "التعليمات"),
+    name: cleanText(c.name, NAME_MAX, msg("srv.agents.fieldName"), true),
+    description: cleanText(c.description, DESCRIPTION_MAX, msg("srv.agents.fieldDescription")),
+    instructions: cleanText(c.instructions, INSTRUCTIONS_MAX, msg("srv.agents.fieldInstructions")),
     allowedTools: Object.keys(registry).filter((t) => tools.includes(t)), // registry order
     toolMode: c.toolMode === "all" ? "all" : "custom",
     dataScope: c.dataScope,
@@ -240,7 +241,7 @@ export async function resolveAgent(
   userId: Id<"users">,
   meta: { agentId?: string; agentDraft?: boolean },
 ): Promise<ResolvedAgent | { error: string }> {
-  const gone = { error: "الوكيل المختار لم يعد متاحاً لك. اختر وكيلاً آخر." };
+  const gone = { error: keyed(msg("srv.agents.gone")) };
   if (meta.agentId) {
     const id = ctx.db.normalizeId("agents", meta.agentId);
     const agent = id ? await ctx.db.get(id) : null;
@@ -265,7 +266,7 @@ export async function resolveAgent(
     if (!(await actorFor(ctx, userId))) return gone;
     return { agentId: null, version: 0, draft: false, config: STARTER_AGENTS[0]!.config };
   }
-  return { error: "لا يوجد وكيل افتراضي متاح لك. اختر وكيلاً من القائمة." };
+  return { error: keyed(msg("srv.agents.noDefault")) };
 }
 
 /** Spaces an agent may touch for this user: readable now ∩ the agent's data scope. */
@@ -456,7 +457,7 @@ export const discardDraft = mutation({
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
     if (!agent.draft) return;
-    if (!agent.live) throw new OneBaseError("لا توجد نسخة منشورة؛ احذف الوكيل بتعطيله بدلاً من ذلك");
+    if (!agent.live) throw new OneBaseError(keyed(msg("srv.agents.noLive")));
     await ctx.db.patch(agent._id, { draft: undefined, updatedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "agent.discardDraft", resourceType: "agent", resourceId: agent._id, detail: { name: agent.live.name, version: agent.version } });
   },
@@ -465,7 +466,7 @@ export const discardDraft = mutation({
 async function publishConfig(ctx: MutationCtx, me: { userId: Id<"users"> }, agent: Doc<"agents">, cfg: AgentConfig, revertedFrom?: number) {
   const version = agent.version + 1;
   const now = Date.now();
-  if (agent.isDefault && cfg.visibility.kind !== "workspace") throw new OneBaseError("الوكيل الافتراضي يجب أن يكون متاحاً لكل مساحة العمل");
+  if (agent.isDefault && cfg.visibility.kind !== "workspace") throw new OneBaseError(keyed(msg("srv.agents.defaultWorkspaceWide")));
   await ctx.db.insert("agentVersions", { agentId: agent._id, version, config: cfg, publishedBy: me.userId, publishedAt: now, revertedFrom });
   await ctx.db.patch(agent._id, { live: cfg, version, updatedAt: now, ...(revertedFrom === undefined ? { draft: undefined } : {}) });
   await writeAudit(ctx, {
@@ -492,7 +493,7 @@ export const publish = mutation({
   handler: async (ctx, { agentId }) => {
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
-    if (!agent.draft) throw new OneBaseError("لا توجد مسودة لنشرها");
+    if (!agent.draft) throw new OneBaseError(keyed(msg("srv.agents.noDraft")));
     // Re-validate: a space in the visibility list may have been deleted since the draft was saved.
     const cfg = await normalizeConfig(ctx, me.workspace._id, agent.draft);
     return await publishConfig(ctx, me, agent, cfg);
@@ -506,7 +507,7 @@ export const revert = mutation({
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
     const row = await ctx.db.query("agentVersions").withIndex("by_agent", (q) => q.eq("agentId", agent._id).eq("version", version)).unique();
-    if (!row) throw new OneBaseError("النسخة غير موجودة");
+    if (!row) throw new OneBaseError(keyed(msg("srv.agents.noVersion")));
     // Tools removed from the registry since then are dropped, spaces deleted since then are refused.
     const cfg = await normalizeConfig(ctx, me.workspace._id, { ...row.config, allowedTools: row.config.allowedTools.map(currentToolName).filter((t) => Object.hasOwn(registry, t)) });
     return await publishConfig(ctx, me, agent, cfg, version);
@@ -518,14 +519,14 @@ export const setEnabled = mutation({
   handler: async (ctx, { agentId, enabled }) => {
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
-    if (!enabled && agent.isDefault) throw new OneBaseError("لا يمكن تعطيل الوكيل الافتراضي؛ اجعل وكيلاً آخر افتراضياً أولاً");
+    if (!enabled && agent.isDefault) throw new OneBaseError(keyed(msg("srv.agents.cantDisableDefault")));
     if (agent.enabled === enabled) return;
     await ctx.db.patch(agent._id, { enabled, updatedAt: Date.now() });
     // plans/21: disabling a member agent is its stop switch: its queued and running turns stop too.
     if (!enabled && agent.userId) {
       for (const t of await ctx.db.query("turns").withIndex("by_user", (q) => q.eq("userId", agent.userId!)).order("desc").take(200)) {
-        if (t.state === "queued") await ctx.db.patch(t._id, { state: "failed", error: "أُوقف الوكيل", finishedAt: Date.now(), label: undefined });
-        else if (t.state === "running") await ctx.db.patch(t._id, { stopRequested: true, label: "يتوقف…" });
+        if (t.state === "queued") await ctx.db.patch(t._id, { state: "failed", error: keyed(msg("srv.agents.stopped")), finishedAt: Date.now(), label: undefined });
+        else if (t.state === "running") await ctx.db.patch(t._id, { stopRequested: true, label: keyed(msg("step.stopping")) });
       }
     }
     await writeAudit(ctx, { userId: me.userId, action: enabled ? "agent.enable" : "agent.disable", resourceType: "agent", resourceId: agent._id, detail: { name: (agent.live ?? agent.draft)?.name ?? null, version: agent.version } });
@@ -537,9 +538,9 @@ export const setDefault = mutation({
   handler: async (ctx, { agentId }) => {
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
-    if (!agent.live || !agent.enabled) throw new OneBaseError("انشر الوكيل وفعّله قبل جعله افتراضياً");
-    if (agent.userId) throw new OneBaseError("الوكيل العضو لا يكون المساعد الافتراضي");
-    if (agent.live.visibility.kind !== "workspace") throw new OneBaseError("الوكيل الافتراضي يجب أن يكون متاحاً لكل مساحة العمل");
+    if (!agent.live || !agent.enabled) throw new OneBaseError(keyed(msg("srv.agents.publishFirst")));
+    if (agent.userId) throw new OneBaseError(keyed(msg("srv.agents.memberNotDefault")));
+    if (agent.live.visibility.kind !== "workspace") throw new OneBaseError(keyed(msg("srv.agents.defaultWorkspaceWide")));
     if (agent.isDefault) return;
     const previous = await ctx.db.query("agents").withIndex("by_default", (q) => q.eq("isDefault", true)).collect();
     for (const p of previous) await ctx.db.patch(p._id, { isDefault: false, updatedAt: Date.now() });
@@ -571,8 +572,8 @@ export const setTestQuestions = mutation({
     const me = await requireAdmin(ctx);
     const agent = await loadAgent(ctx, agentId);
     const qs = questions.map((q) => q.trim()).filter(Boolean);
-    if (qs.length > MAX_TEST_QUESTIONS) throw new OneBaseError(`حتى ${MAX_TEST_QUESTIONS} أسئلة اختبار`);
-    if (qs.some((q) => q.length > 1000)) throw new OneBaseError("سؤال الاختبار أطول من المسموح");
+    if (qs.length > MAX_TEST_QUESTIONS) throw new OneBaseError(keyed(msg("srv.agents.maxTests", { n: MAX_TEST_QUESTIONS })));
+    if (qs.some((q) => q.length > 1000)) throw new OneBaseError(keyed(msg("srv.agents.testLong")));
     await ctx.db.patch(agent._id, { testQuestions: qs, updatedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "agent.testQuestions", resourceType: "agent", resourceId: agent._id, detail: { count: qs.length } });
   },
@@ -589,7 +590,7 @@ export const runTests = mutation({
     const agent = await loadAgent(ctx, agentId);
     const cfg = agent.draft ?? agent.live;
     if (!cfg) throw new Denied();
-    if (!agent.testQuestions.length) throw new OneBaseError("أضف أسئلة اختبار أولاً");
+    if (!agent.testQuestions.length) throw new OneBaseError(keyed(msg("srv.agents.addTests")));
     const threads: string[] = [];
     for (const question of agent.testQuestions) {
       const title = `اختبار: ${question.replace(/\s+/g, " ").slice(0, 60)}`;

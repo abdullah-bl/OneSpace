@@ -4,7 +4,8 @@
 // it runs at once with «تراجع»; anywhere else it is a card (tiers.ts).
 
 import { internal } from "../_generated/api";
-import { toolErrorText } from "./errors";
+import { arabic, keyed, msg } from "../lib/say";
+import { toolErrorMsg, toolErrorText } from "./errors";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = { title: string; description?: string; columns: { name: string; type: string; options?: string[] }[]; rows?: Record<string, unknown>[] };
@@ -60,13 +61,13 @@ export const create_list: AppTool<Args> = {
         rows: Array.isArray(a?.rows) ? a.rows.filter((x) => x && typeof x === "object") : [],
       });
     } catch (e) {
-      const error = toolErrorText(e, "لا تملك إنشاء قائمة هنا");
-      return { failed: true, content: `لم تُنشأ القائمة: ${error}`, display: `لم تُنشأ القائمة: ${error}` };
+      const denied = msg("srv.lists.cantCreate");
+      return { failed: true, content: `لم تُنشأ القائمة: ${toolErrorText(e, denied)}`, display: keyed(msg("srv.lists.notMade", { error: toolErrorMsg(e, denied) })) };
     }
-    const msg = `أُنشئت القائمة «${a.title}» في ${r.spaceName === "مساحتي" ? "مساحتي" : `«${r.spaceName}»`} (${r.rows} صف).`;
+    const m = msg("srv.lists.made", { title: a.title, where: r.spaceName === "مساحتي" ? msg("space.mine") : msg("srv.tasks.quoted", { name: r.spaceName }), n: String(r.rows) });
     return {
-      content: `${msg} listId=${r.id}. رابطها للمستخدم: [${a.title}](#/list/${r.id})`,
-      display: `${msg} #/list/${r.id}`,
+      content: `${arabic(m)} listId=${r.id}. رابطها للمستخدم: [${a.title}](#/list/${r.id})`,
+      display: `${keyed(m)}\n#/list/${r.id}`,
       spaceIds: [r.spaceId],
       undo: { deleteLists: [r.id] },
     };

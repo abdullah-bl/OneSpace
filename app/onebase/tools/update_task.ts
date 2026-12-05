@@ -5,7 +5,8 @@
 
 import { internal } from "../_generated/api";
 import { chatSpaceOf } from "./create_task";
-import { toolErrorText } from "./errors";
+import { arabic, keyed, msg } from "../lib/say";
+import { toolErrorMsg, toolErrorText } from "./errors";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = {
@@ -55,11 +56,11 @@ export const update_task: AppTool<Args> = {
   async run(t: ToolContext, a: Args): Promise<ToolResult> {
     try {
       const r = await t.ctx.runMutation(internal.tasks.runForTool, { userId: t.userId, tool: "update_task", args: { ...a, summary: undefined }, scopeSpaceIds: t.scopeSpaceIds as string[], chatSpaceId: chatSpaceOf(t) });
-      const msg = `المهمة «${r.title}»: ${r.done.join("، ")}.`;
-      return { content: `${msg} taskId=${r.taskId}`, display: `${msg} #/tasks/${r.taskId}`, spaceIds: [r.spaceId] };
+      const m = msg("srv.tasks.updated", { title: r.title, done: r.done });
+      return { content: `${arabic(m)} taskId=${r.taskId}`, display: `${keyed(m)}\n#/tasks/${r.taskId}`, spaceIds: [r.spaceId] };
     } catch (e) {
-      const error = toolErrorText(e, "تعذّر تحديث المهمة");
-      return { failed: true, content: `لم تُحدَّث المهمة: ${error}`, display: `لم تُحدَّث المهمة: ${error}` };
+      const denied = msg("srv.tasks.cantUpdate");
+      return { failed: true, content: `لم تُحدَّث المهمة: ${toolErrorText(e, denied)}`, display: keyed(msg("srv.tasks.notUpdated", { error: toolErrorMsg(e, denied) })) };
     }
   },
 };

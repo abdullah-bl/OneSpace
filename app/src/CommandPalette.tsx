@@ -9,7 +9,7 @@ import { Icon, type IconName } from "./icons";
 import { ADMIN_PAGES } from "./AdminConsole";
 import { ARTICLES, matches } from "./HelpView";
 import { startChatWith } from "./ChatView";
-import { t, type Key } from "./i18n";
+import { say, t, type Key } from "./i18n";
 
 type Item = { key: string; group: string; icon: IconName; title: string; detail?: string; run: () => void };
 
@@ -96,14 +96,14 @@ export function CommandPalette({ onClose, go, isAdmin }: { onClose: () => void; 
           group: t("palette.group.files"),
           icon: "file",
           title: f.name,
-          detail: f.spaceName,
+          detail: say(f.spaceName),
           run: () => {
             onClose();
             go(`/space/${f.spaceId}/files`);
           },
         });
-      for (const s of found.spaces) out.push({ key: `space:${s._id}`, group: t("palette.group.spaces"), icon: "folder", title: s.name, run: open(`/space/${s._id}`) });
-      for (const tk of found.tasks) out.push({ key: `task:${tk._id}`, group: t("palette.group.tasks"), icon: "tasks", title: tk.title, detail: tk.spaceName, run: open(`/tasks/${tk._id}`) });
+      for (const s of found.spaces) out.push({ key: `space:${s._id}`, group: t("palette.group.spaces"), icon: "folder", title: say(s.name), run: open(`/space/${s._id}`) });
+      for (const tk of found.tasks) out.push({ key: `task:${tk._id}`, group: t("palette.group.tasks"), icon: "tasks", title: tk.title, detail: say(tk.spaceName), run: open(`/tasks/${tk._id}`) });
       for (const s of found.skills)
         out.push({
           key: `skill:${s._id}`,

@@ -33,6 +33,7 @@ import { DIRECTORY } from "./lib/connectorDirectory";
 import { sealSecret } from "./lib/secrets";
 import { describeSource, describeTables, listMcpTools, undoDbWrite, type DbUndo, type SourceKind, type SourceSecret } from "./lib/sourceQuery";
 import { personBearer } from "./connectorAuth";
+import { arabic, keyed, msg, plainText, unkey, type Msg } from "./lib/say";
 
 export const KINDS: Record<SourceKind, string> = {
   postgres: "PostgreSQL",
@@ -67,19 +68,19 @@ export function maskUrl(raw: string): string {
 
 function checkUrl(k: SourceKind, raw: string): string {
   const url = raw.trim();
-  if (!url) throw new OneBaseError("اكتب عنوان الاتصال");
+  if (!url) throw new OneBaseError(keyed(msg("srv.dataSources.writeUrl")));
   if (k === "sqlite") {
-    if (!/^(sqlite:\/\/)?\/[^\0]+$/.test(url)) throw new OneBaseError("مسار ملف SQLite كامل، مثل sqlite:///data/hr.db");
+    if (!/^(sqlite:\/\/)?\/[^\0]+$/.test(url)) throw new OneBaseError(keyed(msg("srv.dataSources.sqlitePath")));
     return url.startsWith("sqlite://") ? url : `sqlite://${url}`;
   }
   let u: URL;
   try {
     u = new URL(url.replace("{q}", "q"));
   } catch {
-    throw new OneBaseError("عنوان غير صالح");
+    throw new OneBaseError(keyed(msg("srv.dataSources.badUrl")));
   }
   const ok = k === "postgres" ? ["postgres:", "postgresql:"] : k === "mysql" ? ["mysql:", "mariadb:"] : ["http:", "https:"];
-  if (!ok.includes(u.protocol)) throw new OneBaseError(`يبدأ العنوان بـ ${ok.map((p) => p + "//").join(" أو ")}`);
+  if (!ok.includes(u.protocol)) throw new OneBaseError(keyed(msg("srv.dataSources.urlStarts", { a: ok[0] + "//", b: ok[1] + "//" })));
   return url;
 }
 
@@ -171,20 +172,20 @@ export const save = mutation({
   handler: async (ctx, a) => {
     const me = await requireAdmin(ctx);
     const name = a.name.trim().slice(0, 80);
-    if (!name) throw new OneBaseError("اكتب اسماً للموصّل");
+    if (!name) throw new OneBaseError(keyed(msg("srv.dataSources.writeName")));
     const description = a.description.trim().slice(0, 1000);
-    if (!description) throw new OneBaseError("اكتب ما يحويه الموصّل: يقرؤه المساعد ليعرف متى يستخدمه");
+    if (!description) throw new OneBaseError(keyed(msg("srv.dataSources.writeDescription")));
     const runAs = a.runAs ?? "shared";
-    if (runAs === "person" && !PERSON_KINDS.includes(a.kind)) throw new OneBaseError("الدخول بحساب كل موظف للأنظمة عبر REST ومحركات البحث وخوادم MCP؛ قاعدة البيانات تعمل بحساب مشترك");
+    if (runAs === "person" && !PERSON_KINDS.includes(a.kind)) throw new OneBaseError(keyed(msg("srv.dataSources.personKinds")));
     const spaceIds: Id<"spaces">[] = [];
     if (a.visibility.kind === "spaces") {
       for (const sid of new Set(a.visibility.spaceIds)) {
         const id = ctx.db.normalizeId("spaces", sid);
         const s = id ? await ctx.db.get(id) : null;
-        if (!s || s.kind !== "shared" || s.workspaceId !== me.workspace._id) throw new OneBaseError("مساحة غير صالحة");
+        if (!s || s.kind !== "shared" || s.workspaceId !== me.workspace._id) throw new OneBaseError(keyed(msg("srv.dataSources.badSpace")));
         spaceIds.push(s._id);
       }
-      if (!spaceIds.length) throw new OneBaseError("اختر مساحة واحدة على الأقل، أو أتحه لكل مساحة العمل");
+      if (!spaceIds.length) throw new OneBaseError(keyed(msg("srv.dataSources.pickSpace")));
     }
     const paths = (a.paths ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 30);
     const tools = [...new Set((a.tools ?? []).map((t) => t.trim()).filter(Boolean))].slice(0, 100);
@@ -206,9 +207,9 @@ export const save = mutation({
     const oauth = runAs === "person" ? await oauthOf(a.oauth, prior, a.kind, a.url?.trim() ? a.url.trim() : prior?.config.url) : undefined;
     if (a.sourceId) {
       const d = prior;
-      if (!d) throw new OneBaseError("الموصّل غير موجود");
+      if (!d) throw new OneBaseError(keyed(msg("srv.dataSources.notFound")));
       const url = a.url?.trim() ? checkUrl(a.kind, a.url) : d.config.url;
-      if (a.kind !== d.kind && !a.url?.trim()) throw new OneBaseError("غيّرت النوع: اكتب عنوان الاتصال من جديد");
+      if (a.kind !== d.kind && !a.url?.trim()) throw new OneBaseError(keyed(msg("srv.dataSources.kindChanged")));
       const config = {
         url,
         headerName: a.headerName?.trim() || undefined,
@@ -225,8 +226,8 @@ export const save = mutation({
       await writeAudit(ctx, { userId: me.userId, action: "source.update", resourceType: "dataSource", resourceId: d._id, detail: { name, kind: a.kind, urlChanged: url !== d.config.url, headerChanged: !!a.headerValue?.trim() || !!a.clearHeader, enabled: a.enabled, runAs, ...(dropped ? { accountsDisconnected: dropped } : {}) } });
       return d._id;
     }
-    if ((await ctx.db.query("dataSources").collect()).length >= MAX_SOURCES) throw new OneBaseError(`الحد ${MAX_SOURCES} موصّلاً`);
-    if (!a.url?.trim()) throw new OneBaseError("اكتب عنوان الاتصال");
+    if ((await ctx.db.query("dataSources").collect()).length >= MAX_SOURCES) throw new OneBaseError(keyed(msg("srv.dataSources.max", { limit: MAX_SOURCES })));
+    if (!a.url?.trim()) throw new OneBaseError(keyed(msg("srv.dataSources.writeUrl")));
     const id = await ctx.db.insert("dataSources", {
       ...common,
       config: { url: checkUrl(a.kind, a.url), headerName: a.headerName?.trim() || undefined, headerValue: a.headerValue?.trim() || undefined, paths, tools },
@@ -256,12 +257,12 @@ async function oauthOf(
   kind: SourceKind,
   url: string | undefined,
 ): Promise<NonNullable<Doc<"dataSources">["oauth"]>> {
-  if (!o) throw new OneBaseError("اكتب بيانات الدخول: عنوان التفويض وعنوان الرمز ومعرّف العميل");
+  if (!o) throw new OneBaseError(keyed(msg("srv.dataSources.writeOauth")));
   const authorizeUrl = o.authorizeUrl.trim();
   const tokenUrl = o.tokenUrl.trim();
   const clientId = o.clientId.trim().slice(0, 300);
-  if (!isWebUrl(authorizeUrl) || !isWebUrl(tokenUrl)) throw new OneBaseError("عنوان التفويض وعنوان الرمز يبدآن بـ https:// أو http://");
-  if (!clientId) throw new OneBaseError("اكتب معرّف العميل (client id)");
+  if (!isWebUrl(authorizeUrl) || !isWebUrl(tokenUrl)) throw new OneBaseError(keyed(msg("srv.dataSources.oauthUrls")));
+  if (!clientId) throw new OneBaseError(keyed(msg("srv.dataSources.writeClientId")));
   const given = o.clientSecret?.trim();
   const clientSecret = o.clearClientSecret ? undefined : given ? await sealSecret("connector-client-secret", given.slice(0, 2000)) : prior?.oauth?.clientSecret;
   return {
@@ -305,11 +306,11 @@ export const setTools = mutation({
     const me = await requireAdmin(ctx);
     const id = ctx.db.normalizeId("dataSources", a.sourceId);
     const d = id ? await ctx.db.get(id) : null;
-    if (!d) throw new OneBaseError("الموصّل غير موجود");
-    if (!d.toolset?.pinnedAt) throw new OneBaseError("افحص الاتصال أولاً لعرض أدوات الموصّل");
+    if (!d) throw new OneBaseError(keyed(msg("srv.dataSources.notFound")));
+    if (!d.toolset?.pinnedAt) throw new OneBaseError(keyed(msg("srv.dataSources.checkFirst")));
     const want = new Map(a.tools.map((t) => [t.name, t]));
     const unknown = a.tools.filter((t) => !d.toolset!.tools.some((x) => x.name === t.name));
-    if (unknown.length) throw new OneBaseError(`أدوات غير موجودة: ${unknown.map((t) => t.name).join("، ")}`);
+    if (unknown.length) throw new OneBaseError(keyed(msg("srv.dataSources.unknownTools", { names: unknown.map((t) => t.name) })));
     const changes: { name: string; from: string; to: string }[] = [];
     const tools = d.toolset.tools.map((t) => {
       const w = want.get(t.name);
@@ -496,10 +497,10 @@ export const setInThread = mutation({
   handler: async (ctx, { threadId, sourceId, on }) => {
     const me = await requireActive(ctx);
     const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", threadId)).unique();
-    if (!meta || !(await threadAllows(ctx, me.userId, meta, "write"))) throw new OneBaseError("غير موجود أو لا تملك صلاحية الوصول إليه");
+    if (!meta || !(await threadAllows(ctx, me.userId, meta, "write"))) throw new OneBaseError(keyed(msg("refuse.notFound")));
     const id = ctx.db.normalizeId("dataSources", sourceId);
     const d = id ? await ctx.db.get(id) : null;
-    if (!d) throw new OneBaseError("الموصّل غير موجود");
+    if (!d) throw new OneBaseError(keyed(msg("srv.dataSources.notFound")));
     const off = new Set(meta.connectorsOff ?? []);
     if (on) off.delete(d._id);
     else off.add(d._id);
@@ -550,9 +551,9 @@ export const forCheck = internalQuery({
   args: { userId: v.id("users"), sourceId: v.id("dataSources") },
   handler: async (ctx, { userId, sourceId }) => {
     const actor = await actorFor(ctx, userId);
-    if (actor?.role !== "admin") throw new OneBaseError("هذا الإجراء لمدير مساحة العمل فقط");
+    if (actor?.role !== "admin") throw new OneBaseError(keyed(msg("refuse.adminOnly")));
     const d = await ctx.db.get(sourceId);
-    if (!d) throw new OneBaseError("الموصّل غير موجود");
+    if (!d) throw new OneBaseError(keyed(msg("srv.dataSources.notFound")));
     return { ...secretOf(d), person: d.runAs === "person" };
   },
 });
@@ -590,7 +591,7 @@ export const check = action({
     // Each person's own account: the admin checks with their own (the system shows them what it shows them).
     if (person) {
       const b = await personBearer(ctx, id, userId);
-      if ("error" in b) return { ok: false, error: "اربط حسابك بهذا الموصّل أولاً («اربط حسابك») ثم افحصه" };
+      if ("error" in b) return { ok: false, error: keyed(msg("srv.dataSources.connectFirst")) };
       secret.bearer = b.bearer;
     }
     try {
@@ -606,7 +607,8 @@ export const check = action({
         found = builtinTools(secret.kind, { paths: secret.paths });
       }
     } catch (e) {
-      out = { ok: false, error: friendly(e) };
+      // Kept keyed on lastCheck too: the admin's screen words it (plans/22).
+      out = { ok: false, error: friendlyText(e) };
     }
     delete secret.bearer;
     const pinned = await ctx.runMutation(internal.dataSources.recordCheck, { userId, sourceId: id, ...out, ...(found ? { found: JSON.parse(JSON.stringify(found)) } : {}) });
@@ -649,12 +651,27 @@ export const runUndo = internalAction({
   },
 });
 
-/** A connection error without hosts, users or passwords in it. */
+/** A connection error without hosts, users or passwords in it: a message, or the error's own text. */
+export function friendlyMsg(e: unknown): Msg | string {
+  const raw = String((e as Error)?.message ?? e);
+  const text = plainText(raw);
+  if (/ECONNREFUSED|connect|ENOTFOUND|EHOSTUNREACH|getaddrinfo/i.test(text)) return msg("srv.dataSources.unreachable");
+  if (/password|auth|denied|28P01|1045/i.test(text)) return msg("srv.dataSources.loginRefused");
+  if (/timeout|الوقت/i.test(text)) return msg("srv.dataSources.noReply");
+  const m = unkey(raw).msg;
+  if (m) return m;
+  if (/[؀-ۿ]/.test(text)) return text.slice(0, 300);
+  return text.replace(/(postgres(ql)?|mysql|mariadb):\/\/\S+/gi, "<connection>").slice(0, 300);
+}
+
+/** The same as plain Arabic: for the model, the audit log and a page. */
 export function friendly(e: unknown): string {
-  const msg = String((e as Error)?.message ?? e);
-  if (/ECONNREFUSED|connect|ENOTFOUND|EHOSTUNREACH|getaddrinfo/i.test(msg)) return "تعذّر الوصول إلى الخادم";
-  if (/password|auth|denied|28P01|1045/i.test(msg)) return "رُفض الدخول: تحقّق من المستخدم وكلمة المرور";
-  if (/timeout|الوقت/i.test(msg)) return "لا رد خلال الوقت المسموح";
-  if (/[؀-ۿ]/.test(msg)) return msg.slice(0, 300);
-  return msg.replace(/(postgres(ql)?|mysql|mariadb):\/\/\S+/gi, "<connection>").slice(0, 300);
+  const m = friendlyMsg(e);
+  return typeof m === "string" ? m : arabic(m);
+}
+
+/** The same as a keyed text, for a screen. */
+export function friendlyText(e: unknown): string {
+  const m = friendlyMsg(e);
+  return typeof m === "string" ? m : keyed(m);
 }

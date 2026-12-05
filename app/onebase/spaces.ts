@@ -8,8 +8,9 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { actorFor, assertCan, Denied, isAgentUser, readableSpaceIds, requireActive, roleAllows, type SpaceRole } from "./access";
 import { memberRole } from "./schema";
 import { writeAudit } from "./audit";
+import { keyed, msg } from "./lib/say";
 
-const AGENT_NOT_MANAGER = "الوكيل لا يكون مدير مساحة: أضفه عضواً أو قارئاً";
+const AGENT_NOT_MANAGER = () => keyed(msg("srv.spaces.agentNotManager"));
 
 function shape(space: Doc<"spaces">, role: SpaceRole) {
   return {
@@ -53,7 +54,7 @@ export const setInstructions = mutation({
   handler: async (ctx, { spaceId, instructions }) => {
     const { me } = await requireSharedManage(ctx, spaceId);
     const text = instructions.trim();
-    if (text.length > 20_000) throw new OneBaseError("التعليمات أطول من المسموح");
+    if (text.length > 20_000) throw new OneBaseError(keyed(msg("srv.spaces.instructionsLong")));
     await ctx.db.patch(spaceId, { instructions: text || undefined, instructionsUpdatedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "space.instructions", resourceType: "space", resourceId: spaceId, spaceId, detail: { length: text.length } });
   },
@@ -114,11 +115,11 @@ export const addMember = mutation({
   handler: async (ctx, { spaceId, userId, role }) => {
     const { me } = await requireSharedManage(ctx, spaceId);
     const who = await actorFor(ctx, userId);
-    if (!who) throw new OneBaseError("الموظف غير مفعّل في مساحة العمل");
+    if (!who) throw new OneBaseError(keyed(msg("srv.spaces.inactive")));
     // plans/21: an agent joins as a member or a reader, never as a manager.
-    if (role === "manager" && isAgentUser(who.user)) throw new OneBaseError(AGENT_NOT_MANAGER);
+    if (role === "manager" && isAgentUser(who.user)) throw new OneBaseError(AGENT_NOT_MANAGER());
     const existing = await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", spaceId).eq("userId", userId)).unique();
-    if (existing) throw new OneBaseError("الموظف عضو في المساحة مسبقاً");
+    if (existing) throw new OneBaseError(keyed(msg("srv.spaces.alreadyMember")));
     await ctx.db.insert("spaceMembers", { spaceId, userId, role, addedBy: me.userId, addedAt: Date.now() });
     await writeAudit(ctx, { userId: me.userId, action: "member.add", resourceType: "user", resourceId: userId, spaceId, detail: { role } });
   },
@@ -129,10 +130,10 @@ export const setMemberRole = mutation({
   handler: async (ctx, { spaceId, userId, role }) => {
     const { me } = await requireSharedManage(ctx, spaceId);
     const existing = await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", spaceId).eq("userId", userId)).unique();
-    if (!existing) throw new OneBaseError("ليس عضواً في المساحة");
+    if (!existing) throw new OneBaseError(keyed(msg("srv.spaces.notMember")));
     if (existing.role === role) return;
-    if (role === "manager" && isAgentUser(await ctx.db.get(userId))) throw new OneBaseError(AGENT_NOT_MANAGER);
-    if (existing.role === "manager" && (await managerCount(ctx, spaceId)) <= 1) throw new OneBaseError("لا بد أن يبقى للمساحة مدير واحد على الأقل");
+    if (role === "manager" && isAgentUser(await ctx.db.get(userId))) throw new OneBaseError(AGENT_NOT_MANAGER());
+    if (existing.role === "manager" && (await managerCount(ctx, spaceId)) <= 1) throw new OneBaseError(keyed(msg("srv.spaces.lastManager")));
     await ctx.db.patch(existing._id, { role });
     await writeAudit(ctx, { userId: me.userId, action: "member.role", resourceType: "user", resourceId: userId, spaceId, detail: { from: existing.role, role } });
   },
@@ -143,8 +144,8 @@ export const removeMember = mutation({
   handler: async (ctx, { spaceId, userId }) => {
     const { me } = await requireSharedManage(ctx, spaceId);
     const existing = await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", spaceId).eq("userId", userId)).unique();
-    if (!existing) throw new OneBaseError("ليس عضواً في المساحة");
-    if (existing.role === "manager" && (await managerCount(ctx, spaceId)) <= 1) throw new OneBaseError("لا بد أن يبقى للمساحة مدير واحد على الأقل");
+    if (!existing) throw new OneBaseError(keyed(msg("srv.spaces.notMember")));
+    if (existing.role === "manager" && (await managerCount(ctx, spaceId)) <= 1) throw new OneBaseError(keyed(msg("srv.spaces.lastManager")));
     await ctx.db.delete(existing._id);
     await writeAudit(ctx, { userId: me.userId, action: "member.remove", resourceType: "user", resourceId: userId, spaceId, detail: { role: existing.role } });
   },

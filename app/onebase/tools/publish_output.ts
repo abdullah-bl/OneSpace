@@ -4,7 +4,8 @@
 // `prepare` pins the version and puts the app's grants on the card, so what is approved goes live.
 
 import { internal } from "../_generated/api";
-import { toolErrorText } from "./errors";
+import { toolErrorMsg, toolErrorText } from "./errors";
+import { keyed, msg, type Msg } from "../lib/say";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = {
@@ -54,7 +55,7 @@ export const publish_output: AppTool<Args> = {
   },
   async run(t: ToolContext, a: Args): Promise<ToolResult> {
     const f = a?.form;
-    let r: { url: string; state: "live" | "pending"; spaceId: string; note: string; version: number };
+    let r: { url: string; state: "live" | "pending"; spaceId: string; note: string; noteMsg: Msg | null; version: number };
     try {
       r = await t.ctx.runMutation(internal.publications.publishFromTool, {
         userId: t.userId,
@@ -77,16 +78,17 @@ export const publish_output: AppTool<Args> = {
     } catch (e) {
       // Nothing was saved (the mutation rolled back); the model gets the reason to fix and retry.
       const text = toolErrorText(e, "المخرج غير موجود أو لا تملك نشره");
-      return { failed: true, content: `لم يُنشر: ${text}`, display: `لم يُنشر: ${text}` };
+      return { failed: true, content: `لم يُنشر: ${text}`, display: keyed(msg("srv.publish_output.notPublished", { error: toolErrorMsg(e, msg("srv.publish_output.denied")) })) };
     }
     const head = r.state === "pending" ? "طُلب النشر، ويعمل الرابط بعد أن يعتمده مدير المساحة." : "نُشر.";
+    const shown = msg(r.state === "pending" ? "srv.publish_output.pending" : "srv.publish_output.published", { note: r.noteMsg ?? "" });
     return {
       content:
         `${head}${r.note} الرابط: ${r.url}\n` +
         "اشرح للمستخدم في سطرين: يرسل الرابط لمن يريد، ويجرّب الصفحة بنفسه من زر «جرّبها» في البطاقة (ما يرسله فيها لا يُحفظ)، ويرى النتائج" +
         (f?.listId ? ` في القائمة ([القائمة](#/list/${f.listId}))` : " في قائمة التطبيق") +
         " وفي «منشوراتي». لا تعِد كتابة الأسئلة أو الإجابات في ردّك.",
-      display: `${head}${r.note} ${r.url}`,
+      display: `${keyed(shown)}\n${r.url}`,
       spaceIds: [r.spaceId],
     };
   },

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeDisplay } from "./arabic";
 import { headingLevel, textToBlocks, type Block } from "./chunk";
+import { keyed, msg } from "./say";
 
 /** Written by us into a spreadsheet's indexed text, so it is not shown to the guard (decisions.ts). */
 export const SHEET_NOTE = "محتواه لا يُقرأ كنص؛ يُحلَّل بأداة أو في الساندبوكس.";
@@ -90,7 +91,7 @@ async function pdfTexts(path: string): Promise<{ pages: number; texts: string[] 
   const info = utf8((await run(["pdfinfo", path])).out);
   const pages = Number(/Pages:\s+(\d+)/.exec(info)?.[1] ?? 0);
   const res = await run(["pdftotext", "-enc", "UTF-8", path, "-"]);
-  if (res.code !== 0) throw new Error(`تعذّر قراءة ملف PDF: ${res.err.slice(0, 200)}`);
+  if (res.code !== 0) throw new Error(keyed(msg("srv.extract.pdfFailed", { error: res.err.slice(0, 200) })));
   return { pages, texts: utf8(res.out).split("\f").slice(0, Math.max(pages, 1)) };
 }
 
@@ -134,11 +135,11 @@ async function extractPdf(path: string, ocr: OcrFn | null, maxOcrPages: number, 
         ocrPages.push(page);
       } else {
         if (!ocr) {
-          note = "صفحات ممسوحة ضوئياً ولا يوجد نموذج رؤية مضبوط";
+          note = keyed(msg("srv.extract.noVision"));
           continue;
         }
         if (ocrPages.length >= maxOcrPages) {
-          note = `قُرئت أول ${maxOcrPages} صفحة ممسوحة فقط`;
+          note = keyed(msg("srv.extract.firstPages", { n: String(maxOcrPages) }));
           continue;
         }
         const url = await renderPage(path, page);
@@ -157,7 +158,7 @@ async function extractPdf(path: string, ocr: OcrFn | null, maxOcrPages: number, 
   }
   if (done && scanned > ocrPages.length) {
     const missing = scanned - ocrPages.length;
-    note = !ocr ? "صفحات ممسوحة ضوئياً ولا يوجد نموذج رؤية مضبوط" : scanned > maxOcrPages ? `قُرئت أول ${maxOcrPages} صفحة ممسوحة فقط` : `تعذّرت قراءة ${missing} صفحة ممسوحة`;
+    note = keyed(!ocr ? msg("srv.extract.noVision") : scanned > maxOcrPages ? msg("srv.extract.firstPages", { n: String(maxOcrPages) }) : msg("srv.extract.missingPages", { n: String(missing) }));
   }
   return { kind: "pdf", blocks, pages: pages || texts.length, ocrPages, note };
 }
@@ -243,7 +244,7 @@ function styleLevel(style: string | null, text: string): number {
 
 async function extractDocx(path: string): Promise<Extracted> {
   const xml = await unzipEntry(path, "word/document.xml");
-  if (!xml) throw new Error("ملف Word تالف أو غير مدعوم");
+  if (!xml) throw new Error(keyed(msg("srv.extract.badWord")));
   const blocks: Block[] = [];
   let page = 1;
   const paged = /<w:lastRenderedPageBreak\/>|<w:br w:type="page"\/>/.test(xml);
@@ -281,7 +282,7 @@ function colIndex(ref: string) {
 
 async function extractXlsx(path: string, name: string): Promise<Extracted> {
   const wb = await unzipEntry(path, "xl/workbook.xml");
-  if (!wb) throw new Error("ملف Excel تالف أو غير مدعوم");
+  if (!wb) throw new Error(keyed(msg("srv.extract.badExcel")));
   const rels = (await unzipEntry(path, "xl/_rels/workbook.xml.rels")) ?? "";
   const shared: string[] = [];
   const ss = await unzipEntry(path, "xl/sharedStrings.xml");
@@ -338,7 +339,7 @@ export async function extract(
       // SAL_DISABLE_CUPS: without it LibreOffice waits ~25 s on the printer service when importing .odt, .rtf and .ods.
       const r = await run(["soffice", "--headless", "--norestore", `-env:UserInstallation=file://${dir}/lo`, "--convert-to", to, "--outdir", dir, path], 180_000, { SAL_DISABLE_CUPS: "1" });
       const out = join(dir, `in.${to}`);
-      if (r.code !== 0) throw new Error("تعذّر تحويل الملف بـLibreOffice");
+      if (r.code !== 0) throw new Error(keyed(msg("srv.extract.convertFailed")));
       path = out;
       kind = to === "xlsx" ? "sheet" : "docx";
       name = name.replace(/\.[a-z0-9]+$/i, `.${to}`);
@@ -351,7 +352,7 @@ export async function extract(
       case "sheet":
         return /\.csv$/i.test(name) || mime === "text/csv" ? extractCsv(utf8(bytes), name) : await extractXlsx(path, name);
       case "image": {
-        if (!opts.ocr) return { kind, blocks: [], ocrPages: [], note: "لا يوجد نموذج رؤية مضبوط لقراءة الصور" };
+        if (!opts.ocr) return { kind, blocks: [], ocrPages: [], note: keyed(msg("srv.extract.noVisionImages")) };
         const type = /^image\//.test(mime) ? mime : `image/${ext === "jpg" ? "jpeg" : ext}`;
         const text = await opts.ocr(`data:${type};base64,${Buffer.from(bytes).toString("base64")}`, 1);
         return { kind, blocks: textToBlocks(normalizeDisplay(text), 1), pages: 1, ocrPages: [1] };
@@ -362,7 +363,7 @@ export async function extract(
         return { kind, blocks: textToBlocks(normalizeDisplay(text)), ocrPages: [] };
       }
       default:
-        return { kind: "unsupported", blocks: [], ocrPages: [], note: "نوع الملف لا يُفهرس" };
+        return { kind: "unsupported", blocks: [], ocrPages: [], note: keyed(msg("srv.extract.unsupported")) };
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

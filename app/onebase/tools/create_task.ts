@@ -3,7 +3,8 @@
 // waits for «نفّذ» (tiers.ts); the card shows the space, the people and the date in words.
 
 import { internal } from "../_generated/api";
-import { toolErrorText } from "./errors";
+import { arabic, keyed, msg } from "../lib/say";
+import { toolErrorMsg, toolErrorText } from "./errors";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = { title: string; description?: string; assignees: string[]; space?: string; due?: string; priority?: string; summary?: unknown };
@@ -43,11 +44,11 @@ export const create_task: AppTool<Args> = {
   async run(t: ToolContext, a: Args): Promise<ToolResult> {
     try {
       const r = await t.ctx.runMutation(internal.tasks.runForTool, { userId: t.userId, tool: "create_task", args: { ...a, summary: undefined }, scopeSpaceIds: t.scopeSpaceIds as string[], chatSpaceId: chatSpaceOf(t) });
-      const msg = `المهمة «${r.title}» في «${r.spaceName}»: ${r.done.join("، ")}.`;
-      return { content: `${msg} taskId=${r.taskId}`, display: `${msg} #/tasks/${r.taskId}`, spaceIds: [r.spaceId] };
+      const m = msg("srv.tasks.madeIn", { title: r.title, space: r.spaceName, done: r.done });
+      return { content: `${arabic(m)} taskId=${r.taskId}`, display: `${keyed(m)}\n#/tasks/${r.taskId}`, spaceIds: [r.spaceId] };
     } catch (e) {
-      const error = toolErrorText(e, "تعذّر إنشاء المهمة");
-      return { failed: true, content: `لم تُنشأ المهمة: ${error}`, display: `لم تُنشأ المهمة: ${error}` };
+      const denied = msg("srv.tasks.cantCreate");
+      return { failed: true, content: `لم تُنشأ المهمة: ${toolErrorText(e, denied)}`, display: keyed(msg("srv.tasks.notMade", { error: toolErrorMsg(e, denied) })) };
     }
   },
 };

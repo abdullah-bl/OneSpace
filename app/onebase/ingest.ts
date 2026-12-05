@@ -21,6 +21,7 @@ import { aiConfig, embedConfigFromDb, ensureEmbeddingIndex, ocr, primeAi } from 
 import { shadowText } from "./lib/arabic";
 import { chunkBlocks } from "./lib/chunk";
 import { extract, ocrPdfPages, scannedPdfPages } from "./lib/extract";
+import { keyed, msg } from "./lib/say";
 
 const MAX_CHUNKS = 5000;
 
@@ -59,7 +60,7 @@ export async function scheduleIngest(ctx: MutationCtx, fileId: Id<"files">) {
   const row = await indexRow(ctx, fileId);
   const base = { version: file.version, spaceId: file.spaceId, error: undefined, note: undefined, step: undefined };
   if (!(await embedConfigFromDb(ctx.db)).baseUrl) {
-    await setState(ctx, file, { ...base, state: "failed", error: "الفهرسة غير مفعّلة: خادم التضمين غير مضبوط" });
+    await setState(ctx, file, { ...base, state: "failed", error: keyed(msg("srv.ingest.noEmbedServer")) });
     return;
   }
   try {
@@ -124,7 +125,7 @@ export const flow = defineWorkflow({
     }
     const res: { ok: boolean; error?: string; done?: string } = (await step.runAction((internal.ingest as any).extractFile, args)) as any;
     if (!res.ok) {
-      await step.runMutation(internal.ingest.fail, { ...args, error: res.error ?? "فشل الاستخراج" });
+      await step.runMutation(internal.ingest.fail, { ...args, error: res.error ?? keyed(msg("srv.ingest.extractFailed")) });
       return "failed";
     }
     if (res.done) return res.done;
@@ -137,12 +138,12 @@ export const flow = defineWorkflow({
       }
       if (st.state === "gone") return "stale";
       if (st.state === "failed") {
-        await step.runMutation(internal.ingest.fail, { ...args, error: `فشل التضمين: ${st.error ?? ""}` });
+        await step.runMutation(internal.ingest.fail, { ...args, error: keyed(msg("srv.ingest.embedFailed", { error: st.error ?? "" })) });
         return "failed";
       }
       await step.sleep(Math.min(250 * 2 ** Math.min(i, 5), 10_000));
     }
-    await step.runMutation(internal.ingest.fail, { ...args, error: "انتهت مهلة التضمين" });
+    await step.runMutation(internal.ingest.fail, { ...args, error: keyed(msg("srv.ingest.embedTimeout")) });
     return "failed";
   },
 });
@@ -277,7 +278,7 @@ export const extractFile = internalAction({
       const meta = await ctx.runQuery(internal.ingest.fileForIngest, { fileId, version });
       if (!meta) return { ok: true, done: "stale" };
       const blob = await ctx.storage.get(meta.storageId);
-      if (!blob) return { ok: false, error: "الملف غير موجود في التخزين" };
+      if (!blob) return { ok: false, error: keyed(msg("srv.ingest.notInStorage")) };
       const cfg = aiConfig();
       const read: { page: number; text: string }[] = await ctx.runQuery(internal.ingest.ocrTexts, { fileId, version });
       const ex = await extract(new Uint8Array(await blob.arrayBuffer()), meta.name, meta.mime, {
@@ -325,7 +326,7 @@ export const commit = internalMutation({
     if (a.chunks.length === 0) {
       if (row?.entryId) await ctx.components.docs.delete({ entryId: row.entryId });
       const skipped = a.kind === "unsupported";
-      await setState(ctx, file, { ...details, entryId: undefined, state: skipped ? "skipped" : "failed", step: undefined, error: skipped ? undefined : (a.note ?? "لم يُستخرج أي نص من الملف") });
+      await setState(ctx, file, { ...details, entryId: undefined, state: skipped ? "skipped" : "failed", step: undefined, error: skipped ? undefined : (a.note ?? keyed(msg("srv.ingest.noText"))) });
       return skipped ? "skipped" : "failed";
     }
     for (const c of a.chunks) await ctx.db.insert("chunks", { ...c, fileId: file._id, spaceId: file.spaceId, version: file.version });
@@ -403,7 +404,13 @@ export const ingestMissing = internalMutation({
 
 // ---------------------------------------------------------------- public
 
-const STATE_LABEL: Record<string, string> = { pending: "بانتظار المعالجة", processing: "قيد المعالجة", ready: "جاهز", failed: "فشل", skipped: "لا يُفهرس" };
+const STATE_LABEL: Record<string, string> = {
+  pending: keyed(msg("srv.ingest.pending")),
+  processing: keyed(msg("srv.ingest.processing")),
+  ready: keyed(msg("srv.ingest.ready")),
+  failed: keyed(msg("srv.ingest.failed")),
+  skipped: keyed(msg("srv.ingest.skipped")),
+};
 
 /** Ingest state of every file in a space, for the file list (readers of the space). */
 export const statuses = query({
@@ -421,9 +428,9 @@ export const statuses = query({
         state,
         label:
           state === "processing" && row?.step === "embed"
-            ? "قيد التضمين"
+            ? keyed(msg("srv.ingest.embedding"))
             : state === "processing" && row?.step === "ocr" && row.ocrTotal
-              ? `قراءة الصفحات الممسوحة ${row.ocrDone ?? 0}/${row.ocrTotal}`
+              ? keyed(msg("srv.ingest.ocr", { done: String(row.ocrDone ?? 0), total: String(row.ocrTotal) }))
               : STATE_LABEL[state] ?? state,
         ocrProgress: row?.step === "ocr" && row.ocrTotal ? { done: row.ocrDone ?? 0, total: row.ocrTotal } : null,
         error: row?.error ?? null,

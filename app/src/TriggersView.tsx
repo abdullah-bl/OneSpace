@@ -7,7 +7,7 @@ import { useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
 import { Icon } from "./icons";
 import { ask, tell } from "./ui";
-import { t, type Key } from "./i18n";
+import { say, t, type Key } from "./i18n";
 
 type Event = "row.added" | "row.changed" | "form.submitted" | "file.added" | "task.overdue" | "incoming";
 const EVENTS: Event[] = ["row.added", "row.changed", "form.submitted", "file.added", "task.overdue", "incoming"];
@@ -182,7 +182,7 @@ function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; o
         <select className="input w-full" value={agent} onChange={(e) => setAgent(e.target.value)}>
           {options.agents.map((a) => (
             <option key={a.userId} value={a.userId}>
-              {a.name}
+              {say(a.name)}
               {a.running ? "" : ` (${t("triggers.stopped")})`}
             </option>
           ))}
@@ -275,7 +275,7 @@ export function TriggersPanel({ spaceId }: { spaceId: string }) {
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{describe(r)}</div>
                 <div className="mt-0.5 text-xs text-muted">
-                  {t("triggers.runs", { agent: r.agentName })}
+                  {t("triggers.runs", { agent: say(r.agentName) })}
                   {!r.agentRunning && <span className="badge-warning ms-2">{t("triggers.stopped")}</span>}
                   {" · "}
                   {r.skill ? <span dir="ltr">/{r.skill}</span> : <span className="line-clamp-1 inline">{r.prompt}</span>}
@@ -284,7 +284,7 @@ export function TriggersPanel({ spaceId }: { spaceId: string }) {
                   {t("triggers.counts", { fires: r.fires, skips: r.skips })}
                   {" · "}
                   {r.lastFiredAt ? t("triggers.lastFired", { at: formatDate(r.lastFiredAt) }) : t("triggers.neverFired")}
-                  {r.lastSkip && <span className="block">{t("triggers.lastSkip", { reason: r.lastSkip.reason })}</span>}
+                  {r.lastSkip && <span className="block">{t("triggers.lastSkip", { reason: say(r.lastSkip.reason) })}</span>}
                 </div>
                 {r.path && (
                   <div className="mt-1.5 flex items-center gap-2 text-xs">

@@ -31,7 +31,7 @@ import { writeAudit } from "./audit";
 import { nextCronTime, parseCron } from "./lib/cron";
 import { queueTurn } from "./lib/turns";
 import { notify } from "./notifications";
-import { msg } from "./lib/say";
+import { keyed, msg, plainText, unkey, type Msg } from "./lib/say";
 
 type Ctx = QueryCtx | MutationCtx;
 const MAX_PER_USER = 20;
@@ -52,14 +52,14 @@ type Recurrence = Doc<"schedules">["recurrence"];
 export function cronOf(r: Recurrence): string {
   if (r.kind === "cron") return (r.cron ?? "").trim();
   const m = /^(\d{1,2}):(\d{2})$/.exec((r.time ?? "").trim());
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new OneBaseError("اختر وقتاً صحيحاً (س:د)");
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new OneBaseError(keyed(msg("srv.schedules.badTime")));
   const [h, mi] = [Number(m[1]), Number(m[2])];
   if (r.kind === "daily") return `${mi} ${h} * * *`;
   if (r.kind === "weekly") {
-    if (!Number.isInteger(r.weekday) || r.weekday! < 0 || r.weekday! > 6) throw new OneBaseError("اختر يوم الأسبوع");
+    if (!Number.isInteger(r.weekday) || r.weekday! < 0 || r.weekday! > 6) throw new OneBaseError(keyed(msg("srv.schedules.pickWeekday")));
     return `${mi} ${h} * * ${r.weekday}`;
   }
-  if (!Number.isInteger(r.monthDay) || r.monthDay! < 1 || r.monthDay! > 28) throw new OneBaseError("اختر يوماً من 1 إلى 28");
+  if (!Number.isInteger(r.monthDay) || r.monthDay! < 1 || r.monthDay! > 28) throw new OneBaseError(keyed(msg("srv.schedules.pickMonthDay")));
   return `${mi} ${h} ${r.monthDay} * *`;
 }
 
@@ -70,12 +70,12 @@ export function nextRun(r: Recurrence, after: number): number {
     parsed = parseCron(cronOf(r));
   } catch (e) {
     if (e instanceof OneBaseError) throw e;
-    throw new OneBaseError("تعبير cron غير صحيح: خمسة حقول «دقيقة ساعة يوم شهر يوم-الأسبوع»");
+    throw new OneBaseError(keyed(msg("srv.schedules.badCron")));
   }
   try {
     return nextCronTime(parsed, after + tzOffset()) - tzOffset();
   } catch {
-    throw new OneBaseError("هذا التكرار لا يقع أبداً");
+    throw new OneBaseError(keyed(msg("srv.schedules.never")));
   }
 }
 
@@ -83,14 +83,16 @@ function checkRecurrence(r: Recurrence) {
   let t = Date.now();
   const runs = [];
   for (let i = 0; i < 6; i++) runs.push((t = nextRun(r, t)));
-  for (let i = 1; i < runs.length; i++) if (runs[i]! - runs[i - 1]! < MIN_GAP_MS) throw new OneBaseError("أقل فاصل بين تشغيلين ربع ساعة");
+  for (let i = 1; i < runs.length; i++) if (runs[i]! - runs[i - 1]! < MIN_GAP_MS) throw new OneBaseError(keyed(msg("srv.schedules.minGap")));
 }
 
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
 function describe(r: Recurrence) {
-  const days = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-  if (r.kind === "daily") return `يومياً ${r.time}`;
-  if (r.kind === "weekly") return `كل ${days[r.weekday ?? 0]} ${r.time}`;
-  if (r.kind === "monthly") return `شهرياً يوم ${r.monthDay} ${r.time}`;
+  const time = r.time ?? "";
+  if (r.kind === "daily") return keyed(msg("srv.schedules.daily", { time }));
+  if (r.kind === "weekly") return keyed(msg("srv.schedules.weekly", { day: msg(`srv.schedules.day.${DAYS[r.weekday ?? 0] ?? "sun"}`), time }));
+  if (r.kind === "monthly") return keyed(msg("srv.schedules.monthly", { day: String(r.monthDay), time }));
   return `cron: ${r.cron}`;
 }
 
@@ -104,12 +106,12 @@ async function own(ctx: Ctx, userId: Id<"users">, scheduleId: string): Promise<D
 /** Why `who` may not (any longer) make the agent run on a schedule in the space, or null. */
 async function agentRunProblem(ctx: Ctx, who: Actor, runAs: Id<"users">, spaceId: Id<"spaces"> | string | undefined | null): Promise<string | null> {
   const agent = await memberAgentOf(ctx, runAs);
-  if (!agent || !isAgentUser(await ctx.db.get(runAs))) return "هذا ليس وكيلاً عضواً";
-  if (who.role !== "admin" && agent.responsibleId !== who.userId) return "يجدول عمل الوكيل مدير مساحة العمل أو المسؤول عنه";
+  if (!agent || !isAgentUser(await ctx.db.get(runAs))) return keyed(msg("connectorAuth.notAgent"));
+  if (who.role !== "admin" && agent.responsibleId !== who.userId) return keyed(msg("srv.schedules.whoSchedules"));
   const sid = spaceId ? ctx.db.normalizeId("spaces", spaceId) : null;
   const space = sid ? await ctx.db.get(sid) : null;
-  if (!space || space.kind !== "shared") return "اختر مساحة مشتركة يعمل فيها الوكيل";
-  if (!roleAllows(await currentSpaceRole(ctx, runAs, space), "write")) return "الوكيل ليس عضواً يكتب في هذه المساحة";
+  if (!space || space.kind !== "shared") return keyed(msg("srv.schedules.pickSharedSpace"));
+  if (!roleAllows(await currentSpaceRole(ctx, runAs, space), "write")) return keyed(msg("srv.schedules.agentCantWrite"));
   return null;
 }
 
@@ -122,10 +124,10 @@ async function validate(ctx: MutationCtx, userId: Id<"users">, a: { title: strin
     if (problem) throw new OneBaseError(problem);
   }
   const title = a.title.replace(/\s+/g, " ").trim().slice(0, 80);
-  if (!title) throw new OneBaseError("اكتب اسماً للمهمة");
+  if (!title) throw new OneBaseError(keyed(msg("srv.schedules.writeTitle")));
   const prompt = a.prompt.trim();
-  if (!prompt) throw new OneBaseError("اكتب ما تريد تنفيذه");
-  if (prompt.length > MAX_PROMPT) throw new OneBaseError("النص أطول من المسموح");
+  if (!prompt) throw new OneBaseError(keyed(msg("srv.schedules.writePrompt")));
+  if (prompt.length > MAX_PROMPT) throw new OneBaseError(keyed(msg("srv.schedules.promptLong")));
   let spaceId: Id<"spaces"> | undefined;
   // Running as the agent: its space (checked above), its own configuration.
   if (a.runAs) spaceId = ctx.db.normalizeId("spaces", a.spaceId!)!;
@@ -157,13 +159,13 @@ export const mine = query({
       if (s.spaceId) {
         try {
           const { space } = await assertCan(ctx, me.userId, s.spaceId, "read");
-          spaceName = space.kind === "personal" ? "مساحتي" : space.name;
+          spaceName = space.kind === "personal" ? keyed(msg("space.mine")) : space.name;
         } catch {
           spaceName = null;
         }
       }
       const runner = s.runAs ? await memberAgentOf(ctx, s.runAs) : null;
-      const agent = runner ? { config: { name: runner.live?.name ?? "وكيل" } } : await resolveAgent(ctx, me.userId, { agentId: s.agentId });
+      const agent = runner ? { config: { name: runner.live?.name ?? keyed(msg("agentAct.anAgent")) } } : await resolveAgent(ctx, me.userId, { agentId: s.agentId });
       out.push({
         runAs: s.runAs ?? null,
         _id: s._id,
@@ -195,7 +197,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const me = await requireActive(ctx);
     const count = (await ctx.db.query("schedules").withIndex("by_user", (q) => q.eq("userId", me.userId)).collect()).length;
-    if (count >= MAX_PER_USER) throw new OneBaseError(`حتى ${MAX_PER_USER} مهمة مجدولة لكل موظف`);
+    if (count >= MAX_PER_USER) throw new OneBaseError(keyed(msg("srv.schedules.maxPerUser", { n: MAX_PER_USER })));
     const a = await validate(ctx, me.userId, args);
     const now = Date.now();
     const threadTitle = `مجدولة: ${a.title}`.slice(0, 80);
@@ -261,8 +263,9 @@ export const runNow = mutation({
 
 async function stop(ctx: MutationCtx, s: Doc<"schedules">, reason: string, tell: boolean) {
   await ctx.db.patch(s._id, { enabled: false, stoppedReason: reason, updatedAt: Date.now() });
-  await writeAudit(ctx, { userId: s.userId, action: "schedule.stopped", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, reason } });
-  if (tell) await notify(ctx, s.userId, { kind: "schedule.stopped", title: msg("note.scheduleStopped", { title: s.title }), body: reason, scheduleId: s._id });
+  await writeAudit(ctx, { userId: s.userId, action: "schedule.stopped", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, reason: plainText(reason) } });
+  const body: string | Msg = unkey(reason).msg ?? reason;
+  if (tell) await notify(ctx, s.userId, { kind: "schedule.stopped", title: msg("note.scheduleStopped", { title: s.title }), body, scheduleId: s._id });
   return { error: reason };
 }
 
@@ -276,9 +279,9 @@ async function fireAsAgent(ctx: MutationCtx, s: Doc<"schedules">, runAs: Id<"use
     r = await createAgentTask(ctx, { spaceId: s.spaceId!, agentUserId: runAs, createdBy: s.userId, title: s.title, body: s.prompt, text: s.prompt, depth: 0, fromOutside: false, scheduleId: s._id });
   } catch (e) {
     // Stopped, or at its daily ceiling: this run is skipped; the schedule stays.
-    const reason = e instanceof OneBaseError ? e.message : "تعذّر البدء";
+    const reason = e instanceof OneBaseError ? e.message : keyed(msg("srv.agentMembers.cantStart"));
     await ctx.db.patch(s._id, { ...advance, updatedAt: now });
-    await writeAudit(ctx, { userId: runAs, action: "schedule.skip", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, reason } });
+    await writeAudit(ctx, { userId: runAs, action: "schedule.skip", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, reason: plainText(reason) } });
     return { error: reason };
   }
   await ctx.db.patch(s._id, { ...advance, lastRunAt: now, lastTurnId: r.turnId ?? undefined, lastStatus: "done", runs: s.runs + 1, updatedAt: now });
@@ -291,13 +294,13 @@ async function fireAsAgent(ctx: MutationCtx, s: Doc<"schedules">, runAs: Id<"use
 async function fire(ctx: MutationCtx, s: Doc<"schedules">, now: number, manual: boolean): Promise<{ error?: string; threadId?: string }> {
   const advance = manual ? {} : { nextRunAt: nextRun(s.recurrence, now) };
   const actor = await actorFor(ctx, s.userId);
-  if (!actor) return stop(ctx, s, "صاحب المهمة لم يعد نشطاً في مساحة العمل", false);
+  if (!actor) return stop(ctx, s, keyed(msg("srv.schedules.ownerInactive")), false);
   if (s.runAs) return fireAsAgent(ctx, s, s.runAs, actor, now, manual);
   if (s.spaceId) {
     try {
       await assertCan(ctx, s.userId, s.spaceId, "read");
     } catch {
-      return stop(ctx, s, "لم تعد تملك صلاحية الوصول إلى مساحة المهمة", true);
+      return stop(ctx, s, keyed(msg("srv.schedules.lostAccess")), true);
     }
   }
   const agent = await resolveAgent(ctx, s.userId, { agentId: s.agentId });
@@ -321,7 +324,7 @@ async function fire(ctx: MutationCtx, s: Doc<"schedules">, now: number, manual: 
   if (busy) {
     await ctx.db.patch(s._id, { ...advance, updatedAt: now });
     await writeAudit(ctx, { userId: s.userId, action: "schedule.skip", resourceType: "schedule", resourceId: s._id, spaceId: s.spaceId, detail: { title: s.title, reason: "previous run still running" } });
-    return { error: "التشغيل السابق لم ينتهِ بعد" };
+    return { error: keyed(msg("srv.schedules.stillRunning")) };
   }
   // The schedule defines the thread's agent and scope (whatever was changed in the chat since).
   await ctx.db.patch(meta._id, { agentId: s.agentId, scope: scopeOf(s.spaceId), spaceId: s.spaceId, lastAt: now });

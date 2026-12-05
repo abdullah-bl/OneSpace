@@ -1,4 +1,5 @@
 import { internal } from "../_generated/api";
+import { keyed, msg } from "../lib/say";
 import type { AppTool } from "./types";
 
 type Args = { templateId: string; recordId?: string; recordIds?: string[]; summary?: { template: string; count: number; people: string[]; existing?: number; error?: string } };
@@ -39,7 +40,7 @@ export const fill_template: AppTool<Args> = {
       return { ...base, templateId, summary };
     } catch (e) {
       const m = e instanceof Error ? e.message.replace(/^.*Uncaught (OneBaseError: )?/, "").split("\n")[0]! : "";
-      return { ...base, summary: { template: "", count: recordIds.length, people: [], error: m.includes("القوالب المعتمدة") ? m : "القالب غير موجود أو لا تملك صلاحية عليه" } };
+      return { ...base, summary: { template: "", count: recordIds.length, people: [], error: m.includes("القوالب المعتمدة") ? m : keyed(msg("srv.fill_template.notFound")) } };
     }
   },
   async run(t, args) {
@@ -58,7 +59,13 @@ export const fill_template: AppTool<Args> = {
     const parts = [made ? `أُنشئت ${made} مسودة` : "لم تُنشأ مسودات جديدة", waiting ? `${waiting} بانتظار اعتماد مدير المساحة` : "", issued.length ? `${issued.length} صدرت سابقاً (${issued.map((d) => d.serial).join("، ")})` : ""].filter(Boolean);
     return {
       content: `${parts.join("؛ ")}. يعتمدها المدير ويصدرها من «القوالب والمستندات» بخطوة واحدة. documentIds=${r.map((d) => d.documentId).join(",")}`,
-      display: `${parts.join("؛ ")}.`,
+      display: keyed(
+        msg("srv.fill_template.done", {
+          made: made ? msg("srv.fill_template.made", { n: String(made) }) : msg("srv.fill_template.noneMade"),
+          waiting: waiting ? msg("srv.fill_template.waiting", { n: String(waiting) }) : "",
+          issued: issued.length ? msg("srv.fill_template.issued", { n: String(issued.length), serials: issued.map((d) => d.serial ?? "") }) : "",
+        }),
+      ),
     };
   },
 };

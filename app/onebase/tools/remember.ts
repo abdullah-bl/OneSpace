@@ -4,6 +4,7 @@
 // sensitive space, it waits for «نفّذ». Space items from members wait for a manager's approval.
 
 import { internal } from "../_generated/api";
+import { keyed, msg, plainText, textMsg } from "../lib/say";
 import type { AppTool, ToolContext, ToolResult } from "./types";
 
 type Args = { text: string; scope?: "user" | "space"; spaceId?: string; kind?: string };
@@ -33,11 +34,11 @@ export const remember: AppTool<Args> = {
   async run(t: ToolContext, args: Args): Promise<ToolResult> {
     const scope = args?.scope === "space" ? "space" : "user";
     const r = await t.ctx.runMutation(internal.memory.saveFromTool, { userId: t.userId, scope, spaceId: args?.spaceId, text: String(args?.text ?? ""), kind: String(args?.kind ?? "fact"), threadId: t.threadId });
-    if (!r.ok) return { content: `لم يُحفظ: ${r.error}`, display: `لم يُحفظ: ${r.error}` };
+    if (!r.ok) return { content: `لم يُحفظ: ${plainText(r.error)}`, display: keyed(msg("srv.remember.notSaved", { error: textMsg(r.error) })) };
     const text = String(args.text).trim();
-    if (scope === "user") return { content: r.existed ? "هذا محفوظ أصلاً في ذاكرة المستخدم." : "حُفظ في ذاكرة المستخدم.", display: `تذكّرت: ${text}`, undo: r.existed ? undefined : { deleteMemories: [r.id] } };
+    if (scope === "user") return { content: r.existed ? "هذا محفوظ أصلاً في ذاكرة المستخدم." : "حُفظ في ذاكرة المستخدم.", display: keyed(msg("srv.remember.remembered", { text })), undo: r.existed ? undefined : { deleteMemories: [r.id] } };
     return r.state === "active"
-      ? { content: "أُضيف إلى ذاكرة المساحة.", display: `أُضيف إلى ذاكرة المساحة: ${text}` }
-      : { content: "اقتُرح على مديري المساحة، ويُعتمد بموافقتهم.", display: `اقتُرح على مديري المساحة: ${text}` };
+      ? { content: "أُضيف إلى ذاكرة المساحة.", display: keyed(msg("srv.remember.addedSpace", { text })) }
+      : { content: "اقتُرح على مديري المساحة، ويُعتمد بموافقتهم.", display: keyed(msg("srv.remember.proposedSpace", { text })) };
   },
 };

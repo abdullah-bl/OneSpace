@@ -2,6 +2,7 @@ import { OneBaseError } from "onebase/values";
 import { internal } from "../_generated/api";
 import { DOC_FORMATS, DOC_LABEL, renderDocument, type DocFormat } from "../lib/docExport";
 import { sha256Hex } from "../recordSources";
+import { keyed, msg } from "../lib/say";
 import type { AppTool } from "./types";
 
 type Args = {
@@ -90,7 +91,7 @@ export const export_document: AppTool<Args> = {
     if (!spaceIds.includes(saved.spaceId)) spaceIds.push(saved.spaceId);
     return {
       content: `حُفظ ملف ${DOC_LABEL[format]} «${out.fileName}» (${Math.ceil(out.bytes.length / 1024)} ك.ب) في مساحة المخرج، من النسخة ${art.version} من «${art.title}». يستطيع المستخدم فتح المخرج لتعديل نصه أو تنزيله بصيغة أخرى. artifactId=${art._id} fileId=${saved.fileId}`,
-      display: `حُفظ «${out.fileName}» في المساحة. افتح المخرج لتعديله أو تنزيله بصيغة أخرى.`,
+      display: keyed(msg("srv.export_document.saved", { name: out.fileName })),
       artifactIds: [art._id],
       spaceIds,
       undo: { deleteFiles: [saved.fileId], deleteArtifacts: created ? [art._id] : [] },

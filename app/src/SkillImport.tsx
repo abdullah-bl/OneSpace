@@ -9,7 +9,7 @@ import { useAction } from "onebase/react";
 import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { SkillFiles, useFileEdits, type SkillFile } from "./SkillFiles";
-import { t, tn } from "./i18n";
+import { say, t, tn } from "./i18n";
 
 export type ImportDraft = { name: string; title: string; description: string; instructions: string; files: SkillFile[]; skipped: { path: string; reason: string }[]; steering?: { where: string; quote: string }[] };
 type Save = (d: { name: string; title: string; description: string; instructions: string; files: SkillFile[] }) => Promise<unknown>;
@@ -106,7 +106,7 @@ export function SkillImport({ onSave, saveLabel = t("skillImport.save"), classNa
               <ul className="mt-1 space-y-0.5 text-[11px] text-faint">
                 {draft.skipped.map((s) => (
                   <li key={s.path}>
-                    <span dir="ltr">{s.path}</span>: {s.reason}
+                    <span dir="ltr">{s.path}</span>: {say(s.reason)}
                   </li>
                 ))}
               </ul>
@@ -118,7 +118,7 @@ export function SkillImport({ onSave, saveLabel = t("skillImport.save"), classNa
               <ul className="space-y-1">
                 {draft.steering!.map((s, i) => (
                   <li key={i}>
-                    <span className="text-muted">{s.where}: </span>
+                    <span className="text-muted">{say(s.where)}: </span>
                     <q dir="auto">{s.quote}</q>
                   </li>
                 ))}
