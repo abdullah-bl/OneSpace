@@ -35,7 +35,7 @@ type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: 
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
 type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
 type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null; shell?: { command: string; output: string; lines: string[] } | null };
-type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; textMsg?: Said | null; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; previews?: { runId: string; name: string; kind: "markdown" | "html" | "table" | null; size: number }[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
+type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; textMsg?: Said | null; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; previews?: { runId: string; name: string; kind: "markdown" | "html" | "table" | null; size: number }[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null; byAgent?: boolean };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
 
 // "اسأل عن هذا الملف" and other entry points hand a draft to the next new chat.
@@ -1056,7 +1056,8 @@ function MessageView({ m, isLast, canWrite, busy, onRetry, onReask, onOpenArtifa
   const html = useMemo(() => (m.role === "assistant" ? renderAnswer(text, new Set(byN.keys()), checks) : ""), [text, byN, checks, m.role]);
 
   if (m.role === "user" && m.team) return <TeamMessage messageId={m.id} author={m.author ?? null} mine={!!m.mine} text={m.text ?? ""} to={m.team.to} viaAssistant={!!m.team.viaAssistant} canWrite={canWrite} busy={!!busy} />;
-  if (m.role === "user" && m.handoffOf) return <HandoffLine by={m.mine ? null : (m.author ?? t("common.colleague"))} />;
+  // A member agent's own turn on a message addressed to it: the message's badge already says it is on it.
+  if (m.role === "user" && m.handoffOf) return m.byAgent ? null : <HandoffLine by={m.mine ? null : (m.author ?? t("common.colleague"))} />;
   if (m.role === "user")
     return (
       <div className="flex animate-rise flex-col items-start gap-1.5">
@@ -1092,7 +1093,7 @@ function MessageView({ m, isLast, canWrite, busy, onRetry, onReask, onOpenArtifa
     <div className="animate-rise group space-y-3">
       {m.forName && (
         <p className="flex items-center gap-1.5 text-xs text-muted" title={t("chat.forHint")}>
-          <Icon name="bot" size={13} /> {m.mine ? t("chat.forYou") : t("chat.forName", { name: m.forName })}
+          <Icon name="bot" size={13} /> {m.byAgent ? t("chat.byAgent", { name: m.forName }) : m.mine ? t("chat.forYou") : t("chat.forName", { name: m.forName })}
         </p>
       )}
       <div

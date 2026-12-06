@@ -197,6 +197,22 @@ export function chatMarkdown(msgs: { role: string; text: string }[]): string {
 /** One fact a line. */
 export const memoryText = (lines: string[]) => (lines.length ? lines.map((l) => l.replace(/\s*\n\s*/g, " ").trim()).join("\n") + "\n" : "");
 
+/**
+ * spaces/<s>/tasks.md: a space's tasks, plain, for grep and pandas alike. Open ones first by due date,
+ * then done ones; a past due date on an open task says "overdue" (computed for `now`'s day, UTC).
+ */
+export function spaceTasksText(rows: { title: string; status: string; priority: string; due: number | null; assignees: string[]; id: string; created: number }[], now: number): string {
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const today = day(now);
+  const sorted = [...rows].sort((x, y) => Number(x.status === "done") - Number(y.status === "done") || (x.due ?? Infinity) - (y.due ?? Infinity) || x.created - y.created || (x.id < y.id ? -1 : 1));
+  const open = sorted.filter((r) => r.status !== "done").length;
+  const lines = sorted.slice(0, 300).map((r) => {
+    const late = r.status !== "done" && r.due !== null && day(r.due) < today;
+    return ["- " + r.title.replace(/\s+/g, " "), `status: ${r.status}`, `priority: ${r.priority}`, r.due !== null ? `due: ${day(r.due)}${late ? " (overdue)" : ""}` : "due: none", `assigned: ${r.assignees.filter(Boolean).join(", ") || "nobody"}`, `taskId: ${r.id}`].join(" | ");
+  });
+  return [`# Tasks (${open} open, ${rows.length - open} done; today ${today}; read only — change a task with update_task)`, "", ...(lines.length ? lines : ["(no tasks)"]), ...(rows.length > 300 ? ["", `(first 300 of ${rows.length})`] : [])].join("\n") + "\n";
+}
+
 /** `heldBack`: sensitive spaces in the turn's scope left out because nobody picked them (their names). */
 export type ReadmeInfo = { spaces: string[]; me: boolean; memory: boolean; chat: boolean; heldBack?: string[] };
 
@@ -224,6 +240,7 @@ export function readmeText(info: ReadmeInfo, skipped: { path: string; size: numb
     "spaces/<space>/outputs/          outputs, latest version (.md .html .slides.md .csv)",
     "spaces/<space>/apps/<name>/      an app's files and app.json",
     "spaces/<space>/skills/<name>/    the space's skills (read only)",
+    "spaces/<space>/tasks.md         the space's tasks: status, due date (overdue marked), who (read only)",
   ];
   if (info.memory) lines.push("spaces/<space>/memory.md        the space's memory, one fact a line");
   if (info.me) {
@@ -233,7 +250,7 @@ export function readmeText(info: ReadmeInfo, skipped: { path: string; size: numb
   lines.push("skills/<name>/                   the platform's skills (read only)");
   if (info.chat) lines.push("chat/this.md                     this chat (read only)");
   lines.push(".tmp/                            scratch space; never kept", "");
-  const readOnly = ["files/", "skills/ (here and in each space)", ...(info.me ? ["me/tasks.md"] : []), ...(info.chat ? ["chat/this.md"] : []), "this README"];
+  const readOnly = ["files/", "skills/ (here and in each space)", "tasks.md", ...(info.me ? ["me/tasks.md"] : []), ...(info.chat ? ["chat/this.md"] : []), "this README"];
   lines.push(`Read only: ${readOnly.slice(0, -1).join(", ")} and ${readOnly.at(-1)}. A change there is not kept.`);
   lines.push("", "Spaces here:", ...(info.spaces.length ? info.spaces.map((s) => `- spaces/${s}/`) : ["- (none)"]));
   if (info.heldBack?.length) lines.push("", "Sensitive spaces not loaded here (their data loads only in a chat in that space, or when the person picks it with @):", ...info.heldBack.map((s) => `- ${s}`));

@@ -55,6 +55,7 @@ export function mapChange(path: string, spaces: WorkspaceSpace[]): Mapped {
   const here = `spaces/${seg}`;
   if (!inner.length) {
     if (folder === "memory.md") return { at: "memory", tree: `${base}/memory.md`, spaceId: space.spaceId };
+    if (folder === "tasks.md") return { at: "readOnly", why: "tasks.md is read only; change a task with update_task, or ask on the task's page" };
     return { at: "notKept", why: `a space keeps files in its folders; put an output in ${here}/outputs/` };
   }
   switch (folder) {
