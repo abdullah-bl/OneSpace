@@ -45,7 +45,7 @@ export type CliRun = {
   userId: Id<"users">;
   threadId?: string;
   ctx: { scopeSpaceIds: string[]; allowedTools: string[]; sharedSpaceId?: string };
-  command?: { sessionKey: string; fileIds?: string[]; memory?: boolean };
+  command?: { sessionKey: string; fileIds?: string[]; memory?: boolean; chosenSpaceIds?: string[] };
 };
 
 /** A path as the model may write it ("/workspace/spaces/…", "./spaces/…") as the tree names it. */
@@ -99,6 +99,7 @@ const listing = async (ctx: ActionCtx, run: CliRun): Promise<Listing> =>
     spaceIds: run.ctx.scopeSpaceIds,
     ...(run.command?.fileIds ? { fileIds: run.command.fileIds } : {}),
     ...(run.command?.memory !== undefined ? { memory: run.command.memory } : {}),
+    ...(run.command?.chosenSpaceIds ? { chosenSpaceIds: run.command.chosenSpaceIds } : {}),
     ...(run.threadId ? { threadId: run.threadId } : {}),
   })) as Listing;
 

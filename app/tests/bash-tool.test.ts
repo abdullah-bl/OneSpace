@@ -98,8 +98,8 @@ const thread = async (who: string) => must(await m("chat:createThread", {}, who)
 const personal = async (who: string) => (must(await q("spaces:mine", {}, who)) as any[]).find((x) => x.kind === "personal")._id as string;
 type Ran = { content: string; failed?: boolean; display?: string; shell?: { command: string; output: string; lines: string[] }; autoRuns?: any[]; proposals?: any[]; spaceIds?: string[] };
 /** One bash command as `who`, in `threadId`'s session, over `scope`, the way a chat turn runs it. */
-const bash = async (who: string, threadId: string, command: string, scope: string[], more: { allowedTools?: string[] } = {}) =>
-  must(await s.adminRun("toolHarness:run", { userId: f.ids[who], name: "bash", args: { command }, threadId, scopeSpaceIds: scope, allowedTools: more.allowedTools ?? ALLOWED })) as Ran;
+const bash = async (who: string, threadId: string, command: string, scope: string[], more: { allowedTools?: string[]; chosen?: string[] } = {}) =>
+  must(await s.adminRun("toolHarness:run", { userId: f.ids[who], name: "bash", args: { command }, threadId, scopeSpaceIds: scope, allowedTools: more.allowedTools ?? ALLOWED, ...(more.chosen ? { chosenSpaceIds: more.chosen } : {}) })) as Ran;
 const artifactsIn = async (spaceId: string, who: string) => JSON.stringify(must(await q("artifacts:list", { spaceId }, who)));
 const listText = async (listId: string, who: string) => JSON.stringify(must(await q("lists:get", { listId }, who)));
 const audit = async () => must(await q("audit:list", { limit: 500 }, "admin")) as any[];
@@ -175,15 +175,29 @@ describe.skipIf(!HAS_SANDBOX)("bash through the tool (image 9)", () => {
       expect(r.content).toContain(`refused: spaces/${SPACE_NAMES.S_every}/outputs/مخرج BX-READ.md`);
       expect(await artifactsIn(f.spaces.S_every, "mgr")).not.toContain("BX-READ");
 
-      // mem reads the sensitive space in this session; what the command writes in mem's own space is refused.
+      // mem picked the sensitive space (@) so it loaded in this session; what the command writes in mem's own space is refused.
       const MP = await personal("mem");
       const st = await thread("mem");
-      const sens = await bash("mem", st, `cat spaces/${SPACE_NAMES.S_sens}/files/* > /dev/null; mkdir -p spaces/${MY}/outputs && echo درجات > 'spaces/${MY}/outputs/نسخة BX-SENS.md'`, [f.spaces.S_sens, MP]);
+      const sens = await bash("mem", st, `cat spaces/${SPACE_NAMES.S_sens}/files/* > /dev/null; mkdir -p spaces/${MY}/outputs && echo درجات > 'spaces/${MY}/outputs/نسخة BX-SENS.md'`, [f.spaces.S_sens, MP], { chosen: [f.spaces.S_sens] });
       // (tiers.resolve already refuses it for a session that read the space; bash's own check is the backstop)
       expect(sens.content).toContain(`refused: spaces/${MY}/outputs/نسخة BX-SENS.md (`);
       expect(await artifactsIn(MP, "mem")).not.toContain("BX-SENS");
       const row = (await audit()).find((x) => x.action === "sandbox.exec" && String(x.detail?.command).includes("BX-SENS"));
       expect(row.detail.refused).toBe(1);
+    },
+    T,
+  );
+
+  test(
+    "a sensitive space nobody picked isn't loaded: the README names it, and the chat keeps outputs in other spaces",
+    async () => {
+      const MP = await personal("mem");
+      const t = await thread("mem");
+      const r = await bash("mem", t, `ls spaces; grep -A3 'Sensitive spaces' README.md; mkdir -p spaces/${MY}/outputs && echo نص > 'spaces/${MY}/outputs/عام BX-UNPICKED.md'`, [f.spaces.S_sens, MP]);
+      expect(r.content).not.toContain(`${SPACE_NAMES.S_sens}/`);
+      expect(r.content).toContain("Sensitive spaces not loaded here");
+      expect(r.content).toContain(`kept: spaces/${MY}/outputs/عام BX-UNPICKED.md`);
+      expect(await artifactsIn(MP, "mem")).toContain("BX-UNPICKED");
     },
     T,
   );

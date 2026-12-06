@@ -1350,7 +1350,7 @@ export const turnContext = internalQuery({
     // The agent, resolved now (an admin may have disabled or narrowed it since the question was sent).
     // The router's pick is resolved like a user's pick: enabled, published, visible to this user.
     const agent = asAgent ? await resolveMemberAgent(ctx, turn.userId) : await resolveAgent(ctx, turn.userId, agentOverride ? { agentId: agentOverride } : meta);
-    if ("error" in agent) return { ...base, agentError: agent.error, agent: null, context: [], question: "", history: [], summary: null, compact: null, spaceIds: [] as string[], sharedSpaceId: null, fileIds: undefined, focused: false, asked: null, defaultAgentName: null, isDefaultAgent: false, titlePending: false, scheduled: false, afterRun: null, afterRunMissing: false, skill: null, memory: { on: false, autoSave: false } };
+    if ("error" in agent) return { ...base, agentError: agent.error, agent: null, context: [], question: "", history: [], summary: null, compact: null, spaceIds: [] as string[], chosenSpaceIds: [] as string[], sharedSpaceId: null, fileIds: undefined, focused: false, asked: null, defaultAgentName: null, isDefaultAgent: false, titlePending: false, scheduled: false, afterRun: null, afterRunMissing: false, skill: null, memory: { on: false, autoSave: false } };
     // Scope = readable spaces right now ∩ the agent's data scope ∩ the thread's scope chips
     // (∩ what the question @mentions: narrowing only).
     const { spaceIds, fileIds } = await narrowByMentions(ctx, await effectiveScope(ctx, turn.userId, agent.config.dataScope, meta.scope), mentions);
@@ -1505,6 +1505,8 @@ export const turnContext = internalQuery({
       summary: summaryText || null,
       compact,
       spaceIds: spaceIds as string[],
+      // plans/24: what the person picked (@mentions narrow the scope to exactly these): a sensitive space loads into /workspace only then.
+      chosenSpaceIds: mentions?.length ? (spaceIds as string[]) : [],
       sharedSpaceId: shared ? (meta.spaceId as string) : null,
       fileIds,
       // The question is about specific files (a file-scoped chat or @file mentions): show their best passages whatever their score.
@@ -1978,6 +1980,7 @@ export const runTurn = internalAction({
       userId,
       scopeSpaceIds: c.spaceIds as Id<"spaces">[],
       scopeFileIds: c.fileIds,
+      chosenSpaceIds: c.chosenSpaceIds,
       threadId: c.turn.threadId,
       agentId: agent.agentId ?? undefined,
       sharedSpaceId: (c.sharedSpaceId as Id<"spaces"> | null) ?? undefined,

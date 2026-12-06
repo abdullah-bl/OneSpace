@@ -720,7 +720,7 @@ export default defineSchema({
   toolRuns: defineTable({
     userId: v.id("users"),
     skillId: v.optional(v.id("skills")),
-    command: v.optional(v.object({ sessionKey: v.string(), fileIds: v.optional(v.array(v.string())), memory: v.optional(v.boolean()) })),
+    command: v.optional(v.object({ sessionKey: v.string(), fileIds: v.optional(v.array(v.string())), memory: v.optional(v.boolean()), chosenSpaceIds: v.optional(v.array(v.string())) })),
     skillName: v.string(),
     tool: v.string(),
     version: v.number(),

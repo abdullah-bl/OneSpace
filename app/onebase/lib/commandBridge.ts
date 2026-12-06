@@ -66,7 +66,7 @@ export async function openCommandBridge(t: ToolContext, a: { sessionKey: string;
       ...(t.sharedSpaceId ? { sharedSpaceId: t.sharedSpaceId as string } : {}),
       read: { spaceIds: read.spaceIds.slice(0, 200), fileIds: read.fileIds.slice(0, 500) },
     },
-    command: { sessionKey: a.sessionKey, ...(a.scope.fileIds ? { fileIds: a.scope.fileIds.map(String) } : {}), ...(a.scope.memory !== undefined ? { memory: a.scope.memory } : {}) },
+    command: { sessionKey: a.sessionKey, ...(a.scope.fileIds ? { fileIds: a.scope.fileIds.map(String) } : {}), ...(a.scope.memory !== undefined ? { memory: a.scope.memory } : {}), ...(a.scope.chosenSpaceIds?.length ? { chosenSpaceIds: a.scope.chosenSpaceIds.map(String) } : {}) },
   })) as string;
   const url = bridgeUrl();
   return {

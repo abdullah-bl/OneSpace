@@ -15,6 +15,11 @@ export type ToolContext = {
   scopeSpaceIds: Id<"spaces">[];
   /** Set when the turn is scoped to specific files ("اسأل عن هذا الملف"): tools stay inside them. (Phase 2, optional.) */
   scopeFileIds?: string[];
+  /**
+   * plans/24: spaces the person picked for this turn (@mentioned, or a mentioned file's). A sensitive
+   * space goes into /workspace only when picked, or when the chat is in it or scoped to it.
+   */
+  chosenSpaceIds?: string[];
   threadId?: string;
   agentId?: string;
   taskId?: string;

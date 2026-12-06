@@ -116,8 +116,8 @@ afterAll(async () => {
 
 const tok = (who: string) => (f.tokens as any)[who] as string;
 const thread = async (who: string, spaceId?: string, shared = false) => must(await s.call("mutation", "chat:createThread", spaceId ? { spaceId, shared } : {}, tok(who))) as string;
-type Synced = { key: string; synced: number; added: string[]; replaced: string[]; removed: string[]; skipped: { path: string; size: number }[]; bytes: number; session: string; restarted: boolean; spaceIds: string[] };
-const sync = async (who: string, threadId: string, spaceIds: string[], more: { fileIds?: string[]; memory?: boolean } = {}) => must(await s.adminRun("workspaceFiles:sync", { userId: f.ids[who], threadId, spaceIds, ...more })) as Synced;
+type Synced = { key: string; synced: number; added: string[]; replaced: string[]; removed: string[]; skipped: { path: string; size: number }[]; bytes: number; session: string; restarted: boolean; spaceIds: string[]; sensitiveSpaceIds: string[] };
+const sync = async (who: string, threadId: string, spaceIds: string[], more: { fileIds?: string[]; memory?: boolean; chosenSpaceIds?: string[] } = {}) => must(await s.adminRun("workspaceFiles:sync", { userId: f.ids[who], threadId, spaceIds, ...more })) as Synced;
 const record = async (who: string, key: string) => must(await s.adminRun("workspaceFiles:record", { userId: f.ids[who], key })) as { workspace: { paths: string[]; skipped: string[]; bytes: number } | null };
 
 /** A shell command in the session (the runner's own exec, as step 3's bash will call it). */
@@ -188,9 +188,16 @@ describe.skipIf(!HAS_SANDBOX)("syncWorkspace against the runner (image 8)", () =
   );
 
   test(
-    "a sensitive space's files loaded into /workspace are audited, as opening one is",
+    "a sensitive space loads only when picked (a chat in it, or @), and loading it is audited, as opening one is",
     async () => {
-      const t = await thread("rdr");
+      const general = await thread("rdr");
+      const off = await sync("rdr", general, [f.spaces.S_sens]);
+      expect((await filesIn(off.key)).some((p) => p.startsWith(`spaces/${SPACE_NAMES.S_sens}/`))).toBe(false);
+      expect(off.sensitiveSpaceIds).toEqual([]);
+      expect((await sh(off.key, "cat README.md")).stdout).toContain("Sensitive spaces not loaded here");
+      const mentioned = await sync("rdr", general, [f.spaces.S_sens], { chosenSpaceIds: [f.spaces.S_sens] });
+      expect(await filesIn(mentioned.key)).toContain(`spaces/${SPACE_NAMES.S_sens}/files/${FILE_NAMES.S_sens}`);
+      const t = await thread("rdr", f.spaces.S_sens);
       const r = await sync("rdr", t, [f.spaces.S_sens]);
       expect(await filesIn(r.key)).toContain(`spaces/${SPACE_NAMES.S_sens}/files/${FILE_NAMES.S_sens}`);
       const audit = must(await s.call("query", "audit:list", { limit: 1000 }, tok("admin"))) as any[];

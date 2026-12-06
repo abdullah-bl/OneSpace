@@ -120,7 +120,7 @@ export const beginCommand = internalMutation({
     tokenHash: v.string(),
     expiresAt: v.number(),
     ctx: runCtxV,
-    command: v.object({ sessionKey: v.string(), fileIds: v.optional(v.array(v.string())), memory: v.optional(v.boolean()) }),
+    command: v.object({ sessionKey: v.string(), fileIds: v.optional(v.array(v.string())), memory: v.optional(v.boolean()), chosenSpaceIds: v.optional(v.array(v.string())) }),
   },
   handler: async (ctx, a) => {
     const runId = await ctx.db.insert("toolRuns", {

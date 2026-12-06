@@ -370,6 +370,7 @@ function scopeOf(t: ToolContext) {
   return {
     spaceIds: (t.scopeSpaceIds as string[]).map(String),
     ...(t.scopeFileIds ? { fileIds: t.scopeFileIds.map(String) } : {}),
+    ...(t.chosenSpaceIds?.length ? { chosenSpaceIds: t.chosenSpaceIds.map(String) } : {}),
     // Memory follows the turn, as the general tools' does: without remember among its tools, memory.md isn't there.
     ...(t.allowedTools && !t.allowedTools.includes("remember") ? { memory: false } : {}),
   };

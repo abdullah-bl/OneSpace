@@ -197,7 +197,8 @@ export function chatMarkdown(msgs: { role: string; text: string }[]): string {
 /** One fact a line. */
 export const memoryText = (lines: string[]) => (lines.length ? lines.map((l) => l.replace(/\s*\n\s*/g, " ").trim()).join("\n") + "\n" : "");
 
-export type ReadmeInfo = { spaces: string[]; me: boolean; memory: boolean; chat: boolean };
+/** `heldBack`: sensitive spaces in the turn's scope left out because nobody picked them (their names). */
+export type ReadmeInfo = { spaces: string[]; me: boolean; memory: boolean; chat: boolean; heldBack?: string[] };
 
 /** README.md's section on the `onespace` command (plans/24 step 4, image 9). */
 const ONESPACE_HELP = [
@@ -235,6 +236,7 @@ export function readmeText(info: ReadmeInfo, skipped: { path: string; size: numb
   const readOnly = ["files/", "skills/ (here and in each space)", ...(info.me ? ["me/tasks.md"] : []), ...(info.chat ? ["chat/this.md"] : []), "this README"];
   lines.push(`Read only: ${readOnly.slice(0, -1).join(", ")} and ${readOnly.at(-1)}. A change there is not kept.`);
   lines.push("", "Spaces here:", ...(info.spaces.length ? info.spaces.map((s) => `- spaces/${s}/`) : ["- (none)"]));
+  if (info.heldBack?.length) lines.push("", "Sensitive spaces not loaded here (their data loads only in a chat in that space, or when the person picks it with @):", ...info.heldBack.map((s) => `- ${s}`));
   if (skipped.length) {
     lines.push("", `Not loaded (over the ${Math.round(capBytes / MB)} MB limit of /workspace); run \`onespace get <path>\` to fetch one:`);
     for (const s of skipped) lines.push(`- ${s.path} (${(s.size / MB).toFixed(1)} MB)`);
@@ -264,7 +266,7 @@ export function capWorkspace<T extends { path: string; size: number; kind: strin
 // ---------------------------------------------------------------- the sync before each command
 
 /** A turn's scope: its spaces (readable ∩ the agent's scope ∩ the chips), chosen files, and whether memory is on. */
-export type WorkspaceScope = { spaceIds: string[]; fileIds?: string[]; memory?: boolean };
+export type WorkspaceScope = { spaceIds: string[]; fileIds?: string[]; memory?: boolean; chosenSpaceIds?: string[] };
 
 /** A space as /workspace holds it: its folder on disk (spaces/<seg>/), its name in plan 20's tree, its id. */
 export type WorkspaceSpace = { seg: string; name: string; spaceId: string };
@@ -306,7 +308,7 @@ type Listed = { entries: WorkspaceEntry[]; held: HeldEntry[]; fetched: string[];
  */
 export async function syncWorkspace(ctx: ActionCtx, a: { userId: Id<"users">; sessionKey: string; scope: WorkspaceScope; threadId?: string }): Promise<WorkspaceSync> {
   if (!(await shellReady())) throw new SessionsUnavailable("sessionsUnsupported", keyed(msg("sandbox.outOfDate", { command: UPDATE_COMMAND })));
-  const args = { userId: a.userId, spaceIds: a.scope.spaceIds.map(String), ...(a.scope.fileIds ? { fileIds: a.scope.fileIds.map(String) } : {}), ...(a.scope.memory !== undefined ? { memory: a.scope.memory } : {}), ...(a.threadId ? { threadId: a.threadId } : {}) };
+  const args = { userId: a.userId, spaceIds: a.scope.spaceIds.map(String), ...(a.scope.fileIds ? { fileIds: a.scope.fileIds.map(String) } : {}), ...(a.scope.memory !== undefined ? { memory: a.scope.memory } : {}), ...(a.scope.chosenSpaceIds?.length ? { chosenSpaceIds: a.scope.chosenSpaceIds.map(String) } : {}), ...(a.threadId ? { threadId: a.threadId } : {}) };
   const listed = (await ctx.runQuery(internal.workspaceFiles.list, { ...args, sessionKey: a.sessionKey })) as Listed;
 
   // Bytes of uploads, read once per sync and only when needed (a hash storage lacks, or the session lacks them).
