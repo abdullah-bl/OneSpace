@@ -231,9 +231,10 @@ async function lowerWrite(t: ToolContext, a: { path: string; content: string; ap
         }
       }
       if (r.sub === "app.json") {
-        if (!r.exists) return refused("ابدأ التطبيق بـ index.html، ثم اكتب app.json");
         const j = await appJson(t, content);
         if ("refused" in j) return j;
+        // A new app's app.json joins its pending card (chat.ts joinAppWrite); alone it still needs index.html.
+        if (!r.exists) return call("write_app", { title: r.name, files: {}, ...j });
         return call("write_app", { appId: r.id!, ...j });
       }
       if (!r.exists) return call("write_app", { title: r.name, files: { [r.sub]: content } });
