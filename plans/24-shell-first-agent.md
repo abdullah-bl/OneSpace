@@ -45,7 +45,7 @@ Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Builds on 
 ## Limits
 
 - Per command: time (default 60 s, at most 120 s, as `python`), output shown to the model (the first and last 15 KB, with how much was cut), the session's memory, CPU and disk (plan 23).
-- `/workspace` size: the scope's files up to a cap (**[decide]** 200 MB?). Over it, large files are listed but fetched on first read through `onespace get <path>`, and the result says so.
+- `/workspace` size: the scope's files up to **200 MB** (decided; `SANDBOX_WORKSPACE_MB` on the runner). Over it, the largest files are listed but fetched on first read through `onespace get <path>`, and the result says so.
 - Changes per command: at most 50 files kept; more are refused with a line saying to keep fewer.
 
 ## In the runner
@@ -96,5 +96,5 @@ Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Builds on 
 
 - **Decided (2026-12-06):** changes are kept at once after each command, like Claude Code, not on a `keep` step. Why: the owner wants Claude Code's way; delegation and «تراجع» already cover what a keep step would.
 - **Decided (2026-12-06):** files only; no Python process is kept between commands (see In the runner).
-- **[decide]** The `/workspace` size cap and lazy fetch.
+- **Decided (2026-12-06):** `/workspace` holds up to 200 MB of the scope's files; larger ones are listed and fetched on first read (`onespace get`).
 - **[decide]** Whether `search` stays a tool or only the CLI (the bench in step 6 decides).
