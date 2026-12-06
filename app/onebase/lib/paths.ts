@@ -319,6 +319,63 @@ export function simpleTools(old: Iterable<string>): string[] {
   return [...out];
 }
 
+/**
+ * plans/24 step 5: an agent's old tool list as the shell set (toolMode "shell"). The four of Claude
+ * Code (`bash`, `read`, `edit`, `write`), and only what isn't a file and leaves the sandbox: `search`,
+ * `skill`, `share`, `ask_person` / `wait_until` (a member agent's task), and `fill_template` /
+ * `propose_record_set` on the agents that have them. `read`, `search` and `skill` are always there (as
+ * in "simple"); `write`/`edit` come with a tool that wrote; `bash` with one that ran code, exported or
+ * used a connector (python, run_analysis, run_tool, test_app, export_document, connect all become
+ * commands); `share` with
+ * publishing or telling a colleague. Two extras, each only when it applies:
+ *   - `test_app` (o.apps): the browser test runs on the app server, outside the sandbox, so it stays
+ *     a tool, for an agent that may test apps when there is an app to test;
+ *   - `create_task` / `update_task` (o.tasks): a member agent on a task hands work on through tasks
+ *     (plans/21 rule 8), which are not files it can write.
+ * Connectors are `onespace connector …` from bash (the command's bridge runs the same `connect`
+ * checks), so `connect` isn't offered and brings `bash`. Everything else keeps working when called by its name
+ * (chat.ts), but isn't offered.
+ */
+export const SHELL_CORE = ["bash", "read", "edit", "write", "search", "skill", "share"] as const;
+const SHELL_RUNS = ["python", "run_analysis", "run_tool", "test_app", "export_document", "connect"];
+const SHELL_NAMED = ["ask_person", "wait_until", "fill_template", "propose_record_set"];
+
+export function shellToolNames(old: Iterable<string>, o: { apps?: boolean; tasks?: boolean } = {}): string[] {
+  const have = new Set(old);
+  const out = new Set<string>(["read", "search", "skill"]);
+  if (SHELL_RUNS.some((t) => have.has(t))) out.add("bash");
+  if (WRITES.some((t) => have.has(t))) {
+    out.add("write");
+    out.add("edit");
+  }
+  if (SHARES.some((t) => have.has(t))) out.add("share");
+  for (const t of SHELL_NAMED) if (have.has(t)) out.add(t);
+  if (o.apps && have.has("test_app")) out.add("test_app");
+  if (o.tasks) for (const t of ["create_task", "update_task"]) if (have.has(t)) out.add(t);
+  return SHELL_ORDER.filter((t) => out.has(t));
+}
+const SHELL_ORDER = [...SHELL_CORE, ...SHELL_NAMED, "test_app", "create_task", "update_task"];
+
+/**
+ * plans/24 step 5: a path as `bash` sees it in /workspace, as plan 20's tree writes it, so the model can
+ * hand `read`, `edit` and `write` the path it just saw on disk: `/workspace/spaces/<s>/lists/x.csv` →
+ * `/spaces/<s>/lists/x.table`, `me/memory.md` → `/me/memory.md`, `skills/export/SKILL.md` →
+ * `/skills/export/SKILL.md`, `chat/this.md` → `/chat/this.md`, a document's text beside it
+ * (`files/x.pdf.md`) → the document (`files/x.pdf`, whose `read` is that text). Anything else is
+ * returned as it was (a tree path already, or one under this chat's space).
+ */
+export function treePath(raw: string): string {
+  let p = String(raw ?? "").trim().replace(/\\/g, "/");
+  const ws = /^\/?workspace(\/|$)/.exec(p);
+  if (ws) p = p.slice(ws[0].length);
+  else if (p.startsWith("/")) return p;
+  if (!ws && !/^(spaces|me|skills|chat)\//.test(p)) return p;
+  p = `/${p.replace(/^\/+/, "")}`;
+  if (/^\/spaces\/[^/]+\/lists\/[^/]+\.csv$/i.test(p)) p = p.replace(/\.csv$/i, ".table");
+  if (/^\/spaces\/[^/]+\/files\/.+\.(pdf|docx?|png|jpe?g|webp|tiff?)\.md$/i.test(p)) p = p.replace(/\.md$/i, "");
+  return p;
+}
+
 // ---------------------------------------------------------------- lists as text
 
 export type ListColumn = { key: string; name: string; type: string; options?: string[] };

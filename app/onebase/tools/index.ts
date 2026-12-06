@@ -114,8 +114,8 @@ export function getTool(name: string): AppTool | undefined {
 
 /**
  * plans/24 step 3: the shell. Like the general tools it is never in an agent's saved list and an admin
- * doesn't pick it: toolMode "simple" offers it to an agent that may run code (lib/paths.ts simpleTools);
- * "full" doesn't (step 5 adds toolMode "shell"). Its changes are writes of the tools they lower to, so
+ * doesn't pick it: toolMode "simple" offers it to an agent that may run code (lib/paths.ts simpleTools),
+ * and so does "shell" (step 5: lib/paths.ts shellToolNames, tools/shell.ts); "full" doesn't. Its changes are writes of the tools they lower to, so
  * an agent keeps only what its own tools and delegation allow.
  */
 export const SHELL_TOOLS: Record<string, AppTool> = { bash };

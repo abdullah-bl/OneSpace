@@ -219,13 +219,13 @@ const MODEL_FILES: Record<string, string> = {
 // prettier-ignore
 const MODEL_TEXT_LEFT: Record<string, number> = {
   "admin.ts": 4, "agentDrafts.ts": 6, "agentMembers.ts": 6, "agents.ts": 14, "analysis.ts": 6, "apps.ts": 59,
-  "artifacts.ts": 26, "auth.config.ts": 1, "chat.ts": 121, "connectorAuth.ts": 6, "dataSources.ts": 32,
+  "artifacts.ts": 26, "auth.config.ts": 1, "chat.ts": 122, "connectorAuth.ts": 6, "dataSources.ts": 32,
   "decisions.ts": 16, "delegations.ts": 29, "documents.ts": 2, "documentsHttp.ts": 5, "http.ts": 4,
   "lasting.ts": 25, "lib/appFiles.ts": 18, "lib/appHandler.ts": 8, "lib/browserTest.ts": 6,
   "lib/chunk.ts": 2, "lib/connectorTools.ts": 20, "lib/delegationRules.ts": 2, "lib/docxTemplate.ts": 5,
   "lib/extract.ts": 5, "lib/inputLimit.ts": 1, "lib/levels.ts": 1, "lib/oauth.ts": 1,
   "lib/sandboxClient.ts": 3, "lib/skillImport.ts": 2, "lib/sourceQuery.ts": 6, "lib/tabular.ts": 14,
-  "lists.ts": 26, "madeTools.ts": 18, "memory.ts": 10, "mentions.ts": 1, "palette.ts": 1, "pdf.ts": 3,
+  "lists.ts": 26, "madeTools.ts": 18, "memory.ts": 11, "mentions.ts": 1, "palette.ts": 1, "pdf.ts": 3,
   "providers.ts": 7, "publications.ts": 16, "recordSources.ts": 1, "schedules.ts": 2, "skills.ts": 28,
   "tasks.ts": 21, "templates.ts": 7, "tiers.ts": 2, "tools/ask_person.ts": 1, "tools/connect.ts": 7,
   "tools/create_artifact.ts": 1, "tools/export_document.ts": 3, "tools/fill_template.ts": 5,

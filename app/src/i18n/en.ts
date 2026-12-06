@@ -172,6 +172,8 @@ export const en = {
   "admin.tools.full": "Named tools",
   "admin.tools.simpleBody": "The assistant works with a few general tools over the workspace: it reads, writes and edits files and lists by name. What needs approval still does.",
   "admin.tools.fullBody": "The assistant uses one tool per job (create a list, edit an output, build an app…). What needs approval still does.",
+  "admin.tools.shell": "Command line",
+  "admin.tools.shellBody": "The assistant works like a developer at a command line: it runs commands and scripts over the workspace's files, reads, edits and writes them. What it changes is kept at once by each space's rules; what needs approval still does.",
   "admin.lang.title": "Workspace language",
   "admin.lang.body": "For people who haven't chosen a language. Everyone can change their own from their menu.",
   "admin.pageAsk.on": "Public pages can ask the model for visitors who aren't signed in",

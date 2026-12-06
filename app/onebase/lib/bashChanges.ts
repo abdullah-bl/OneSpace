@@ -8,6 +8,7 @@
 //   spaces/<s>/apps/<app>/<file>                          an app's file (one version per app per command)
 //   spaces/<s>/memory.md · me/memory.md                   memory: lines added, corrected or removed
 //   me/skills/<name>/<file>                               my skill's file
+//   spaces/<s>/outputs/<name>.pdf|.docx|.pptx             beside an output <name>.md…: its export (step 5)
 //   files/, the text beside a document, skills/ (the platform's and a space's), chat/, me/tasks.md,
 //   README.md                                             read only: dropped, with a line
 //   anything else                                         not kept (scratch goes in .tmp/)
@@ -15,10 +16,17 @@
 import { outputKindOf } from "./paths";
 import type { WorkspaceSpace } from "./workspaceFiles";
 
+export type DocFormat = "pdf" | "docx" | "pptx";
+
 export type Mapped =
   | { at: "readOnly"; why: string }
   | { at: "notKept"; why: string }
-  | { at: "output" | "list" | "appFile" | "skillFile" | "memory"; tree: string; spaceId?: string; app?: string };
+  | { at: "output" | "list" | "appFile" | "skillFile" | "memory"; tree: string; spaceId?: string; app?: string }
+  /** A rendered file beside an output: `tree` is the output's tree path without its extension, `output` the same on disk. */
+  | { at: "export"; tree: string; spaceId: string; format: DocFormat; output: string };
+
+/** The extensions an output can have, the longest first (`.slides.md` before `.md`). */
+export const OUTPUT_EXTS = [".slides.md", ".md", ".html", ".csv"];
 
 const SCRATCH = "scratch files go in .tmp/";
 
@@ -56,7 +64,10 @@ export function mapChange(path: string, spaces: WorkspaceSpace[]): Mapped {
       return { at: "readOnly", why: "a space's skills are changed by its managers on the skills page" };
     case "outputs": {
       if (inner.length !== 1) return { at: "notKept", why: "outputs/ has no folders" };
-      if (!outputKindOf(inner[0]!)) return { at: "notKept", why: "outputs/ keeps .md, .html, .slides.md and .csv files" };
+      // plans/24 step 5: the export skill's script writes <name>.pdf|docx|pptx beside the output <name>.md.
+      const doc = /^(.+)\.(pdf|docx|pptx)$/i.exec(inner[0]!);
+      if (doc) return { at: "export", tree: `${base}/outputs/${doc[1]}`, spaceId: space.spaceId, format: doc[2]!.toLowerCase() as DocFormat, output: `${here}/outputs/${doc[1]}` };
+      if (!outputKindOf(inner[0]!)) return { at: "notKept", why: "outputs/ keeps .md, .html, .slides.md and .csv files (and the export skill's .pdf, .docx, .pptx)" };
       return { at: "output", tree: `${base}/outputs/${inner[0]}`, spaceId: space.spaceId };
     }
     case "lists": {

@@ -38,7 +38,7 @@ const refused = (s: string): Lowered => ({ refused: s });
 const call = (tool: string, args: Record<string, unknown>): Lowered => ({ tool, args });
 
 /** Runs the existing tool a call was lowered to, as this turn may (its own checks run as always). */
-async function runLowered(t: ToolContext, l: Lowered, self: () => Promise<ToolResult>): Promise<ToolResult> {
+export async function runLowered(t: ToolContext, l: Lowered, self: () => Promise<ToolResult>): Promise<ToolResult> {
   if (!l) return await self();
   if ("refused" in l) return { content: l.refused, failed: true };
   const { getTool } = await import("./index");
@@ -374,6 +374,29 @@ async function lowerRun(t: ToolContext, a: { path?: string; code?: string; input
     return call("run_tool", { name: f.declared ? `${r.name}/${r.sub.replace(/\.py$/, "")}` : `${r.name}/${r.sub}`, arguments: args });
   }
   return refused(refusalFor(r.kind === "folder" ? "file" : r.kind, "run"));
+}
+
+/**
+ * plans/24 step 5: an app's browser test by its path (apps/<name>), for toolMode "shell": the steps
+ * given, or the ones saved in its test.json. An old call with appId still works. Lowered to test_app.
+ */
+export async function lowerAppTest(t: ToolContext, a: { path?: string; appId?: string; steps?: unknown }): Promise<Lowered> {
+  if (!a.path && a.appId) return call("test_app", { appId: a.appId, ...(a.steps !== undefined ? { steps: a.steps } : {}) });
+  if (!a.path) return refused("send path: apps/<name>");
+  // apps/<name> or any file in it: the app is the same.
+  const r = await resolve(t, String(a.path).replace(/\/+$/, ""));
+  if ("refused" in r) return refused(r.refused);
+  if (r.kind !== "appFile" || !r.id) return refused(`«${a.path}» is not an app (apps/<name>)`);
+  if (a.steps !== undefined) return call("test_app", { appId: r.id, steps: a.steps });
+  const app = await t.ctx.runQuery(internal.workspaceTree.appForPath, { userId: t.userId, appId: r.id });
+  if (!app) return refused("the app is gone");
+  const saved = app.files["test.json"];
+  if (!saved) return refused(`write the test steps in apps/${r.name}/test.json first, or send steps`);
+  try {
+    return call("test_app", { appId: r.id, steps: JSON.parse(saved) });
+  } catch {
+    return refused("test.json is not valid JSON");
+  }
 }
 
 async function lowerShare(t: ToolContext, a: { path?: string; to: unknown; message?: string }): Promise<Lowered> {

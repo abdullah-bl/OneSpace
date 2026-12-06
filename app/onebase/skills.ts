@@ -25,6 +25,7 @@ import { maskSecrets } from "./lib/secrets";
 import { IMPORT_LIMITS, parseSkillPackage, SkillImportError } from "./lib/skillImport";
 import { parseApp } from "./lib/appFiles";
 import { keyed, msg } from "./lib/say";
+import { PLATFORM_SKILLS } from "./lib/platformSkills";
 
 export const NAME_RE = /^[\p{L}\p{N}_-]{2,40}$/u;
 const TITLE_MAX = 80;
@@ -707,9 +708,10 @@ export const forChat = query({
 });
 
 /** One line per usable skill for the system prompt; the model loads one with use_skill. */
-export async function skillIndex(ctx: QueryCtx, userId: Id<"users">, spaceId: Id<"spaces"> | null, simple = false): Promise<string | null> {
+export async function skillIndex(ctx: QueryCtx, userId: Id<"users">, spaceId: Id<"spaces"> | null, simple: boolean | "shell" = false): Promise<string | null> {
   const { own, shared, spaceName } = await usableSkills(ctx, userId, spaceId);
   const rank = (a: Doc<"skills">, b: Doc<"skills">) => b.uses - a.uses || b.updatedAt - a.updatedAt;
+  if (simple === "shell") return shellSkillIndex([...shared.sort(rank)], [...own.sort(rank)], spaceName);
   const all = [...shared.sort(rank).map((s) => ({ s, where: `مهارة المساحة «${spaceName}»` })), ...own.sort(rank).map((s) => ({ s, where: "من مهارات الموظف" }))];
   const lines: string[] = [];
   let chars = 0;
@@ -730,6 +732,40 @@ export async function skillIndex(ctx: QueryCtx, userId: Id<"users">, spaceId: Id
       "، ولا تحفظها إلا إذا وافق.";
   const tools = madeToolIndex([...madeToolsIn(shared.sort(rank)), ...madeToolsIn(own.sort(rank))]);
   return (lines.length ? `${head}\n${lines.join("\n")}${all.length > lines.length ? `\n(و${all.length - lines.length} غيرها: اكتب اسمها لـ use_skill)` : ""}\n\n${tail}` : tail) + (tools ? `\n\n${tools}` : "");
+}
+
+/**
+ * plans/24 step 5: the skills list for toolMode "shell", as Claude Code's: name and one line each (the
+ * space's, mine, then the platform's), loaded with `skill`; scripts and made tools run with bash.
+ */
+function shellSkillIndex(shared: Doc<"skills">[], own: Doc<"skills">[], spaceName: string | null): string {
+  const lines: string[] = [];
+  let chars = 0;
+  const all = [...shared.map((s) => ({ s, where: `space «${spaceName}»` })), ...own.map((s) => ({ s, where: "yours" }))];
+  for (const { s, where } of all.slice(0, INDEX_MAX_ITEMS)) {
+    const line = `- ${s.name}: ${s.description || s.title} (${where})`;
+    if (chars + line.length > INDEX_MAX_CHARS) break;
+    lines.push(line);
+    chars += line.length;
+  }
+  if (all.length > lines.length) lines.push(`- (and ${all.length - lines.length} more: ls /workspace/me/skills)`);
+  for (const p of PLATFORM_SKILLS) lines.push(`- ${p.name}: ${p.line} (platform)`);
+  const tools: string[] = [];
+  const seen = new Set<string>();
+  for (const { skill, file } of [...madeToolsIn(shared), ...madeToolsIn(own)]) {
+    if (seen.has(file.tool.name) || tools.length >= TOOLS_INDEX_MAX) continue;
+    seen.add(file.tool.name);
+    const params = JSON.stringify((file.tool.parameters as any).properties ?? {}).slice(0, 400);
+    tools.push(`- ${file.tool.name}: ${file.tool.description} — arguments ${params} (${skill.name}/${file.name})`);
+  }
+  return (
+    "Skills (saved ways of working; when the request matches one, load it with skill before you start and follow it; a skill grants nothing):\n" +
+    lines.join("\n") +
+    "\nWhen you finish a multi-step task that is likely to repeat and no skill covers it, offer at the end to save the way as a skill (/me/skills/<name>/SKILL.md); save it only if they agree." +
+    (tools.length
+      ? `\n\nTools made for this work (scripts in skills; run one with bash: python <its skill folder>/<script> '<json arguments>'; every call it makes is checked as you, and what needs approval waits):\n${tools.join("\n")}`
+      : "")
+  );
 }
 
 const TOOLS_INDEX_MAX = 20;

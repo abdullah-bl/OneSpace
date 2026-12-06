@@ -24,7 +24,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { routeWrite } from "../delegations";
 import type { Resolution } from "../tiers";
-import { clipOutput, csvAsNewTable, diffListCsv, diffMemory, mapChange, outcomeLine, type Mapped, type Outcome } from "../lib/bashChanges";
+import { clipOutput, csvAsNewTable, diffListCsv, diffMemory, mapChange, outcomeLine, OUTPUT_EXTS, type Mapped, type Outcome } from "../lib/bashChanges";
 import { openCommandBridge, type CommandBridge, type CommandBridgeOutcome } from "../lib/commandBridge";
 import { execInSession, type ExecChange, type ExecResult } from "../lib/sandboxClient";
 import { keyed, msg, plainError, plainText } from "../lib/say";
@@ -52,7 +52,7 @@ const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x ?? null));
 const may = (t: ToolContext, name: string) => !!t.allowedTools?.includes(name);
 
 /** A `write` / `edit` of a tree path as the existing tool that does it, as chat.ts lowers a model's call. */
-async function lowered(t: ToolContext, name: "write" | "edit", args: Record<string, unknown>): Promise<{ tool: AppTool; args: Record<string, unknown> } | { refused: string }> {
+async function lowered(t: ToolContext, name: "write" | "edit" | "run", args: Record<string, unknown>): Promise<{ tool: AppTool; args: Record<string, unknown> } | { refused: string }> {
   const { getTool } = await import("./index");
   const g = getTool(name)!;
   if (!may(t, name)) return { refused: `${name} is not available to this agent` };
@@ -169,6 +169,7 @@ async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: s
 
   // Where each change lands, and its text.
   const work: Work[] = [];
+  const exports: { path: string; m: Extract<Mapped, { at: "export" }> }[] = [];
   for (const c of res.changes) {
     if (c.kind !== "removed" && c.sha256 && fetched.get(c.path) === c.sha256) continue;
     const m = mapChange(c.path, sync.spaces);
@@ -178,6 +179,11 @@ async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: s
     }
     if (m.at === "notKept") {
       note(c.path, "notKept", m.why);
+      continue;
+    }
+    // The export skill's file: its bytes aren't needed, the output's saved version is rendered again (below).
+    if (m.at === "export" && c.kind !== "removed") {
+      exports.push({ path: c.path, m });
       continue;
     }
     if (c.kind === "removed" && m.at !== "memory") {
@@ -343,6 +349,19 @@ async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: s
     if (app.refused || !app.call) await apply(app.paths, { refused: app.refused ?? "nothing to keep" });
     else await apply(app.paths, app.call);
   }
+  // plans/24 step 5: a .pdf/.docx/.pptx beside an output (the export skill's render.py) is that output's
+  // export: export_document on it, as `run` of the script lowers to, after this command's own writes to
+  // the output. The file is rendered again on the server from the output's saved version with the
+  // platform's template, so what is kept always matches the output; the command's bytes are a preview.
+  const changed = new Set(res.changes.map((c) => c.path));
+  for (const e of exports) {
+    const ext = OUTPUT_EXTS.find((x) => synced.has(`${e.m.output}${x}`) || changed.has(`${e.m.output}${x}`));
+    if (!ext) {
+      note(e.path, "notKept", `there is no output ${e.m.output}.md (or .slides.md, .html, .csv) to export`);
+      continue;
+    }
+    await apply([e.path], await lowered(t, "run", { path: "/skills/export/render.py", inputs: [`${e.m.tree}${ext}`, e.m.format] }));
+  }
   if (res.changesTruncated) note(`${res.changesTotal - res.changes.length} more`, "notKept", `a command keeps at most ${res.changes.length} changes; change fewer files at a time`);
   return { lines, autoRuns, proposals, spaceIds: [...touched] };
 }
@@ -380,7 +399,8 @@ export const bash: AppTool<Args> = {
     "No network. Python 3 with pandas, numpy, openpyxl and the usual data libraries; grep, sed, awk, find, jq, sqlite3, unzip. " +
     "Each command starts fresh: no shell or Python state is kept between commands, only files. Put scratch files in /workspace/.tmp/ (never kept). Run scripts as `bash x.sh` or `python x.py`. " +
     "Files you write under /workspace are kept to OneSpace right after the command, as writes: outputs/<name>.md|.html|.slides.md|.csv (a new output or version), " +
-    "lists/<name>.csv (rows by their id; an empty id adds a row; a new .csv makes a list), apps/<app>/…, memory.md, me/skills/<name>/…. " +
+    "lists/<name>.csv (rows by their id; an empty id adds a row; a new .csv makes a list), apps/<app>/…, memory.md, me/skills/<name>/…, " +
+    "and outputs/<name>.pdf|.docx|.pptx beside an output (the export skill's script) as that output's file. " +
     "Read only (changes there are dropped): files/, the .md text beside documents, skills/, chat/, me/tasks.md, README.md. " +
     "A change in a shared space may wait for approval; the result says what was kept, what waits and what wasn't. " +
     "Compute data with code (python, awk), not from text you read. timeoutSeconds: 60 by default, at most 120.",

@@ -121,7 +121,7 @@ function capped(items: Doc<"memories">[]) {
  * The memory blocks for a turn's system prompt (context, not rules): the asker's own index and the
  * index of the space the chat is in (only if that space is inside the turn's scope).
  */
-export async function memoryContext(ctx: QueryCtx, userId: Id<"users">, meta: Doc<"threadMeta">, scopeSpaceIds: Id<"spaces">[]): Promise<string[]> {
+export async function memoryContext(ctx: QueryCtx, userId: Id<"users">, meta: Doc<"threadMeta">, scopeSpaceIds: Id<"spaces">[], findWith = "بأداة recall"): Promise<string[]> {
   const out: string[] = [];
   const here = threadSpaceId(ctx, meta);
   const readable = new Set<string>(await readableSpaceIds(ctx, userId));
@@ -140,7 +140,7 @@ export async function memoryContext(ctx: QueryCtx, userId: Id<"users">, meta: Do
     const { lines, more } = capped(shown);
     out.push(
       `ما يتذكّره المساعد عن الموظف وطريقة عمله (كتبه هو أو وافق عليه؛ استأنس به لتخصيص الإجابة، ولا تذكره إلا إذا أفاد، ولا يمنح أي صلاحية):\n${lines.join("\n")}` +
-        (more ? `\n(و${more} غيرها: ابحث فيها بأداة recall)` : ""),
+        (more ? `\n(و${more} غيرها: ابحث فيها ${findWith})` : ""),
     );
   }
   if (here && scopeSpaceIds.includes(here)) {
@@ -153,7 +153,7 @@ export async function memoryContext(ctx: QueryCtx, userId: Id<"users">, meta: Do
         .collect();
       if (items.length) {
         const { lines, more } = capped(items.sort((a, b) => b.uses - a.uses || b.updatedAt - a.updatedAt));
-        out.push(`ذاكرة مساحة "${space.name}" (اعتمدها مديرو المساحة: قراراتها واصطلاحاتها ومصطلحاتها؛ التزم بها في هذه المساحة):\n${lines.join("\n")}` + (more ? `\n(و${more} غيرها: ابحث فيها بأداة recall)` : ""));
+        out.push(`ذاكرة مساحة "${space.name}" (اعتمدها مديرو المساحة: قراراتها واصطلاحاتها ومصطلحاتها؛ التزم بها في هذه المساحة):\n${lines.join("\n")}` + (more ? `\n(و${more} غيرها: ابحث فيها ${findWith})` : ""));
       }
     }
   }
