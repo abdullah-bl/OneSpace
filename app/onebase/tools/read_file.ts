@@ -20,7 +20,8 @@ export const readFileTool: AppTool<{ fileId: string; pages?: string | number }> 
   label: "يقرأ الملف…",
   description:
     "Read the full text of one document (or a page range like '3-5') by its file id, as given in the sources. " +
-    "Use when the passages from search_documents are not enough to answer.",
+    "Use when the passages from search_documents are not enough to answer. " +
+    "Not for spreadsheets or data you need to calculate on: pass those to python.",
   parameters: {
     type: "object",
     properties: {

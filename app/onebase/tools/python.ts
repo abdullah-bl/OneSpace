@@ -47,9 +47,11 @@ export const python: AppTool<PythonArgs> = {
   name: "python",
   label: "يشغّل بايثون…",
   description:
-    "Runs Python 3 (pandas, numpy, scipy, matplotlib, seaborn, scikit-learn, statsmodels, openpyxl, xlsxwriter, pypdf, tabulate, hijridate) " +
-    "in an isolated sandbox with no network, in this chat's session: variables, imports and loaded files stay for the chat, so a later run can use " +
-    "a DataFrame an earlier one loaded (the result says session: new or continued; after a restart, load again). Work in steps: look at the data, then answer. " +
+    "Runs Python 3 code you write. Use it for any calculation, count, filter, comparison, table, chart or file made from data. " +
+    "Pass spreadsheets and data files (Excel, CSV, PDF tables) in files and read them in the code with pandas: don't open them with read_file first, " +
+    "and don't compute from text you read. Libraries: pandas, numpy, scipy, matplotlib, seaborn, scikit-learn, statsmodels, openpyxl, xlsxwriter, pypdf, tabulate, hijridate. " +
+    "Isolated sandbox, no network, in this chat's session: variables, imports and loaded files stay for the chat, so a follow-up can use " +
+    "a DataFrame an earlier run loaded (the result says session: new or continued; after a restart, load again). " +
     "files: the uploaded files to place read-only in /input/<file name> (paths like files/report.xlsx). Arabic text in charts works as is: write Arabic " +
     "titles and labels directly (don't set fonts or reshape). Print what you need to see. Write result files (charts, CSV/XLSX tables, .md, .html) to /output/: " +
     "they are not saved anywhere; the user sees tables, pages and charts as a preview in the chat, and save keeps one in a space when it should stay. " +
