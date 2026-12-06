@@ -32,7 +32,7 @@ import { assigneesOf, canBeAssignee, currentSpaceRole, isAgentUser, requireAdmin
 import { memberAgentOf, startOnTask } from "./agentMembers";
 import { writeAudit } from "./audit";
 import { notify } from "./notifications";
-import { eventArg, matchesFilter, MAX_DEPTH, OUTSIDE_NOTE, type TriggerEvent } from "./triggers";
+import { eventArg, matchesFilter, MAX_DEPTH, OUTSIDE_NOTE, type TriggerEvent } from "./lib/triggerEvent";
 import { agentDailyTurns } from "./lib/turns";
 import { startOfToday } from "./lib/levels";
 import { isStuck, stuckHours, type Waiting } from "./lib/waiting";
