@@ -1,0 +1,100 @@
+# 24 — The agent works like Claude Code: a shell, read, edit, write
+
+Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Builds on plan 20 (the workspace tree, `ls/read/write/edit/run`, `toolMode`), plan 21 (delegation, the agent as a member, the bridge) and plan 23 (a sandbox session per chat under gVisor, running is a read and saving is a write).
+
+## Why
+
+- **The owner's direction:** the foundation is how Claude Code works. Claude Code has no Python tool and no tool per kind of work: it has `Bash`, `Read`, `Edit`, `Write`, and runs Python, grep or anything else from the shell. Models are trained on a great deal of exactly that.
+- **Plan 20 got most of the shape, not the shell.** Its `run` is "a Python sandbox, not a shell" (plan 20, the Claude Code table). So the model can't `ls`, `grep`, `head` a CSV, or `python script.py` a skill's script; every one of those is a tool of its own or a call with special arguments.
+- **Tools that overlap get mixed up.** Plan 23 step 7 measured it: every miss of the code tool was the model opening a spreadsheet with `read_file` first, because two tools could do the job. Today there are three ways to run code (`python`, `run`, `run_tool`) and 32 tools in `full` mode.
+- **Skills follow Claude's model** (plan 20): a folder with `SKILL.md` and scripts. A shell is what makes "run the script beside the instructions" one plain command.
+
+## What
+
+1. **Four tools at the core, the same as Claude Code:**
+
+   | Tool | Does |
+   |---|---|
+   | `bash(command, timeout?)` | runs a shell command in this chat's sandbox session; the workspace is at `/workspace` |
+   | `read(path, lines?, pages?)` | a file's content with line numbers; for PDF and Word, the extracted text (plan 20) |
+   | `edit(path, find, replace, all?)` | changes one exact piece of text (plan 20's rules: read first, must appear once) |
+   | `write(path, content, append?)` | creates or replaces a file (plan 20) |
+
+   Plus only what is not a file and leaves the sandbox, as Claude keeps tools only for that: `search` (by meaning: Arabic PDFs, not code), `skill`, `share`, `ask_person`, `wait_until`, and the two approval tools (`fill_template`, `propose_record_set`) on the agents that have them. **`python`, `run`, `run_analysis`, `run_tool`, `test_app`, `export_document` become things done with `bash`** and stay only as old names (`tools/renamed.ts`) for old cards and calls.
+
+2. **The workspace is a folder in the session.** `/workspace` holds plan 20's tree as real files: `/workspace/spaces/<space>/files/…`, `lists/<name>.csv`, `outputs/…`, `apps/<name>/…`, `skills/<name>/…`, `/workspace/me/…`, `/workspace/skills/…` (the platform's). Only what this person may read in this turn's scope is there; "what isn't allowed isn't there" (plan 20) holds in the shell too. PDF and Word files have their extracted text beside them (`<name>.pdf.md`), so `grep` works on Arabic documents.
+
+3. **Running is a read; what changed is a write** (plan 23's rule, made general). A command can write anywhere under `/workspace`, but nothing reaches OneSpace until it is kept. After each command the runner reports which files are new, changed or removed. The app turns each into the matching plan 20 write (`write` on that path, lowered to today's tool), so delegation, cards, «تراجع» and the audit work as they do now:
+   - own space or `/me`: allowed, applied at once with «تراجع» (as `write` today);
+   - a shared space: what its delegation says (allowed, a card, refused);
+   - read-only paths (`files/`, `/skills/`, `templates/`): the change is dropped and the result says so;
+   - outputs from a sensitive space's file: only to that space (plan 21 rule 5, plan 23).
+
+   The result lists the kept and pending changes in one line each. **[decide]** whether changes are kept automatically after each command (like Claude Code: the file is written) or only when the model says `keep` (like plan 23's `save`). Claude Code writes at once; our «تراجع» makes that safe for own-space writes.
+
+4. **Permissions are checked on every command, not once.** Before each command the app syncs `/workspace` with what the person may read now: files they lost are removed, new or changed ones added (by sha256, only what differs; plan 23 already sends files this way). A person removed from the space or turned off ends the session (plan 23). Each command gets its own bridge token, as each run does today.
+
+5. **Outside the tree, a CLI over the bridge.** Things that are not files go through `onespace` in the sandbox, which calls the bridge (plan 21 §6, every call checked as the person or agent): `onespace connector <name> <tool> <json>` for connectors (read and write, per the connector's permissions and delegation), `onespace search "<query>"` for search by meaning from a script. The model can still call `search` as a tool; the CLI is for scripts and skills.
+
+6. **Skills are folders run from the shell.** The context lists skills (name and one line), as Claude does. `skill(name)` loads `SKILL.md`; its scripts run with `bash` (`python /workspace/skills/export/render.py outputs/تقرير.md pdf`). A made tool (plan 21 §6) is a skill script; `run_tool` goes. A skill still grants nothing.
+
+7. **The image is a small Linux, no network.** Image 8: `bash`, coreutils, `grep`, `sed`, `awk`, `find`, `jq`, `file`, `unzip`, `sqlite3`, Python with today's libraries, the `onespace` CLI. Still `--network none`, gVisor, the session limits and the warm pool of plan 23. Nothing is installed at run time.
+
+8. **The system prompt is short, like Claude Code's.** Who the agent is and for whom, the short tree (plan 20), the skills list, and the rules: read before you edit; data is computed with code, not from text you read; keep changes small; say what you changed. The per-tool advice in today's descriptions moves to skills.
+
+## Limits
+
+- Per command: time (default 60 s, at most 120 s, as `python`), output shown to the model (the first and last 15 KB, with how much was cut), the session's memory, CPU and disk (plan 23).
+- `/workspace` size: the scope's files up to a cap (**[decide]** 200 MB?). Over it, large files are listed but fetched on first read through `onespace get <path>`, and the result says so.
+- Changes per command: at most 50 files kept; more are refused with a line saying to keep fewer.
+
+## In the runner
+
+- Session API gains `POST /sessions/:key/exec` (a shell command; same limits and result shape as a run, plus `changes`). Image 8 runs `bash -lc` for each command in the session's container, in `/workspace`, as the unprivileged user; Python state across commands is not kept (a shell, like Claude Code), the files are.
+- `PUT /sessions/:key/files` syncs `/workspace` by sha256 (add, replace, remove), before each command.
+- Changes are found by sha256 of `/workspace` after each command (only paths the app wrote or the command touched; `inotify` if cheap under gVisor).
+
+**[decide]** Whether `python`'s kept variables (plan 23) stay as `python -i`-like sessions inside `bash` (`onespace py "<code>"` keeps a Python process per session) or go: Claude Code keeps none, and step 7 found that a stale variable was the one new kind of mistake.
+
+## In the app
+
+- `tools/bash.ts`: build the command's request, sync files, call `exec`, turn `changes` into writes through `generalSteps` (plan 20) and `tiers.resolve`, return output and a line per change.
+- `lib/workspaceFiles.ts`: the tree as files for this person and scope (plan 20's `workspaceTree` already resolves paths; this lists and renders: lists to CSV, chats to Markdown, extracted text beside PDFs and Word files).
+- `toolMode` gains `shell`: the four tools plus the few above. `full` stays until the bench says otherwise (step 6).
+- Audit: `sandbox.exec` (the command, files read, changes and where each went).
+- New UI text (the change lines, the card for a change to a shared space) in both dictionaries.
+
+## Steps
+
+1. **Image 8 and `exec`:** the shell tools in the image, `POST /sessions/:key/exec`, file sync, change detection. Runner tests under runsc.
+2. **The workspace as files:** `lib/workspaceFiles.ts`, sync before each command, permission changes reflected on the next command, the size cap.
+3. **`bash` and changes as writes:** `tools/bash.ts`, changes through `generalSteps`, delegation, «تراجع», sensitive data; read-only paths dropped.
+4. **The `onespace` CLI over the bridge:** connectors and search from the shell; made tools as skill scripts.
+5. **`toolMode: shell`:** the core tools, the short system prompt, skills as folders; old tools as old names.
+6. **Measure, then move the default.** `bench/realtools` (first call), `bench/sessions.py` (multi-step analysis), plan 20's multi-step tasks, on the main role (today `deepseek-v4.1-flash` via OpenRouter) and on one local model. `shell` against `full`: tokens, seconds, finished. **The default moves to `shell` only if finished is not lower than `full`.** If a local model loses, the workspace keeps `full` for it (`toolMode` per workspace stays).
+
+## Tests
+
+- `ls /workspace/spaces` shows only the spaces this person can read in this turn; a file outside the scope is not there; after losing access to a space, the next command doesn't see it.
+- A command that writes in the person's own space: kept, with «تراجع»; in a shared space: a card or a refusal per delegation; on `files/…`: dropped with a line.
+- An output made from a sensitive space's file can't be kept anywhere else.
+- `grep` finds Arabic text in a PDF's extracted text.
+- A skill's script runs with `bash` and its output lands where the skill says.
+- `onespace connector …` follows the connector's permissions; a write asks when the delegation says ask.
+- Each command's bridge token works for that command only.
+- No network from the shell (`curl`, `python -c "socket…"`, DNS).
+- An old `python` or `run_analysis` call still works.
+- Output over the limit is cut with how much was cut; a command over its time ends the session and the next one starts new.
+
+## Not in this plan
+
+- A shell for people in the UI (only the agent gets one).
+- Network inside the sandbox, or installing packages at run time.
+- Git or version history beyond what outputs already keep.
+
+## Open decisions
+
+- **[decide]** Keep changes at once after each command (Claude Code), or only on `keep` (plan 23's `save`).
+- **[decide]** Keep a Python process per session (`onespace py`) or files only.
+- **[decide]** The `/workspace` size cap and lazy fetch.
+- **[decide]** Whether `search` stays a tool or only the CLI (the bench in step 6 decides).
