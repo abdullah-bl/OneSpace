@@ -11,7 +11,7 @@ database (plans/02 rule 7).
 ```bash
 cd sandbox-runner
 bun install
-bun run build-image                       # docker build -t onespace-sandbox:7 image  (needs internet once)
+bun run build-image                       # docker build -t onespace-sandbox:8 image  (needs internet once)
 export SANDBOX_SECRET="$(openssl rand -hex 32)"
 bun run start                             # http://127.0.0.1:8787
 ```
@@ -32,7 +32,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 |---|---|---|
 | `SANDBOX_SECRET` | — (required, ≥16 chars) | shared secret, `Authorization: Bearer …` |
 | `SANDBOX_HOST` / `SANDBOX_PORT` | `127.0.0.1` / `8787` | keep it on loopback |
-| `SANDBOX_IMAGE` | `onespace-sandbox:7` | the run image; its real version is read from its labels |
+| `SANDBOX_IMAGE` | `onespace-sandbox:8` | the run image; its real version is read from its labels |
 | `SANDBOX_DOCKER_HOST` | — (the docker CLI's default) | engine API socket, e.g. `unix:///run/kiri/docker.sock` (see *Other engines*) |
 | `SANDBOX_RUNTIME` | `auto` | `auto` uses gVisor (`runsc`) when the engine lists it, else the engine's default; `runc`/`runsc` are refused (503, `/health` `ok: false`) if the engine doesn't list them |
 | `SANDBOX_REQUIRE_GVISOR` | `off` | `on`: every run is refused (503, `reason: "gvisorRequired"`) and `/health` says `ok: false` unless the runtime is `runsc`; can't be combined with `SANDBOX_RUNTIME=runc` |
@@ -42,6 +42,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 | `SANDBOX_SESSION_IDLE_MS` / `SANDBOX_SESSION_MAX_AGE_MS` | 1200000 / 7200000 | a session ends after 20 min without a run, or 2 h after it started (never during a run) |
 | `SANDBOX_WARM` | `2` | session containers started ahead (no files, no owner, past the isolation check); they count toward `SANDBOX_MAX_SESSIONS`; `0` turns the pool off |
 | `SANDBOX_SESSION_DISK_MB` | `SANDBOX_MAX_INPUT_MB` + `SANDBOX_MAX_OUTPUT_MB` | a session's `/input` and `/output` together |
+| `SANDBOX_WORKSPACE_MB` | `200` | what a session's `/workspace` (the shell's, see *The shell*) may hold from the app; a sync over it is refused (413 `workspaceFull`). Its tmpfs is this plus the output size, and it uses the session's memory as it fills |
 | `SANDBOX_MAX_TIMEOUT_MS` / `_MEMORY_MB` / `_CPUS` / `_PIDS` / `_OUTPUT_MB` | 120000 / 2048 / 2 / 256 / 50 | ceilings; request limits are clamped to them |
 | `SANDBOX_MAX_INPUT_MB` | `100` | total input bytes per run |
 | `SANDBOX_WORKDIR` | `$TMPDIR/onespace-sandbox` | per-run input/code dirs, deleted after each run |
@@ -98,6 +99,16 @@ and `/health`'s `gvisor.bridge` is `false` (see *gVisor*).
   409 `missingFiles` (`missing: [names]`, `session`: send those with `b64`), 413 `sessionDiskFull`,
   503 `sessionsFull` (every session busy), 503 `sessionsUnsupported` (the image has no sessions).
   `:key` is an opaque hash from the app, `[A-Za-z0-9_-]{16,128}`.
+- `POST /sessions/:key/exec` (protocol 3, image 8): `{ command, timeoutSeconds?, files?, remove?, complete?, limits?, bridge? }` →
+  `{ ok, exitCode, timedOut, oomKilled, durationMs, stdout, stderr, stdoutTruncated, stderrTruncated, stdoutBytes, stderrBytes,
+  stdoutCutBytes, stderrCutBytes, changes: [{ path, kind: "added"|"changed"|"removed", size, sha256, b64?, dataOmitted? }],
+  changesTotal, changesTruncated, workspaceBytes, error?, limits, runtime, image, session, sessionEnded?, synced? }`.
+  See *The shell*. `files` / `remove` / `complete` sync `/workspace` first, as `PUT …/files` does
+  (`synced` is its result). Refusals: those of a sync, and 503 `execUnsupported` (an image without `exec`).
+- `PUT /sessions/:key/files` (protocol 3, image 8): `{ files: [{ path, sha256?, b64? }], remove?: [path], complete? }` →
+  `{ session, added, replaced, removed, unchanged, errors, workspaceBytes, workspaceFiles, limitBytes }`. Starts
+  the session when there is none. Refusals: 400 `badPath` (`paths: { path: why }`), 409 `missingFiles`
+  (`missing: [paths]`), 413 `workspaceFull` (`bytes`, `limitBytes`, and a sentence with both in MB).
 - `DELETE /sessions/:key` → `{ ended }` (ends it even during a run; that run says the session ended).
 - `GET /sessions` → `{ sessions: [{ key, ageMs, idleMs, busy, runs, memoryBytes, memoryLimitBytes }], max }`:
   no code, no files, no output.
@@ -158,6 +169,45 @@ time limit. Mounted read-only: `/input` (the session's files), `/bridge` and `/s
 Measured on the development machine under runsc: the first run of a session ~0.4 s cold, ~18 ms from
 a warm container (median of 10, `print(1)`; with `import pandas` + a CSV read: 836 ms cold, 461 ms
 warm), a continued run a few ms (a one-shot run ~0.6 s).
+
+## The shell (image 8, plans/24 step 1)
+
+A session also has `/workspace`: a writable tmpfs inside its container (`SANDBOX_WORKSPACE_MB` plus the
+output size; `nosuid,nodev,noexec`, so scripts run as `bash x.sh` / `python x.py`). It is never a host
+folder: the runner never writes where the code could put a link, and files go in and out only
+through the session socket.
+
+- **A command** (`POST /sessions/:key/exec`) goes down the session's own socket, like a cell, and the
+  session's process runs `bash -lc <command>` in `/workspace` as the same unprivileged user (10001), with
+  a fresh environment: a new process each time, so no shell or Python state is kept, only files. Its
+  time is `timeoutSeconds` (default 60 s, at most `SANDBOX_MAX_TIMEOUT_MS`); at the limit the container
+  ends the command itself and answers with the output so far, and the runner then ends the session, as
+  for a run (`sessionEnded: "timeout"`; the next request says `session: "new"`). Processes it leaves
+  behind are killed after it. stdout and stderr each keep the first and last 15 KB with a line
+  `[... N bytes cut ...]` between them (on character boundaries); `stdoutBytes` / `stdoutCutBytes` say
+  how much there was and how much was cut. A command with `bridge` opens its own socket with its own
+  token, removed when it ends (the next command has none). No network: `--network none`, and no curl
+  or wget in the image. Docker's `docker exec` was not used: it would run outside the session's checked
+  process (as root unless told otherwise, with the image's environment) and cost a docker CLI call and
+  a runsc exec per command; the socket is already there and already checked.
+- **Changes.** The session keeps a baseline of `/workspace`: per file its size, mtime, ctime, inode and
+  sha256. Just before a command it is refreshed (so what a Python run wrote is not this command's), and
+  after it the walk is compared: a file is hashed again only when its stat changed (ctime can't be set
+  back by a program, so a change can't hide behind an old mtime). Cost: one `stat` walk of the
+  workspace plus hashing what the command touched. `changes` lists files added, changed or removed,
+  sorted by path, at most 50 (`changesTotal` counts all; `changesTruncated`), with their bytes in `b64`
+  up to the session's output size (`dataOmitted` past it). `/workspace/.tmp/` is the scratch folder,
+  never listed and never synced. Links are not followed and not listed.
+- **Sync** (`PUT /sessions/:key/files`, or `files` on an exec): by path and sha256. A listed file the
+  session has with the same sha256 is left alone; one it has under another path is copied there; else
+  its `b64` is needed (409 `missingFiles` names the paths otherwise). `remove` removes paths; `complete:
+  true` removes every file not listed (not `.tmp/`). The session plans first and applies nothing when a
+  path is refused, data is missing, or the workspace would hold more than `SANDBOX_WORKSPACE_MB` (413
+  `workspaceFull`, with the size); then the runner sends only the bytes it asked for. Paths are relative
+  to `/workspace` with no `.`, `..`, empty parts or leading `/`, and none that goes through a link (each
+  folder is opened with `O_NOFOLLOW`, so a link swapped in later is refused too); a link at the end of a
+  path is replaced by the file, never followed. Synced files are the baseline: the next command does not
+  report them.
 
 ## Isolation (every run)
 
@@ -224,7 +274,7 @@ container test runs under whichever runtime `auto` picks.
 ## Other engines (kiri)
 
 Any engine with Docker's API works through `SANDBOX_DOCKER_HOST`; the image has to be in that engine
-(`docker save onespace-sandbox:7 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
+(`docker save onespace-sandbox:8 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
 tests against it before using it: `SANDBOX_DOCKER_HOST=unix:///run/kiri/docker.sock bun test tests`.
 
 [kiri](https://runkiri.com) 0.2.2 on Linux runs containers on the host kernel (no VM): the same
@@ -280,3 +330,5 @@ Image `onespace-sandbox:4` also adds these libraries: scipy, seaborn, scikit-lea
 Image `onespace-sandbox:6` adds nothing to run; it carries its own version and features as labels (`onespace.sandbox.version`, `onespace.sandbox.features`), which `/health` reports. Bump the version label (and the tag in `deploy/docker-compose.yml`, `src/config.ts`, `package.json`, `app/tests/sandbox.ts`, and `EXPECTED_IMAGE` in the app) when the image changes.
 
 Image `onespace-sandbox:7` adds sessions (`entry.py --session`, feature `sessions`; see *Sessions*). It runs one-shot runs exactly as 6 did; a runner of protocol 2 with image 6 still runs `/run` and refuses sessions (`sessionsUnsupported`).
+
+Image `onespace-sandbox:8` adds the shell (feature `exec`; see *The shell*): gawk, jq, file, unzip and sqlite3 on top of the base's bash, coreutils, grep, sed and findutils (no pager, editor or network tool), and `exec` / `sync` in `entry.py --session`. +20 MB (764 MB against 744 MB). It runs `/run` and session runs as 7 did; a runner of protocol 3 with image 7 still runs both and refuses the shell (`execUnsupported`).

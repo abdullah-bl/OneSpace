@@ -9,15 +9,20 @@ runner asked for (SANDBOX_EXPECT). A container engine may accept a flag and igno
 missing, the user code never runs and the result says which checks failed (fail closed).
 
 `entry.py --session` (image 7): a session that keeps its variables between runs; see session_main().
+Image 8 (plans/24 step 1): a session also runs shell commands in /workspace (`exec`) and syncs files
+there (`sync`); see the workspace section below.
 """
 
 import base64
+import errno
+import hashlib
 import json
 import os
 import resource
 import shutil
 import signal
 import socket
+import stat as stat_mod
 import subprocess
 import sys
 import threading
@@ -28,6 +33,8 @@ TIMEOUT_MS = int(os.environ.get("SANDBOX_TIMEOUT_MS", "30000"))
 OUTPUT_MAX = int(os.environ.get("SANDBOX_OUTPUT_MAX", str(20 * 1024 * 1024)))
 OUTPUT_FILES_MAX = int(os.environ.get("SANDBOX_OUTPUT_FILES_MAX", "50"))
 STREAM_MAX = int(os.environ.get("SANDBOX_STREAM_MAX", str(64 * 1024)))
+# The /workspace tmpfs's size (sessions of image 8): a synced file may be as large as that.
+WORKSPACE_MAX = int(os.environ.get("SANDBOX_WORKSPACE_MAX", "0"))
 
 
 def oom_kills():
@@ -99,6 +106,9 @@ def check_isolation(expect, session=False):
     # The bridge to OneSpace (a unix socket, not a network): present only when the run carries one.
     if "/bridge" in mounts:
         check("read-only /bridge", lambda: "ro" in mounts["/bridge"])
+    # A session's shell workspace (image 8): a tmpfs no larger than asked for.
+    if session and expect.get("workspaceBytes"):
+        check("/workspace size", lambda: "/workspace" in mounts and size_at_most("/workspace", expect["workspaceBytes"]))
     check("/tmp size", lambda: size_at_most("/tmp", expect["tmpBytes"]))
     check("/output size", lambda: size_at_most("/output", expect["outputBytes"]))
     check("/dev/shm size", lambda: not os.path.exists("/dev/shm") or size_at_most("/dev/shm", expect["shmBytes"]))
@@ -428,7 +438,9 @@ def session_main():
 
     importlib.import_module("sitecustomize")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_MAX, OUTPUT_MAX))
+    # A synced /workspace file may be as large as the workspace (its tmpfs bounds it in any case).
+    fsize = max(OUTPUT_MAX, WORKSPACE_MAX)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))
     # Nothing goes to the container's own streams; each cell's are captured.
     devnull = os.open(os.devnull, os.O_RDWR)
     for fd in (0, 1, 2):
@@ -443,6 +455,7 @@ def session_main():
     sys.modules["__main__"] = main_mod
     ns = main_mod.__dict__
     seen = {}
+    ws = Workspace()
     n = 0
     while True:
         line = lines.readline()
@@ -452,6 +465,13 @@ def session_main():
             req = json.loads(line)
         except ValueError:
             return
+        if req.get("op") == "exec" and isinstance(req.get("command"), str):
+            _send(sock, ws.exec(req))
+            continue
+        if req.get("op") == "sync" and isinstance(req.get("files"), list):
+            if not ws.sync(req, sock, lines):
+                return
+            continue
         if req.get("op") != "run" or not isinstance(req.get("code"), str):
             return
         n += 1
@@ -494,6 +514,458 @@ def session_main():
                 "removed": removed,
             },
         )
+
+
+# ---------------------------------------------------------------- the shell workspace (plans/24 step 1, image 8)
+#
+# A session's /workspace is a tmpfs of its own (the runner sizes it). Two more ops on the session socket:
+#
+#   exec: `bash -lc <command>` in /workspace as this same unprivileged user, a fresh process each time
+#         (nothing from the Python namespace above, nothing from the last command but its files), with
+#         its own time limit; stdout and stderr keep their first and last parts and say how much was cut.
+#         Processes it leaves behind are killed after it, as after a cell. The reply lists the files
+#         under /workspace that are new, changed or removed by the command (not /workspace/.tmp/, the
+#         scratch folder, never kept), with their bytes up to the session's output size.
+#   sync: makes /workspace match what the app lists, by path and sha256. It plans first and applies
+#         nothing when a path is unsafe, data is missing or the total is over the limit; then it reads
+#         the bytes of only the files that differ (a JSON header line, then the raw bytes, per file).
+#
+# How changes are found: a baseline of every file (path → size, mtime, ctime, inode, sha256), refreshed
+# just before each command (so what a Python run wrote isn't this command's) and after it. A file is
+# hashed again only when its stat changed (a program can't set ctime back, so a change can't hide), so
+# the cost is one stat walk plus hashing what the command touched. The app's synced files go into the
+# baseline: the next command doesn't report them. Links are never followed: not when walking or
+# hashing, and a synced path that goes through a link is refused.
+
+WORKSPACE = "/workspace"
+SCRATCH = ".tmp"
+SCAN_MAX = 50_000
+CHANGES_MAX = 50
+EXEC_ENV = {**SESSION_ENV, "TERM": "dumb", "SHELL": "/bin/bash", "USER": "sandbox", "LOGNAME": "sandbox", "PWD": WORKSPACE}
+
+
+class HeadTail:
+    """Drains a pipe, keeping its first and last `keep` bytes and counting all of it."""
+
+    def __init__(self, keep):
+        self.keep = keep
+        self.head = bytearray()
+        self.tail = bytearray()
+        self.total = 0
+
+    def drain(self, pipe):
+        while True:
+            chunk = pipe.read(65536)
+            if not chunk:
+                break
+            self.total += len(chunk)
+            room = self.keep - len(self.head)
+            if room > 0:
+                self.head += chunk[:room]
+                chunk = chunk[room:]
+            if chunk:
+                self.tail += chunk
+                if len(self.tail) > self.keep:
+                    del self.tail[: len(self.tail) - self.keep]
+
+    def result(self):
+        """(text, bytes cut): the first part, a line saying how much was cut, the last part."""
+        head, tail = bytes(self.head), bytes(self.tail)
+        if self.total <= len(head) + len(tail):
+            return (head + tail).decode("utf-8", "replace"), 0
+        # Cut on character boundaries (no half an Arabic letter at either edge).
+        end = len(head)
+        while end and (head[end - 1] & 0xC0) == 0x80:
+            end -= 1
+        if end and head[end - 1] >= 0xC0:
+            # A lead byte whose sequence didn't fit: drop it with its continuation bytes.
+            need = 2 if head[end - 1] < 0xE0 else 3 if head[end - 1] < 0xF0 else 4
+            if len(head) - (end - 1) < need:
+                head = head[: end - 1]
+        start = 0
+        while start < len(tail) and (tail[start] & 0xC0) == 0x80:
+            start += 1
+        tail = tail[start:]
+        cut = self.total - len(head) - len(tail)
+        return head.decode("utf-8", "replace") + f"\n[... {cut:,} bytes cut ...]\n" + tail.decode("utf-8", "replace"), cut
+
+
+def _read_nofollow(path, limit=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        return f.read() if limit is None else f.read(limit)
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def path_ok(p):
+    """A path relative to /workspace with no way out: no leading /, no . or .., no empty parts, not the scratch."""
+    if not isinstance(p, str) or not p or "\0" in p or p.startswith("/"):
+        return False
+    try:
+        if len(p.encode("utf-8")) > 1024:
+            return False
+    except UnicodeEncodeError:
+        return False
+    parts = p.split("/")
+    return parts[0] != SCRATCH and all(x not in ("", ".", "..") and len(x.encode("utf-8")) <= 255 for x in parts)
+
+
+class Workspace:
+    def __init__(self):
+        self.base = {}  # path → (size, mtime_ns, ctime_ns, ino, sha256)
+
+    def scan(self):
+        """/workspace now against the baseline: (path → stat and sha256, whether it stopped at SCAN_MAX)."""
+        now, over = {}, False
+        stack = [""]
+        while stack:
+            rel = stack.pop()
+            try:
+                it = os.scandir(os.path.join(WORKSPACE, rel) if rel else WORKSPACE)
+            except OSError:
+                continue
+            with it:
+                for e in it:
+                    p = f"{rel}/{e.name}" if rel else e.name
+                    if p == SCRATCH:
+                        continue
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if stat_mod.S_ISDIR(st.st_mode):
+                        stack.append(p)
+                    elif stat_mod.S_ISREG(st.st_mode):
+                        if len(now) >= SCAN_MAX:
+                            over = True
+                            continue
+                        key = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
+                        old = self.base.get(p)
+                        if old and old[:4] == key:
+                            now[p] = old
+                            continue
+                        try:
+                            now[p] = key + (_sha256_file(os.path.join(WORKSPACE, p)),)
+                        except OSError:
+                            continue
+        return now, over
+
+    @staticmethod
+    def ensure_scratch():
+        path = os.path.join(WORKSPACE, SCRATCH)
+        try:
+            if os.path.islink(path) or (os.path.lexists(path) and not os.path.isdir(path)):
+                os.unlink(path)
+            os.makedirs(path, exist_ok=True)
+        except OSError:
+            pass
+
+    @staticmethod
+    def used(base):
+        return sum(v[0] for v in base.values())
+
+    # ------------------------------------------------------------ exec
+
+    def exec(self, req):
+        timeout_s = max(0.1, float(req.get("timeoutMs", 60000)) / 1000)
+        keep = int(req.get("keepBytes", 15 * 1024))
+        data_max = int(req.get("dataMax", OUTPUT_MAX))
+        self.base, _ = self.scan()
+        self.ensure_scratch()
+        oom_before = oom_kills()
+        started = time.monotonic()
+        out, err = HeadTail(keep), HeadTail(keep)
+        proc = subprocess.Popen(
+            ["/bin/bash", "-lc", req["command"]],
+            cwd=WORKSPACE,
+            env=dict(EXEC_ENV),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            preexec_fn=child_setup,
+        )
+        threads = [threading.Thread(target=out.drain, args=(proc.stdout,), daemon=True), threading.Thread(target=err.drain, args=(proc.stderr,), daemon=True)]
+        for t in threads:
+            t.start()
+        timed_out = False
+        try:
+            code = proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            code = proc.wait()
+        # What the command left running (in its group or not): a session keeps files, not processes.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        kill_others()
+        reap_children()
+        for t in threads:
+            t.join(timeout=5)
+        for pipe in (proc.stdout, proc.stderr):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+        duration = int((time.monotonic() - started) * 1000)
+        stdout, stdout_cut = out.result()
+        stderr, stderr_cut = err.result()
+        now, over = self.scan()
+        changes = []
+        for p in sorted(set(now) | set(self.base)):
+            a, b = self.base.get(p), now.get(p)
+            if a and b and a[4] == b[4]:
+                continue
+            if b is None:
+                if over:  # not walked this time: not known to be gone
+                    now[p] = a
+                    continue
+                changes.append({"path": p, "kind": "removed", "size": None, "sha256": None})
+            else:
+                changes.append({"path": p, "kind": "changed" if a else "added", "size": b[0], "sha256": b[4]})
+        listed, data_bytes = changes[:CHANGES_MAX], 0
+        for c in listed:
+            if c["kind"] == "removed":
+                continue
+            if data_bytes + c["size"] > data_max:
+                c["dataOmitted"] = True
+                continue
+            try:
+                data = _read_nofollow(os.path.join(WORKSPACE, c["path"]), c["size"] + 1)
+            except OSError:
+                c["dataOmitted"] = True
+                continue
+            if hashlib.sha256(data).hexdigest() != c["sha256"]:  # changed since the scan (can't be: nothing runs)
+                c["dataOmitted"] = True
+                continue
+            data_bytes += len(data)
+            c["b64"] = base64.b64encode(data).decode("ascii")
+        self.base = now
+        return {
+            "checks": "passed",
+            "exitCode": code,
+            "timedOut": timed_out,
+            "oomKilled": oom_kills() > oom_before,
+            "durationMs": duration,
+            "stdout": stdout,
+            "stderr": stderr,
+            "stdoutTruncated": stdout_cut > 0,
+            "stderrTruncated": stderr_cut > 0,
+            "stdoutBytes": out.total,
+            "stderrBytes": err.total,
+            "stdoutCutBytes": stdout_cut,
+            "stderrCutBytes": stderr_cut,
+            "changes": listed,
+            "changesTotal": len(changes),
+            "changesTruncated": len(changes) > len(listed) or over,
+            "workspaceBytes": self.used(self.base),
+        }
+
+    # ------------------------------------------------------------ sync
+
+    @staticmethod
+    def _check_path(p):
+        """None when p can be written or removed safely; else why not."""
+        if not path_ok(p):
+            return "outside /workspace"
+        parts = p.split("/")
+        cur = WORKSPACE
+        for name in parts[:-1]:
+            cur = os.path.join(cur, name)
+            try:
+                st = os.lstat(cur)
+            except FileNotFoundError:
+                return None
+            if stat_mod.S_ISLNK(st.st_mode):
+                return "goes through a link"
+            if not stat_mod.S_ISDIR(st.st_mode):
+                return "a part of it is a file, not a folder"
+        try:
+            if stat_mod.S_ISDIR(os.lstat(os.path.join(WORKSPACE, p)).st_mode):
+                return "is a folder"
+        except FileNotFoundError:
+            pass
+        return None
+
+    @staticmethod
+    def _dir_fd(parts, create):
+        """An fd of /workspace/<parts…>, opened one part at a time, never through a link (O_NOFOLLOW at
+        each step: a link swapped in after the check is refused too). Creates missing folders when asked."""
+        fd = os.open(WORKSPACE, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for name in parts:
+                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                try:
+                    nfd = os.open(name, flags, dir_fd=fd)
+                except FileNotFoundError:
+                    if not create:
+                        raise
+                    os.mkdir(name, 0o755, dir_fd=fd)
+                    nfd = os.open(name, flags, dir_fd=fd)
+                os.close(fd)
+                fd = nfd
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def _write(self, p, data):
+        parts = p.split("/")
+        fd = self._dir_fd(parts[:-1], create=True)
+        tmp = f".onespace-sync-{time.monotonic_ns()}"
+        try:
+            wfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fd)
+            try:
+                view = memoryview(data)
+                while view:
+                    view = view[os.write(wfd, view) :]
+            finally:
+                os.close(wfd)
+            # Over whatever is there: a file, or a link (the link itself is replaced, never followed).
+            os.rename(tmp, parts[-1], src_dir_fd=fd, dst_dir_fd=fd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=fd)
+            except OSError:
+                pass
+            raise
+        finally:
+            os.close(fd)
+
+    def _unlink(self, p):
+        parts = p.split("/")
+        fd = self._dir_fd(parts[:-1], create=False)
+        try:
+            os.unlink(parts[-1], dir_fd=fd)
+        finally:
+            os.close(fd)
+
+    def sync(self, req, sock, lines):
+        """Plans, replies, then applies with the bytes the runner sends for `need`. Returns False when the
+        stream broke mid-way (the session ends: what's applied is unknown to the runner)."""
+        self.base, over = self.scan()
+        self.ensure_scratch()
+        listed, bad = {}, {}
+        for f in req.get("files") or []:
+            p = f.get("path") if isinstance(f, dict) else None
+            why = self._check_path(p)
+            if why:
+                bad[str(p)] = why
+            else:
+                listed[p] = f
+        remove = set()
+        for p in req.get("remove") or []:
+            why = self._check_path(p)
+            if why:
+                bad[str(p)] = why
+            else:
+                remove.add(p)
+        if bad:
+            _send(sock, {"phase": "plan", "ok": False, "reason": "badPath", "paths": bad})
+            return True
+        if req.get("complete") and not over:
+            remove |= {p for p in self.base if p not in listed}
+        remove -= set(listed)
+        by_sha = {}
+        for p, v in sorted(self.base.items()):
+            by_sha.setdefault(v[4], p)
+        plan, need, missing = [], [], []
+        for p, f in sorted(listed.items()):
+            have = self.base.get(p)
+            if have and have[4] == f.get("sha256"):
+                continue
+            if f.get("data"):
+                plan.append(("put", p, f))
+                need.append(p)
+            elif f.get("sha256") in by_sha:
+                plan.append(("copy", p, f))
+            else:
+                missing.append(p)
+        if missing:
+            _send(sock, {"phase": "plan", "ok": False, "reason": "missingFiles", "missing": missing})
+            return True
+        removing = sorted(p for p in remove if p in self.base)
+        after = dict(self.base)
+        for p in removing:
+            after.pop(p, None)
+        for kind, p, f in plan:
+            size = int(f.get("size", 0)) if kind == "put" else self.base[by_sha[f["sha256"]]][0]
+            after[p] = (size, 0, 0, 0, f.get("sha256"))
+        total, limit = self.used(after), int(req.get("limitBytes", 0))
+        if limit and total > limit:
+            _send(sock, {"phase": "plan", "ok": False, "reason": "workspaceFull", "bytes": total, "limitBytes": limit})
+            return True
+        _send(sock, {"phase": "plan", "ok": True, "need": need})
+        added, replaced, errors = [], [], {}
+        # Copies read their source before any put or removal changes it.
+        copies = {}
+        for kind, p, f in plan:
+            if kind == "copy":
+                try:
+                    copies[p] = _read_nofollow(os.path.join(WORKSPACE, by_sha[f["sha256"]]))
+                except OSError as e:
+                    errors[p] = f"could not copy ({e.strerror or type(e).__name__})"
+        for kind, p, f in plan:
+            if kind == "put":
+                try:
+                    h = json.loads(lines.readline())
+                    size = int(h["size"])
+                except (ValueError, KeyError, TypeError):
+                    return False
+                if h.get("path") != p or size < 0:
+                    return False
+                data = lines.read(size) if size else b""
+                if len(data) != size:
+                    return False
+            elif p in copies:
+                data = copies[p]
+            else:
+                continue
+            if hashlib.sha256(data).hexdigest() != f.get("sha256"):
+                errors[p] = "the data does not match its sha256"
+                continue
+            try:
+                self._write(p, data)
+                (replaced if p in self.base else added).append(p)
+            except OSError as e:
+                errors[p] = "goes through a link" if e.errno in (errno.ELOOP, errno.ENOTDIR) else f"could not write ({e.strerror or type(e).__name__})"
+        removed = []
+        for p in removing:
+            try:
+                self._unlink(p)
+                removed.append(p)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                errors[p] = "goes through a link" if e.errno in (errno.ELOOP, errno.ENOTDIR) else f"could not remove ({e.strerror or type(e).__name__})"
+        # The app's files are the baseline: the next command doesn't report them.
+        self.base, _ = self.scan()
+        _send(
+            sock,
+            {
+                "phase": "done",
+                "added": added,
+                "replaced": replaced,
+                "removed": removed,
+                "unchanged": len(listed) - len(added) - len(replaced) - len([p for p in errors if p in listed]),
+                "errors": errors,
+                "workspaceBytes": self.used(self.base),
+                "workspaceFiles": len(self.base),
+            },
+        )
+        return True
 
 
 if __name__ == "__main__":

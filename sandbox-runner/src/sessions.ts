@@ -31,6 +31,13 @@
 //   - Room: warm containers hold memory like sessions, so sessions + warm stay within
 //     SANDBOX_MAX_SESSIONS. The pool fills only free room (never ends a session for it), and a new
 //     session that finds no ready one drops warm ones first, before it ends an idle session.
+//
+// plans/24 step 1: the shell (image 8, feature "exec"). Every session container also has /workspace, a
+// tmpfs (SANDBOX_WORKSPACE_MB + the output size). POST /sessions/:key/exec sends a command down the same
+// socket as a cell; entry.py runs `bash -lc` in /workspace in a fresh process and replies with the output
+// (first and last 15 KB) and the files the command added, changed or removed. PUT /sessions/:key/files
+// syncs /workspace by path and sha256: the session plans (refusing unsafe paths, missing data, or more
+// than the limit) and then reads only the bytes it asked for. A command over its time ends the session.
 //   - Replaced when older than the session age limit, when the image changes (its id, so a rebuild
 //     under the same tag counts), when new sessions ask for other limits, and when one dies; a start
 //     that fails or dies backs off (1 s, doubling to 5 min) and /health reports it.
@@ -68,7 +75,7 @@ const CELL_GRACE_MS = 1_500;
 const MB = 1024 * 1024;
 
 /** Why a session ended (reported to the app on the run that ended it, and to GET /sessions callers). */
-export type EndReason = "timeout" | "oom" | "exited" | "output" | "idle" | "age" | "evicted" | "deleted" | "startFailed" | "shutdown" | "stale";
+export type EndReason = "timeout" | "oom" | "exited" | "output" | "idle" | "age" | "evicted" | "deleted" | "startFailed" | "shutdown" | "stale" | "syncFailed";
 
 /** A file of a session run: its bytes (`b64`), or only its `sha256` when the session already has it. */
 export type SessionFile = { name: string; b64?: string; sha256?: string };
@@ -85,6 +92,114 @@ export type SessionRunResult = RunResult & {
   /** Set when this run ended the session: the next run starts a new one. */
   sessionEnded?: EndReason;
 };
+
+// ---------------------------------------------------------------- the shell (plans/24 step 1, image 8)
+
+/** A shell command's own time when the request names none (plans/24: 60 s, at most the ceiling). */
+const EXEC_TIMEOUT_MS = 60_000;
+/** On top of a command's time: the container ends it itself, then lists the changes. */
+const EXEC_GRACE_MS = 15_000;
+/** stdout and stderr each keep their first and last this many bytes (plans/24: ~15 KB each). */
+const EXEC_KEEP_BYTES = 15 * 1024;
+const COMMAND_MAX = 64 * 1024;
+/** Files named in one sync (each way). */
+const SYNC_FILES_MAX = 20_000;
+/** A sync's plan and its result each arrive within this (plus 1 s per 10 MB sent). */
+const SYNC_MS = 30_000;
+
+/** A /workspace file to sync: its bytes (`b64`), or only its `sha256` when the session has it already. */
+export type WorkspaceFile = { path: string; sha256?: string; b64?: string };
+export type SyncRequest = { files?: WorkspaceFile[]; remove?: string[]; complete?: boolean; limits?: Partial<Limits> };
+export type SyncResult = {
+  session: "new" | "continued";
+  added: string[];
+  replaced: string[];
+  removed: string[];
+  /** Listed files the session had already, with the same sha256 (nothing written). */
+  unchanged: number;
+  /** Path → why it was not applied (rare: a disk error, or a link put there after the check). */
+  errors: Record<string, string>;
+  workspaceBytes: number;
+  workspaceFiles: number;
+  limitBytes: number;
+};
+type DecodedSync = { files: { path: string; sha256: string; bytes?: Buffer }[]; remove: string[]; complete: boolean; bytes: number };
+
+export type ExecRequest = SyncRequest & { command: string; timeoutSeconds?: number; bridge?: { url: string; token: string } };
+/** A file under /workspace the command added, changed or removed (/workspace/.tmp/ never counts). */
+export type ExecChange = { path: string; kind: "added" | "changed" | "removed"; size: number | null; sha256: string | null; b64?: string; dataOmitted?: boolean };
+export type ExecResult = {
+  ok: boolean;
+  exitCode: number | null;
+  timedOut: boolean;
+  oomKilled: boolean;
+  durationMs: number;
+  /** The first and last ~15 KB, with a line saying how many bytes were cut between them. */
+  stdout: string;
+  stderr: string;
+  stdoutTruncated: boolean;
+  stderrTruncated: boolean;
+  /** All the command wrote, and how much of it is not in `stdout` / `stderr`. */
+  stdoutBytes: number;
+  stderrBytes: number;
+  stdoutCutBytes: number;
+  stderrCutBytes: number;
+  /** At most 50, by path; `changesTotal` counts them all. */
+  changes: ExecChange[];
+  changesTotal: number;
+  changesTruncated: boolean;
+  workspaceBytes: number;
+  error?: string;
+  limits: Limits;
+  runtime: string;
+  image: string;
+  session: "new" | "continued";
+  sessionEnded?: EndReason;
+  /** The sync this request carried, done before the command. */
+  synced?: SyncResult;
+};
+
+/** Why a /workspace path is refused, or null: relative, inside, no `.`/`..`, not the scratch folder. */
+export function workspacePathError(p: unknown): string | null {
+  if (typeof p !== "string" || !p) return "not a path";
+  if (p.startsWith("/")) return "absolute: give it relative to /workspace";
+  if (p.includes("\0")) return "has a NUL";
+  if (Buffer.byteLength(p) > 1024) return "too long";
+  const parts = p.split("/");
+  if (parts.some((x) => x === "" || x === "." || x === "..")) return "outside /workspace";
+  if (parts.some((x) => Buffer.byteLength(x) > 255)) return "a name is too long";
+  if (parts[0] === ".tmp") return "the scratch folder is never synced";
+  return null;
+}
+
+const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
+const workspaceFullMessage = (bytes: number, limit: number) =>
+  `the workspace would hold ${mb(Number(bytes) || 0)}, over its limit of ${mb(Number(limit) || 0)} (SANDBOX_WORKSPACE_MB); send fewer files`;
+
+const execFailed = (s: Pick<Session, "limits" | "runtime">, image: string, limits: Limits, extra: Partial<ExecResult>): ExecResult => ({
+  ok: false,
+  exitCode: null,
+  timedOut: false,
+  oomKilled: false,
+  durationMs: 0,
+  stdout: "",
+  stderr: "",
+  stdoutTruncated: false,
+  stderrTruncated: false,
+  stdoutBytes: 0,
+  stderrBytes: 0,
+  stdoutCutBytes: 0,
+  stderrCutBytes: 0,
+  changes: [],
+  changesTotal: 0,
+  changesTruncated: false,
+  workspaceBytes: 0,
+  limits: { ...s.limits, timeoutMs: limits.timeoutMs },
+  runtime: s.runtime,
+  image,
+  session: "new",
+  ...extra,
+});
 
 /** A refusal with an HTTP status and a reason the app can act on. */
 export class SessionRefused extends Error {
@@ -256,7 +371,7 @@ export function parseMemUsage(s: string): number | null {
 export class Sessions {
   private map = new Map<string, Session>();
   private timer: ReturnType<typeof setInterval>;
-  private imageCache: { image: string; at: number; ok: boolean; id: string } | null = null;
+  private imageCache: { image: string; at: number; ok: boolean; features: string[]; id: string } | null = null;
   readonly root: string;
   // The warm pool.
   private warm: Warm[] = [];
@@ -297,6 +412,7 @@ export class Sessions {
   /** POST /sessions/:key/run */
   async run(key: string, req: SessionRunRequest): Promise<SessionRunResult> {
     if (typeof key !== "string" || !SESSION_KEY.test(key)) throw new BadRequest("session key is malformed");
+    if (!req || typeof req !== "object") throw new BadRequest("code is required");
     if (typeof req?.code !== "string" || !req.code.trim()) throw new BadRequest("code is required");
     if (req.code.length > 512 * 1024) throw new BadRequest("code is too long");
     const files = Array.isArray(req.files) ? req.files : [];
@@ -321,20 +437,291 @@ export class Sessions {
     const required = gvisorRequiredError(this.cfg, runtime);
     if (required) throw required;
     await this.requireSessionImage();
-    return this.dispatch(key, req, decoded, newBytes, limits, runtime, bridge);
+    return this.dispatch(
+      key,
+      limits,
+      runtime,
+      (s) => {
+        const missing = decoded.filter((f) => !f.bytes && !(s && this.resolves(s, f))).map((f) => f.name);
+        if (missing.length) throw new SessionRefused(409, "missingFiles", "the session doesn't have these files: send them with their data", { missing, session: s ? "continued" : "new" });
+        if (!s && newBytes > this.cfg.sessions.diskMb * MB) throw new SessionRefused(413, "sessionDiskFull", "the files are larger than a session may hold");
+      },
+      (s, isNew) => this.runIn(s, req, decoded, limits, bridge, isNew),
+      (s, error) => failed(s, this.cfg.image, limits, { error, sessionEnded: "startFailed" }),
+      () => this.run(key, req),
+    );
   }
 
-  /** Synchronous from the lookup to the queueing: two runs with one key never start two sessions. */
-  private dispatch(key: string, req: SessionRunRequest, decoded: Decoded[], newBytes: number, limits: Limits, runtime: string, bridge: BridgeSpec | null): Promise<SessionRunResult> {
+  /** POST /sessions/:key/exec (plans/24 step 1, image 8): a shell command in the session's /workspace.
+   *  `files` / `remove` / `complete` first sync /workspace (as PUT /sessions/:key/files). */
+  async exec(key: string, req: ExecRequest): Promise<ExecResult> {
+    if (typeof key !== "string" || !SESSION_KEY.test(key)) throw new BadRequest("session key is malformed");
+    if (!req || typeof req !== "object") throw new BadRequest("command is required");
+    if (typeof req.command !== "string" || !req.command.trim()) throw new BadRequest("command is required");
+    if (Buffer.byteLength(req.command) > COMMAND_MAX) throw new BadRequest("command is too long");
+    const bridge = checkBridge(req.bridge);
+    if (typeof bridge === "string") throw new BadRequest(bridge);
+    const t = req.timeoutSeconds;
+    if (t !== undefined && (typeof t !== "number" || !Number.isFinite(t) || t <= 0)) throw new BadRequest("timeoutSeconds must be a positive number");
+    const limits = effectiveLimits({ ...req.limits, timeoutMs: t !== undefined ? t * 1000 : (req.limits?.timeoutMs ?? EXEC_TIMEOUT_MS) }, this.cfg);
+    const sync = req.files !== undefined || req.remove !== undefined || req.complete ? this.decodeSync(req) : null;
+    const runtime = await resolveRuntime(this.cfg);
+    const required = gvisorRequiredError(this.cfg, runtime);
+    if (required) throw required;
+    await this.requireSessionImage("exec");
+    return this.dispatch(
+      key,
+      limits,
+      runtime,
+      (s) => {
+        if (!s && sync) this.newSessionMissing(sync);
+      },
+      async (s, isNew) => {
+        const synced = sync ? await this.syncIn(s, sync, isNew) : undefined;
+        const bridgeHandle = bridge ? await openBridge(s.dir, bridge) : null;
+        try {
+          s.runs++;
+          return await this.command(s, req.command, limits, isNew, synced);
+        } finally {
+          await bridgeHandle?.close().catch(() => {});
+        }
+      },
+      (s, error) => execFailed(s, this.cfg.image, limits, { error, sessionEnded: "startFailed" }),
+      () => this.exec(key, req),
+    );
+  }
+
+  /** PUT /sessions/:key/files: makes /workspace match by path and sha256 (only what differs is written).
+   *  Starts the session when there is none. */
+  async sync(key: string, req: SyncRequest): Promise<SyncResult> {
+    if (typeof key !== "string" || !SESSION_KEY.test(key)) throw new BadRequest("session key is malformed");
+    if (!req || typeof req !== "object") throw new BadRequest("files are required");
+    const sync = this.decodeSync(req);
+    const limits = effectiveLimits(req.limits, this.cfg);
+    const runtime = await resolveRuntime(this.cfg);
+    const required = gvisorRequiredError(this.cfg, runtime);
+    if (required) throw required;
+    await this.requireSessionImage("exec");
+    return this.dispatch(
+      key,
+      limits,
+      runtime,
+      (s) => {
+        if (!s) this.newSessionMissing(sync);
+      },
+      (s, isNew) => this.syncIn(s, sync, isNew),
+      (_s, error) => {
+        throw new SessionRefused(503, "startFailed", error);
+      },
+      () => this.sync(key, req),
+    );
+  }
+
+  /** A new session has no files: one named only by its sha256 must come with its data (409 before
+   *  anything starts), unless another file of this sync carries the same bytes. */
+  private newSessionMissing(sync: DecodedSync) {
+    const withData = new Set(sync.files.filter((f) => f.bytes).map((f) => f.sha256));
+    const missing = sync.files.filter((f) => !f.bytes && !withData.has(f.sha256)).map((f) => f.path);
+    if (missing.length) throw new SessionRefused(409, "missingFiles", "the session doesn't have these files: send them with their data", { missing, session: "new" });
+  }
+
+  /** Checks a sync's paths and data before anything reaches the session. */
+  private decodeSync(req: { files?: unknown; remove?: unknown; complete?: unknown }): DecodedSync {
+    if (req.files !== undefined && !Array.isArray(req.files)) throw new BadRequest("files must be a list");
+    if (req.remove !== undefined && !Array.isArray(req.remove)) throw new BadRequest("remove must be a list");
+    const raw = (req.files ?? []) as any[];
+    const remove = (req.remove ?? []) as unknown[];
+    if (raw.length > SYNC_FILES_MAX || remove.length > SYNC_FILES_MAX) throw new BadRequest(`at most ${SYNC_FILES_MAX} files in one sync`);
+    const bad: Record<string, string> = {};
+    const seen = new Set<string>();
+    let bytes = 0;
+    const files: DecodedSync["files"] = [];
+    for (const f of raw) {
+      const path = f?.path;
+      const why = workspacePathError(path);
+      if (why) {
+        bad[String(path)] = why;
+        continue;
+      }
+      if (seen.has(path)) throw new BadRequest(`${path} is listed twice`);
+      seen.add(path);
+      let data: Buffer | undefined;
+      if (typeof f.b64 === "string") {
+        data = Buffer.from(f.b64, "base64");
+        bytes += data.length;
+        const sha = sha256(data);
+        if (f.sha256 !== undefined && f.sha256 !== sha) throw new BadRequest(`${path}: the data does not match its sha256`);
+        files.push({ path, sha256: sha, bytes: data });
+      } else if (typeof f.sha256 === "string" && /^[0-9a-f]{64}$/.test(f.sha256)) files.push({ path, sha256: f.sha256 });
+      else throw new BadRequest(`${path}: a file needs b64 or sha256`);
+    }
+    for (const p of remove) {
+      const why = workspacePathError(p);
+      if (why) bad[String(p)] = why;
+    }
+    if (Object.keys(bad).length) throw new SessionRefused(400, "badPath", `these paths are not allowed: ${Object.entries(bad).map(([p, w]) => `${p} (${w})`).join(", ")}`, { paths: bad });
+    const limit = this.cfg.sessions.workspaceMb * MB;
+    if (bytes > limit) throw new SessionRefused(413, "workspaceFull", workspaceFullMessage(bytes, limit), { bytes, limitBytes: limit });
+    return { files, remove: remove as string[], complete: req.complete === true, bytes };
+  }
+
+  /** Runs one sync in the session: the plan, the bytes it asks for, the result. */
+  private async syncIn(s: Session, sync: DecodedSync, isNew: boolean): Promise<SyncResult> {
+    const lines = s.lines!;
+    const limitBytes = this.cfg.sessions.workspaceMb * MB;
+    lines.send({
+      op: "sync",
+      files: sync.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.bytes?.length ?? 0, data: !!f.bytes })),
+      remove: sync.remove,
+      complete: sync.complete,
+      limitBytes,
+    });
+    const broke = async (why: string): Promise<never> => {
+      await this.end(s, "syncFailed");
+      throw new SessionRefused(500, "syncFailed", `the files could not be synced (${why}); the session ended`, { sessionEnded: "syncFailed" });
+    };
+    const waitMs = SYNC_MS + Math.ceil(sync.bytes / (10 * MB)) * 1000;
+    const plan = await lines.next(waitMs);
+    if (plan.kind !== "line") return broke(plan.kind);
+    let p: any;
+    try {
+      p = JSON.parse(plan.line);
+    } catch {
+      return broke("unreadable reply");
+    }
+    if (p?.phase !== "plan") return broke("unexpected reply");
+    const session = isNew ? "new" : "continued";
+    if (!p.ok) {
+      if (p.reason === "missingFiles") throw new SessionRefused(409, "missingFiles", "the session doesn't have these files: send them with their data", { missing: p.missing ?? [], session });
+      if (p.reason === "workspaceFull") throw new SessionRefused(413, "workspaceFull", workspaceFullMessage(p.bytes, p.limitBytes), { bytes: p.bytes, limitBytes: p.limitBytes, session });
+      if (p.reason === "badPath") {
+        const paths = (p.paths ?? {}) as Record<string, string>;
+        throw new SessionRefused(400, "badPath", `these paths are not allowed: ${Object.entries(paths).map(([k, w]) => `${k} (${w})`).join(", ")}`, { paths, session });
+      }
+      return broke(String(p.reason));
+    }
+    const byPath = new Map(sync.files.map((f) => [f.path, f]));
+    for (const path of Array.isArray(p.need) ? p.need : []) {
+      const f = byPath.get(path);
+      if (!f?.bytes) return broke("asked for a file without data");
+      lines.sock.write(JSON.stringify({ path, size: f.bytes.length }) + "\n");
+      lines.sock.write(f.bytes);
+    }
+    const done = await lines.next(waitMs);
+    if (done.kind !== "line") return broke(done.kind);
+    let d: any;
+    try {
+      d = JSON.parse(done.line);
+    } catch {
+      return broke("unreadable reply");
+    }
+    if (d?.phase !== "done") return broke("unexpected reply");
+    const strings = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
+    return {
+      session,
+      added: strings(d.added),
+      replaced: strings(d.replaced),
+      removed: strings(d.removed),
+      unchanged: typeof d.unchanged === "number" ? d.unchanged : 0,
+      errors: d.errors && typeof d.errors === "object" ? d.errors : {},
+      workspaceBytes: Number(d.workspaceBytes) || 0,
+      workspaceFiles: Number(d.workspaceFiles) || 0,
+      limitBytes,
+    };
+  }
+
+  /** Runs one shell command and turns its reply into a result. A command over its time ends the session. */
+  private async command(s: Session, command: string, limits: Limits, isNew: boolean, synced: SyncResult | undefined): Promise<ExecResult> {
+    const lines = s.lines!;
+    const dataMax = s.limits.outputMb * MB;
+    lines.max = Math.ceil(dataMax * 1.4) + 2 * MB;
+    const started = Date.now();
+    lines.send({ op: "exec", command, timeoutMs: limits.timeoutMs, keepBytes: EXEC_KEEP_BYTES, dataMax });
+    // The container ends a command at its limit itself (and says so, with the output so far); this is
+    // the backstop, with time to list the changes.
+    const ev = await lines.next(limits.timeoutMs + EXEC_GRACE_MS);
+    const base = { session: (isNew ? "new" : "continued") as ExecResult["session"], ...(synced ? { synced } : {}) };
+    const fail = async (reason: EndReason, extra: Partial<ExecResult>) => {
+      const already = s.ended;
+      await this.end(s, reason);
+      return execFailed(s, this.cfg.image, limits, { ...base, durationMs: Date.now() - started, sessionEnded: already ?? reason, ...extra });
+    };
+    if (ev.kind === "timeout") return fail("timeout", { timedOut: true, error: "killed: wall-clock limit (the session ended)" });
+    if (ev.kind === "overflow") return fail("output", { error: "output exceeded the limit (the session ended)" });
+    if (ev.kind === "closed") {
+      if (s.ended) return fail(s.ended, { error: `the session ended (${s.ended})` });
+      await proc(s.proc, 3_000);
+      const state = await docker(["inspect", "--format", "{{.State.OOMKilled}} {{.State.ExitCode}}", s.name]);
+      const [oom, exit] = state.stdout.trim().split(" ");
+      if (oom === "true") return fail("oom", { oomKilled: true, error: "killed: out of memory (the session ended)" });
+      return fail("exited", { error: `the session's process ended (exit ${exit ?? "?"})` });
+    }
+    let r: any;
+    try {
+      r = JSON.parse(ev.line);
+    } catch {
+      return fail("exited", { error: "the session sent an unreadable result" });
+    }
+    if (r?.checks !== "passed") return fail("exited", { error: "the session sent an unreadable result" });
+    const exitCode = typeof r.exitCode === "number" ? r.exitCode : null;
+    const changes: ExecChange[] = (Array.isArray(r.changes) ? r.changes : []).map((c: any) => ({
+      path: String(c.path),
+      kind: c.kind === "removed" ? "removed" : c.kind === "changed" ? "changed" : "added",
+      size: typeof c.size === "number" ? c.size : null,
+      sha256: typeof c.sha256 === "string" ? c.sha256 : null,
+      ...(typeof c.b64 === "string" ? { b64: c.b64 } : {}),
+      ...(c.dataOmitted ? { dataOmitted: true } : {}),
+    }));
+    const result: ExecResult = {
+      ok: exitCode === 0 && !r.timedOut,
+      exitCode,
+      timedOut: !!r.timedOut,
+      oomKilled: !!r.oomKilled,
+      durationMs: typeof r.durationMs === "number" ? r.durationMs : Date.now() - started,
+      stdout: String(r.stdout ?? ""),
+      stderr: String(r.stderr ?? ""),
+      stdoutTruncated: !!r.stdoutTruncated,
+      stderrTruncated: !!r.stderrTruncated,
+      stdoutBytes: Number(r.stdoutBytes) || 0,
+      stderrBytes: Number(r.stderrBytes) || 0,
+      stdoutCutBytes: Number(r.stdoutCutBytes) || 0,
+      stderrCutBytes: Number(r.stderrCutBytes) || 0,
+      changes,
+      changesTotal: typeof r.changesTotal === "number" ? r.changesTotal : changes.length,
+      changesTruncated: !!r.changesTruncated,
+      workspaceBytes: Number(r.workspaceBytes) || 0,
+      limits: { ...s.limits, timeoutMs: limits.timeoutMs },
+      runtime: s.runtime,
+      image: this.cfg.image,
+      ...base,
+    };
+    // A command over its time ends the session, as a run does (plans/23): what it left half-done
+    // can't be trusted. Its output so far and its changes are still reported.
+    if (result.timedOut) {
+      await this.end(s, "timeout");
+      return { ...result, error: "killed: wall-clock limit (the session ended)", sessionEnded: "timeout" };
+    }
+    return result;
+  }
+
+  /** Synchronous from the lookup to the queueing: two requests with one key never start two sessions.
+   *  `check` runs before a session is made (it may refuse); `work` runs in the session, in its turn. */
+  private dispatch<T>(
+    key: string,
+    limits: Limits,
+    runtime: string,
+    check: (s: Session | undefined) => void,
+    work: (s: Session, isNew: boolean) => Promise<T>,
+    startFailed: (s: Session, error: string) => T,
+    again: () => Promise<T>,
+  ): Promise<T> {
     let s = this.map.get(key);
     if (s && s.pending === 0 && Date.now() - s.created > this.cfg.sessions.maxAgeMs) {
       void this.end(s, "age");
       s = undefined;
     }
-    const missing = decoded.filter((f) => !f.bytes && !(s && this.resolves(s, f))).map((f) => f.name);
-    if (missing.length) throw new SessionRefused(409, "missingFiles", "the session doesn't have these files: send them with their data", { missing, session: s ? "continued" : "new" });
+    check(s);
     if (!s) {
-      if (newBytes > this.cfg.sessions.diskMb * MB) throw new SessionRefused(413, "sessionDiskFull", "the files are larger than a session may hold");
       const warm = this.takeWarm(limits, runtime);
       if (!warm) this.makeRoom();
       s = this.create(key, limits, runtime, warm);
@@ -343,7 +730,7 @@ export class Sessions {
     }
     const session = s;
     session.pending++;
-    const mine = session.queue.then(() => this.runIn(session, key, req, decoded, limits, bridge));
+    const mine = session.queue.then(() => this.inSession(session, work, startFailed, again));
     session.queue = mine.catch(() => {});
     return mine.finally(() => {
       session.pending--;
@@ -399,23 +786,26 @@ export class Sessions {
     return s;
   }
 
-  private async requireSessionImage() {
+  /** The run image must have sessions (image 7), or for the shell `exec` (image 8). */
+  private async requireSessionImage(feature: "sessions" | "exec" = "sessions") {
     const now = Date.now();
-    if (this.imageCache?.image === this.cfg.image && now - this.imageCache.at < 30_000) {
-      if (this.imageCache.ok) return;
-    } else {
+    if (!(this.imageCache?.image === this.cfg.image && now - this.imageCache.at < 30_000)) {
       const info = await imageInfo(this.cfg.image);
-      this.imageCache = { image: this.cfg.image, at: now, ok: !!info?.features.includes("sessions"), id: info?.id ?? "" };
+      this.imageCache = { image: this.cfg.image, at: now, ok: !!info?.features.includes("sessions"), features: info?.features ?? [], id: info?.id ?? "" };
     }
     if (!this.imageCache!.ok) throw new SessionRefused(503, "sessionsUnsupported", `the run image ${this.cfg.image} has no sessions (image 7 or later); rebuild it`);
+    if (feature === "exec" && !this.imageCache!.features.includes("exec"))
+      throw new SessionRefused(503, "execUnsupported", `the run image ${this.cfg.image} has no shell (image 8 or later); rebuild it`);
   }
 
-  private async runIn(s: Session, key: string, req: SessionRunRequest, decoded: Decoded[], limits: Limits, bridgeSpec: BridgeSpec | null): Promise<SessionRunResult> {
-    // The session ended while this run waited (the run before it timed out, an eviction, DELETE):
-    // this run starts over, in a new session.
-    if (s.ended) return this.run(key, req);
-    return this.limit(async () => {
-      if (s.ended) return this.run(key, req);
+  /** Runs `work` in the session, in its turn and within the runner's limit on code running at once;
+   *  starts the session's container first when it has none. A session that ended while this waited
+   *  (the one before timed out, an eviction, DELETE): starts over in a new one (`again`). */
+  private async inSession<T>(s: Session, work: (s: Session, isNew: boolean) => Promise<T>, startFailed: (s: Session, error: string) => T, again: () => Promise<T>): Promise<T> {
+    if (s.ended) return again();
+    const ENDED = Symbol("ended");
+    const r = await this.limit(async (): Promise<T | typeof ENDED> => {
+      if (s.ended) return ENDED;
       const isNew = !s.started;
       if (!s.started) {
         s.started = true;
@@ -424,19 +814,25 @@ export class Sessions {
         const error = s.lines ? null : await this.start(s);
         if (error) {
           await this.end(s, "startFailed");
-          return failed(s, this.cfg.image, limits, { error, sessionEnded: "startFailed" });
+          return startFailed(s, error);
         }
       }
-      const received = this.writeInputs(s, decoded);
-      const bridge = bridgeSpec ? await openBridge(s.dir, bridgeSpec) : null;
-      const started = Date.now();
-      try {
-        s.runs++;
-        return await this.cell(s, req.code, limits, isNew, received, started);
-      } finally {
-        await bridge?.close().catch(() => {});
-      }
+      return work(s, isNew);
     });
+    // Outside the limit: starting over takes its own turn (no waiting on a slot this one holds).
+    return r === ENDED ? again() : r;
+  }
+
+  private async runIn(s: Session, req: SessionRunRequest, decoded: Decoded[], limits: Limits, bridgeSpec: BridgeSpec | null, isNew: boolean): Promise<SessionRunResult> {
+    const received = this.writeInputs(s, decoded);
+    const bridge = bridgeSpec ? await openBridge(s.dir, bridgeSpec) : null;
+    const started = Date.now();
+    try {
+      s.runs++;
+      return await this.cell(s, req.code, limits, isNew, received, started);
+    } finally {
+      await bridge?.close().catch(() => {});
+    }
   }
 
   /** Writes the run's files into the session's /input, within the session's disk limit. */
@@ -497,6 +893,8 @@ export class Sessions {
       mounts: { "/input": join(s.dir, "input"), "/bridge": join(s.dir, "bridge"), "/session": join(s.dir, "session") },
       labels: [SESSION_LABEL],
       command: ["--session"],
+      // plans/24: the shell's /workspace (what the app syncs, plus room for a command's output).
+      workspaceMb: this.cfg.sessions.workspaceMb + s.limits.outputMb,
     });
     const proc = Bun.spawn(["docker", ...args], { stdout: "ignore", stderr: "pipe", stdin: "ignore", env: dockerEnv() });
     s.proc = proc;
