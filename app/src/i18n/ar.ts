@@ -275,6 +275,7 @@ export const ar = {
   "chat.you": "أنت",
   "chat.forHint": "اشتغل المساعد بصلاحيات صاحب الطلب",
   "chat.forYou": "المساعد · بطلبك",
+  "chat.byAgent": "{name} · وكيل",
   "chat.forName": "المساعد · بطلب من {name}",
   "chat.page": "ص {n}",
   "chat.helpful": "إجابة مفيدة",
@@ -592,6 +593,8 @@ export const ar = {
 
   // A message between colleagues in a shared chat
   "team.pending": "بانتظار {name}",
+  "team.agentWorking": "يعمل عليها {name}",
+  "team.everyone": "الفريق",
   "team.assistant": "سلّمها {name} للمساعد",
   "team.self": "يتولاها {name}",
   "team.done": "أنهاها {name}",

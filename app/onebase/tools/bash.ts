@@ -396,13 +396,13 @@ export const bash: AppTool<Args> = {
   name: "bash",
   label: "يشغّل أمراً…",
   description:
-    "Runs a bash command in this chat's sandbox, in /workspace (see /workspace/README.md): the files you may read here, as files, under spaces/<space>/ (files/, lists/<name>.csv, outputs/, apps/), me/ and skills/. " +
+    "Runs a bash command in this chat's sandbox, in /workspace (see /workspace/README.md): the files you may read here, as files, under spaces/<space>/ (files/, lists/<name>.csv, outputs/, apps/, tasks.md: the space's tasks with due dates and overdue marked), me/ and skills/. " +
     "No network. Python 3 with pandas, numpy, openpyxl and the usual data libraries; grep, sed, awk, find, jq, sqlite3, unzip. " +
     "Each command starts fresh: no shell or Python state is kept between commands, only files. Put scratch files in /workspace/.tmp/ (never kept). Run scripts as `bash x.sh` or `python x.py`. " +
     "Files you write under /workspace are kept to OneSpace right after the command, as writes: outputs/<name>.md|.html|.slides.md|.csv (a new output or version), " +
     "lists/<name>.csv (rows by their id; an empty id adds a row; a new .csv makes a list), apps/<app>/…, memory.md, me/skills/<name>/…, " +
     "and outputs/<name>.pdf|.docx|.pptx beside an output (the export skill's script) as that output's file. " +
-    "Read only (changes there are dropped): files/, the .md text beside documents, skills/, chat/, me/tasks.md, README.md. " +
+    "Read only (changes there are dropped): files/, the .md text beside documents, skills/, a space's tasks.md, chat/, me/tasks.md, README.md. " +
     "A change in a shared space may wait for approval; the result says what was kept, what waits and what wasn't. " +
     "Compute data with code (python, awk), not from text you read. timeoutSeconds: 60 by default, at most 120.",
   parameters: {

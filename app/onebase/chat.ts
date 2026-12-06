@@ -757,6 +757,12 @@ export const messages = query({
         teamIds.push(...mm.team.to.map((t) => t.userId));
       }
     const askers = shared ? await namesOf(ctx, [...askedBy.values(), ...teamIds, ...[...metas.values()].map((mm) => mm.userId)]) : new Map<string, string>();
+    // plans/21: member agents among them (an agent's answer is its own, not «المساعد بطلب من…»).
+    const agentIds = new Set<string>();
+    for (const uid of askers.keys()) {
+      const id = ctx.db.normalizeId("users", uid);
+      if (id && isAgentUser(await ctx.db.get(id))) agentIds.add(uid);
+    }
     for (const t of allTurns) {
       if (!t.userMessageId || !inWindow.has(t.userMessageId) || !t.mentions?.length) continue;
       const list: { kind: "file" | "space"; name: string }[] = [];
@@ -833,10 +839,12 @@ export const messages = query({
           feedback: mm?.feedback ?? null,
           proposals: proposals.get(m.id) ?? [],
           // plans/16: a message to colleagues (who it's for, what each did with it), or a question that hands one to the assistant.
-          team: mm?.team ? { to: mm.team.to.map((t) => ({ userId: t.userId as string, name: askers.get(t.userId) ?? keyed(msg("common.colleague")), state: t.state, mine: t.userId === me.userId })), viaAssistant: !!mm.viaAssistant } : null,
+          team: mm?.team ? { to: mm.team.to.map((t) => ({ userId: t.userId as string, name: askers.get(t.userId) ?? keyed(msg("common.colleague")), state: t.state, mine: t.userId === me.userId, agent: agentIds.has(t.userId) })), viaAssistant: !!mm.viaAssistant } : null,
           handoffOf: mm?.handoffOf ?? null,
           // plans/16: in a shared chat each answer says whose request it is (it ran with their permissions).
           forName: shared && m.role === "assistant" && mm ? (askers.get(mm.userId) ?? null) : null,
+          // plans/21: the answer (or the question it ran on) is a member agent's own.
+          byAgent: !!mm && agentIds.has(mm.userId),
         };
       });
     const last = await ctx.db.query("turns").withIndex("by_thread", (q) => q.eq("threadId", threadId)).order("desc").first();

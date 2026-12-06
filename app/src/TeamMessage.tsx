@@ -9,7 +9,7 @@ import { api, errorText } from "./lib";
 import { Icon } from "./icons";
 import { joinList, say, t as tr } from "./i18n";
 
-export type TeamTo = { userId: string; name: string; state: "pending" | "assistant" | "self" | "done"; mine: boolean };
+export type TeamTo = { userId: string; name: string; state: "pending" | "assistant" | "self" | "done"; mine: boolean; agent?: boolean };
 
 const STATE: Record<TeamTo["state"], (name: string) => string> = {
   pending: (name) => tr("team.pending", { name }),
@@ -41,7 +41,7 @@ export function TeamMessage({ messageId, author, mine, text, to, viaAssistant, c
     <div className="flex animate-rise flex-col items-start gap-1.5">
       <span className="flex items-center gap-1.5 text-xs font-medium text-muted">
         <Icon name="users" size={13} />
-        {mine ? tr("chat.you") : (author ?? tr("common.colleague"))} ← {joinList(to.map((t) => (t.mine ? tr("chat.you") : say(t.name))))}
+        {mine ? tr("chat.you") : (author ?? tr("common.colleague"))} ← {to.length ? joinList(to.map((t) => (t.mine ? tr("chat.you") : say(t.name)))) : tr("team.everyone")}
         {viaAssistant && <span className="text-faint">· {tr("team.viaAssistant")}</span>}
       </span>
       <div className="max-w-[85%] rounded-2xl rounded-ss-md border border-line bg-surface px-4 py-2.5 text-[15px] leading-7">
@@ -52,7 +52,7 @@ export function TeamMessage({ messageId, author, mine, text, to, viaAssistant, c
       <div className="flex flex-wrap items-center gap-1.5">
         {to.map((t) => (
           <span key={t.userId} className={TONE[t.state]}>
-            {t.mine ? tr(MY_STATE[t.state]) : STATE[t.state](say(t.name))}
+            {t.mine ? tr(MY_STATE[t.state]) : t.agent && t.state === "assistant" ? tr("team.agentWorking", { name: say(t.name) }) : STATE[t.state](say(t.name))}
           </span>
         ))}
       </div>

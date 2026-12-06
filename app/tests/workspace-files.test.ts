@@ -207,6 +207,21 @@ describe.skipIf(!HAS_SANDBOX)("syncWorkspace against the runner (image 8)", () =
   );
 
   test(
+    "a space's tasks are in spaces/<s>/tasks.md for its members, overdue marked, and read only",
+    async () => {
+      const due = Date.UTC(2020, 0, 2);
+      must(await s.call("mutation", "tasks:create", { spaceId: f.spaces.S_plain, title: "مهمة متأخرة WT-LATE", due, assigneeIds: [f.ids.mem] }, tok("mgr")));
+      const t = await thread("mem");
+      const r = await sync("mem", t, [f.spaces.S_plain]);
+      const text = (await sh(r.key, `cat 'spaces/${SPACE_NAMES.S_plain}/tasks.md'`)).stdout;
+      expect(text).toContain("مهمة متأخرة WT-LATE");
+      expect(text).toContain("due: 2020-01-02 (overdue)");
+      expect((await sh(r.key, "grep -c tasks.md README.md")).stdout.trim()).not.toBe("0");
+    },
+    T,
+  );
+
+  test(
     "chosen files narrow files/ to them",
     async () => {
       const a = await addFile(s, tok("mem"), f.spaces.S_plain, "مختار-CH1.txt", "CHOSEN-ONE");
@@ -359,7 +374,7 @@ describe.skipIf(!HAS_SANDBOX)("syncWorkspace against the runner (image 8)", () =
       expect((await sh(r.key, "cat 'spaces/مساحتي/files/تقرير.txt (2)'")).stdout).toBe("SECOND-REPORT");
       for (const p of inside) {
         expect(p.split("/").some((x) => x === ".." || x === "." || x === "")).toBe(false);
-        expect(/^(spaces\/[^/]+\/(files|lists|outputs|apps|skills|memory\.md)|me\/|skills\/|chat\/this\.md$|README\.md$)/.test(p)).toBe(true);
+        expect(/^(spaces\/[^/]+\/(files|lists|outputs|apps|skills|memory\.md|tasks\.md)|me\/|skills\/|chat\/this\.md$|README\.md$)/.test(p)).toBe(true);
       }
       // Every name is a real file under /workspace (no link out), and the traversal names are inside.
       expect((await sh(r.key, "find . -type l | wc -l")).stdout.trim()).toBe("0");

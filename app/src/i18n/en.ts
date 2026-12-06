@@ -242,6 +242,7 @@ export const en = {
   "chat.you": "You",
   "chat.forHint": "The assistant worked with the requester's permissions",
   "chat.forYou": "Assistant · for you",
+  "chat.byAgent": "{name} · agent",
   "chat.forName": "Assistant · for {name}",
   "chat.page": "p. {n}",
   "chat.helpful": "Helpful answer",
@@ -551,6 +552,8 @@ export const en = {
   "notif.unread": "Unread",
 
   "team.pending": "Waiting for {name}",
+  "team.agentWorking": "{name} is on it",
+  "team.everyone": "the team",
   "team.assistant": "{name} handed it to the assistant",
   "team.self": "{name} is on it",
   "team.done": "{name} finished it",

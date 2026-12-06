@@ -12,11 +12,11 @@ import { v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
-import { actorFor, isSharedThread, readableSpaceIds, threadAllows } from "./access";
+import { actorFor, assertTaskCan, assigneesOf, isSharedThread, readableSpaceIds, threadAllows } from "./access";
 import { appVersion } from "./apps";
 import { writeAudit } from "./audit";
 import { appJsonText, folderItems, mySkills, reachableSpaces, skillFiles, tableToCsv, type Where } from "./workspaceTree";
-import { chatMarkdown, diskSeg, extractedText, finalizePaths, hexOfStoredSha, listCsv, memoryText, sha256Hex, byteSize, syncWorkspace, type HeldEntry, type ReadmeInfo, type WorkspaceEntry, type WorkspaceSpace, type WorkspaceSync } from "./lib/workspaceFiles";
+import { chatMarkdown, spaceTasksText, diskSeg, extractedText, finalizePaths, hexOfStoredSha, listCsv, memoryText, sha256Hex, byteSize, syncWorkspace, type HeldEntry, type ReadmeInfo, type WorkspaceEntry, type WorkspaceSpace, type WorkspaceSync } from "./lib/workspaceFiles";
 import { PLATFORM_SKILLS } from "./lib/platformSkills";
 import { threadMessages } from "./lib/threadMessages";
 import { tasksText } from "./tasks";
@@ -159,6 +159,21 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
     for (const it of await folderItems(ctx, w, space, "skills")) {
       const s = it.doc as Doc<"skills"> & { files?: SkillFile[] };
       for (const [sub, content] of Object.entries(skillFiles(s))) derived({ path: `${base}/skills/${diskSeg(it.name)}/${sub.split("/").filter(Boolean).map(diskSeg).join("/")}`, kind: "skillFile", source: `skill:${s._id}`, spaceId: sid }, content);
+    }
+    // tasks.md: the space's task board as its members see it (read only; plans/24).
+    if (space.kind !== "personal") {
+      let canView = true;
+      try {
+        await assertTaskCan(ctx, a.userId, space._id, "view");
+      } catch {
+        canView = false;
+      }
+      if (canView) {
+        const tasks = await ctx.db.query("tasks").withIndex("by_space", (q) => q.eq("spaceId", space._id)).collect();
+        const rows = [];
+        for (const t of tasks) rows.push({ title: t.title, status: t.status, priority: t.priority, due: t.due ?? null, assignees: await Promise.all(assigneesOf(t).map((u) => personName(u))), id: t._id as string, created: t._creationTime });
+        derived({ path: `${base}/tasks.md`, kind: "tasks", source: `tasks:space:${sid}`, spaceId: sid }, spaceTasksText(rows, Date.now()));
+      }
     }
     // memory.md: a shared space's memory (mine is me/memory.md).
     if (memory && space.kind !== "personal") {
