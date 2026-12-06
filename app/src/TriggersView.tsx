@@ -1,9 +1,10 @@
 // «المشغّلات» (plans/21 §3): what starts an agent's work in this space on its own. Each event
 // becomes a task assigned to the agent, and the agent works on it. The space's manager or the
-// admin makes them; the server checks it too (onebase/triggers.ts).
+// admin makes them; the server checks it too (onebase/triggers.ts). «وكيل لهذه المساحة» sets up an
+// agent and its trigger together from one sentence (AgentSetup below, onebase/spaceAgent.ts).
 
 import { useState } from "react";
-import { useMutation, useQuery } from "onebase/react";
+import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate } from "./lib";
 import { Icon } from "./icons";
 import { ask, tell } from "./ui";
@@ -38,10 +39,14 @@ type Row = {
   path: string | null;
 };
 type Options = {
-  agents: { userId: string; name: string; running: boolean }[];
+  agents: { userId: string; name: string; description: string; running: boolean }[];
   lists: { _id: string; title: string; columns: { key: string; name: string; type: string; options: string[] }[] }[];
   skills: { name: string; title: string }[];
+  /** «وكيل لهذه المساحة» may make a new agent: the admin only. */
+  canMakeAgent: boolean;
 };
+/** What «أنشئ» in «وكيل لهذه المساحة» returns (onebase/spaceAgent.ts create). */
+type Made = { triggerId: string; secret: string | null; made?: boolean; joined?: boolean; agentName?: string; responsible?: { name: string | null; me: boolean } | null };
 
 const hookUrl = (path: string) => `${location.origin}${path}`;
 
@@ -80,51 +85,27 @@ function SecretOnce({ path, secret, onDone }: { path: string; secret: string; on
   );
 }
 
-function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; options: Options; onMade: (r: { triggerId: string; secret: string | null }) => void; onCancel: () => void }) {
-  const create = useMutation(api.triggers.create);
-  const [event, setEvent] = useState<Event>("row.added");
-  const [agent, setAgent] = useState(options.agents[0]?.userId ?? "");
-  const [listId, setListId] = useState("");
-  const [column, setColumn] = useState("");
-  const [value, setValue] = useState("");
-  const [how, setHow] = useState<"prompt" | "skill">("prompt");
-  const [skill, setSkill] = useState(options.skills[0]?.name ?? "");
-  const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
+/** When a trigger starts: the event, and for list events a list; for a changed row a column and value. */
+type When = { event: Event; listId: string; column: string; value: string };
+const isRowEvent = (e: Event) => e === "row.added" || e === "row.changed" || e === "form.submitted";
+/** The trigger's filter as the server takes it: only what applies to the event. */
+const filterOf = (w: When) => ({
+  event: w.event,
+  listId: isRowEvent(w.event) && w.listId ? w.listId : null,
+  column: w.event === "row.changed" && w.listId && w.column ? w.column : null,
+  value: w.event === "row.changed" && w.listId && w.column && w.value ? w.value : null,
+});
+
+function WhenFields({ options, when, onChange }: { options: Options; when: When; onChange: (w: When) => void }) {
+  const { event, listId, column, value } = when;
+  const set = (p: Partial<When>) => onChange({ ...when, ...p });
   const list = options.lists.find((l) => l._id === listId);
   const col = list?.columns.find((c) => c.key === column);
-  const rowEvent = event === "row.added" || event === "row.changed" || event === "form.submitted";
-
-  if (!options.agents.length) return <p className="text-sm text-muted">{t("triggers.noAgents")}</p>;
-
-  const save = async () => {
-    setBusy(true);
-    setMsg("");
-    try {
-      const r = await create({
-        spaceId,
-        event,
-        agentUserId: agent as any,
-        listId: rowEvent && listId ? listId : null,
-        column: event === "row.changed" && column ? column : null,
-        value: event === "row.changed" && column && value ? value : null,
-        skill: how === "skill" ? skill : null,
-        prompt: how === "prompt" ? prompt : null,
-      });
-      onMade(r);
-    } catch (e) {
-      setMsg(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <div className="card space-y-3 p-4 text-sm">
+    <>
       <label className="block">
         <span className="mb-1 block font-medium">{t("triggers.when")}</span>
-        <select className="input w-full" value={event} onChange={(e) => setEvent(e.target.value as Event)}>
+        <select className="input w-full" value={event} onChange={(e) => set({ event: e.target.value as Event })}>
           {EVENTS.map((x) => (
             <option key={x} value={x}>
               {t(EVENT_KEYS[x])}
@@ -132,10 +113,10 @@ function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; o
           ))}
         </select>
       </label>
-      {rowEvent && (
+      {isRowEvent(event) && (
         <label className="block">
           <span className="mb-1 block font-medium">{t("triggers.list")}</span>
-          <select className="input w-full" value={listId} onChange={(e) => (setListId(e.target.value), setColumn(""), setValue(""))}>
+          <select className="input w-full" value={listId} onChange={(e) => set({ listId: e.target.value, column: "", value: "" })}>
             <option value="">{t("triggers.anyList")}</option>
             {options.lists.map((l) => (
               <option key={l._id} value={l._id}>
@@ -149,7 +130,7 @@ function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; o
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
             <span className="mb-1 block font-medium">{t("triggers.column")}</span>
-            <select className="input w-full" value={column} onChange={(e) => (setColumn(e.target.value), setValue(""))}>
+            <select className="input w-full" value={column} onChange={(e) => set({ column: e.target.value, value: "" })}>
               <option value="">{t("triggers.anyColumn")}</option>
               {list.columns.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -162,7 +143,7 @@ function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; o
             <label className="block">
               <span className="mb-1 block font-medium">{t("triggers.becomes")}</span>
               {col?.options.length ? (
-                <select className="input w-full" value={value} onChange={(e) => setValue(e.target.value)}>
+                <select className="input w-full" value={value} onChange={(e) => set({ value: e.target.value })}>
                   <option value="">{t("triggers.anyValue")}</option>
                   {col.options.map((o) => (
                     <option key={o} value={o}>
@@ -171,12 +152,50 @@ function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; o
                   ))}
                 </select>
               ) : (
-                <input className="input w-full" value={value} placeholder={t("triggers.anyValue")} onChange={(e) => setValue(e.target.value)} />
+                <input className="input w-full" value={value} placeholder={t("triggers.anyValue")} onChange={(e) => set({ value: e.target.value })} />
               )}
             </label>
           )}
         </div>
       )}
+    </>
+  );
+}
+
+function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; options: Options; onMade: (r: { triggerId: string; secret: string | null }) => void; onCancel: () => void }) {
+  const create = useMutation(api.triggers.create);
+  const [when, setWhen] = useState<When>({ event: "row.added", listId: "", column: "", value: "" });
+  const [agent, setAgent] = useState(options.agents[0]?.userId ?? "");
+  const [how, setHow] = useState<"prompt" | "skill">("prompt");
+  const [skill, setSkill] = useState(options.skills[0]?.name ?? "");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  if (!options.agents.length) return <p className="text-sm text-muted">{t("triggers.noAgents")}</p>;
+
+  const save = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await create({
+        spaceId,
+        ...filterOf(when),
+        agentUserId: agent as any,
+        skill: how === "skill" ? skill : null,
+        prompt: how === "prompt" ? prompt : null,
+      });
+      onMade(r);
+    } catch (e) {
+      setMsg(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card space-y-3 p-4 text-sm">
+      <WhenFields options={options} when={when} onChange={setWhen} />
       <label className="block">
         <span className="mb-1 block font-medium">{t("triggers.agent")}</span>
         <select className="input w-full" value={agent} onChange={(e) => setAgent(e.target.value)}>
@@ -224,6 +243,167 @@ function NewTrigger({ spaceId, options, onMade, onCancel }: { spaceId: string; o
   );
 }
 
+/**
+ * «وكيل لهذه المساحة»: one sentence → «صمّم» drafts the agent and its trigger (onebase/spaceAgent.ts)
+ * → the person edits both → «أنشئ» makes the agent (or reuses one of the space's), adds it to the
+ * space and makes the trigger, all at once. A manager who isn't the admin can only reuse an agent.
+ */
+function AgentSetup({ spaceId, options, onMade, onCancel }: { spaceId: string; options: Options; onMade: (r: Made) => void; onCancel: () => void }) {
+  const draftSetup = useAction(api.spaceAgent.draft);
+  const create = useMutation(api.spaceAgent.create);
+  const canNew = options.canMakeAgent;
+  const [text, setText] = useState("");
+  const [drafted, setDrafted] = useState(false);
+  const [who, setWho] = useState(""); // "new", or a member agent's user id
+  const [agent, setAgent] = useState({ name: "", description: "", instructions: "" });
+  const [when, setWhen] = useState<When>({ event: "file.added", listId: "", column: "", value: "" });
+  const [prompt, setPrompt] = useState("");
+  const [dropped, setDropped] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  if (!canNew && !options.agents.length)
+    return (
+      <div className="card space-y-3 p-4 text-sm">
+        <p className="text-muted">{t("triggers.setup.adminOnlyNone")}</p>
+        <button className="btn-ghost" onClick={onCancel}>
+          {t("common.close")}
+        </button>
+      </div>
+    );
+
+  const design = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const d = await draftSetup({ spaceId, text });
+      setAgent(d.agent);
+      setWho(d.agentUserId ?? (canNew ? "new" : ""));
+      setWhen({ event: d.trigger.event, listId: d.trigger.listId ?? "", column: d.trigger.column ?? "", value: d.trigger.value ?? "" });
+      setPrompt(d.trigger.prompt);
+      setDropped(d.dropped);
+      setDrafted(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const make = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await create({ spaceId, ...(who === "new" ? { agent } : { agentUserId: who as any }), ...filterOf(when), prompt });
+      onMade(r);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const picked = options.agents.find((a) => a.userId === who);
+  const ready = !!prompt.trim() && (who === "new" ? !!agent.name.trim() && !!agent.instructions.trim() : !!picked);
+
+  return (
+    <div className="card space-y-4 p-4 text-sm">
+      {!canNew && <p className="alert-info text-xs leading-5">{t("triggers.setup.adminOnlyReuse")}</p>}
+      <label className="block">
+        <span className="mb-1 block font-medium">{t("triggers.setup.ask")}</span>
+        <textarea className="input min-h-[70px] w-full" dir="auto" value={text} maxLength={2000} placeholder={t("triggers.setup.askHint")} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <div className="flex gap-2">
+        <button className={drafted ? "btn-secondary" : "btn-primary"} disabled={busy || !text.trim()} onClick={() => void design()}>
+          <Icon name="bot" size={16} /> {busy && !drafted ? t("triggers.setup.designing") : drafted ? t("triggers.setup.redesign") : t("triggers.setup.design")}
+        </button>
+        {!drafted && (
+          <button className="btn-ghost" onClick={onCancel}>
+            {t("common.cancel")}
+          </button>
+        )}
+      </div>
+
+      {drafted && (
+        <>
+          <fieldset className="space-y-3 border-t border-line pt-4">
+            <legend className="mb-2 font-semibold">{t("triggers.setup.agentPart")}</legend>
+            <label className="block">
+              <span className="mb-1 block font-medium">{t("triggers.agent")}</span>
+              <select className="input w-full" value={who} onChange={(e) => setWho(e.target.value)}>
+                {canNew ? <option value="new">{t("triggers.setup.newAgent")}</option> : <option value="">{t("triggers.setup.pickAgent")}</option>}
+                {options.agents.map((a) => (
+                  <option key={a.userId} value={a.userId}>
+                    {say(a.name)}
+                    {a.running ? "" : ` (${t("triggers.stopped")})`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {who === "new" ? (
+              <>
+                <label className="block">
+                  <span className="mb-1 block font-medium">{t("common.name")}</span>
+                  <input className="input w-full" value={agent.name} maxLength={80} onChange={(e) => setAgent({ ...agent, name: e.target.value })} placeholder={t("agents.namePlaceholder")} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block font-medium">{t("agents.whenUsed")}</span>
+                  <textarea className="input w-full" rows={2} dir="auto" value={agent.description} maxLength={500} onChange={(e) => setAgent({ ...agent, description: e.target.value })} placeholder={t("agents.whenUsedPlaceholder")} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block font-medium">{t("agents.instructions")}</span>
+                  <textarea className="input min-h-36 w-full leading-7" dir="auto" value={agent.instructions} maxLength={8000} onChange={(e) => setAgent({ ...agent, instructions: e.target.value })} placeholder={t("agents.instructionsPlaceholder")} />
+                </label>
+                <p className="text-xs leading-5 text-muted">{t("triggers.setup.newNote")}</p>
+              </>
+            ) : picked ? (
+              <p className="text-xs leading-5 text-muted">{picked.description || t("triggers.setup.reuseNote")}</p>
+            ) : null}
+          </fieldset>
+
+          <fieldset className="space-y-3 border-t border-line pt-4">
+            <legend className="mb-2 font-semibold">{t("triggers.setup.triggerPart")}</legend>
+            <WhenFields options={options} when={when} onChange={(w) => (setWhen(w), setDropped(false))} />
+            {dropped && <p className="alert-warning text-xs">{t("triggers.setup.dropped")}</p>}
+            <label className="block">
+              <span className="mb-1 block font-medium">{t("triggers.setup.what")}</span>
+              <textarea className="input min-h-[90px] w-full" dir="auto" value={prompt} maxLength={4000} placeholder={t("triggers.instructionsHint")} onChange={(e) => setPrompt(e.target.value)} />
+            </label>
+            <p className="text-xs leading-5 text-muted">{t("triggers.dataNote")}</p>
+          </fieldset>
+
+          {error && <p className="text-sm text-negative">{error}</p>}
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={busy || !ready} onClick={() => void make()}>
+              {t("triggers.setup.create")}
+            </button>
+            <button className="btn-ghost" onClick={onCancel}>
+              {t("common.cancel")}
+            </button>
+          </div>
+        </>
+      )}
+      {!drafted && error && <p className="text-sm text-negative">{error}</p>}
+    </div>
+  );
+}
+
+/** After «أنشئ»: the agent is a member of the space, and who approves what it writes. */
+function MadeNote({ made, onDone }: { made: Made; onDone: () => void }) {
+  const agent = say(made.agentName ?? "");
+  const line = made.responsible?.me
+    ? t("triggers.setup.doneYou", { agent })
+    : t("triggers.setup.doneOther", { agent, who: made.responsible?.name ?? t("triggers.setup.itsResponsible") });
+  return (
+    <div className="alert-info flex items-start gap-3 text-sm" role="status">
+      <p className="min-w-0 flex-1 leading-6">{line}</p>
+      <button className="btn-ghost h-7 shrink-0 px-2 text-xs" aria-label={t("common.close")} onClick={onDone}>
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  );
+}
+
 function describe(r: Row) {
   let s = t(EVENT_KEYS[r.event]);
   if (r.listTitle) s += ` · ${r.listTitle}`;
@@ -237,10 +417,17 @@ export function TriggersPanel({ spaceId }: { spaceId: string }) {
   const setEnabled = useMutation(api.triggers.setEnabled);
   const rotate = useMutation(api.triggers.rotateSecret);
   const remove = useMutation(api.triggers.remove);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"trigger" | "agent" | null>(null);
   const [shown, setShown] = useState<{ path: string; secret: string } | null>(null);
+  const [made, setMade] = useState<Made | null>(null);
   const run = (p: Promise<unknown>) => p.catch((e) => void tell(errorText(e)));
   if (rows === undefined || options === undefined) return <p className="text-sm text-muted">{t("common.loading")}</p>;
+  const start = (what: "trigger" | "agent") => (setAdding(what), setShown(null), setMade(null));
+  const onMade = (r: Made) => {
+    setAdding(null);
+    if (r.secret) setShown({ path: `/hooks/${r.triggerId}`, secret: r.secret });
+    if (r.agentName) setMade(r);
+  };
 
   return (
     <div className="max-w-[760px] space-y-4">
@@ -250,23 +437,20 @@ export function TriggersPanel({ spaceId }: { spaceId: string }) {
           <p className="mt-1 text-sm leading-6 text-muted">{t("triggers.sub")}</p>
         </div>
         {!adding && (
-          <button className="btn-primary" onClick={() => (setAdding(true), setShown(null))}>
-            <Icon name="plus" /> {t("triggers.new")}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-secondary" onClick={() => start("agent")}>
+              <Icon name="bot" /> {t("triggers.setup.open")}
+            </button>
+            <button className="btn-primary" onClick={() => start("trigger")}>
+              <Icon name="plus" /> {t("triggers.new")}
+            </button>
+          </div>
         )}
       </div>
+      {made && <MadeNote made={made} onDone={() => setMade(null)} />}
       {shown && <SecretOnce path={shown.path} secret={shown.secret} onDone={() => setShown(null)} />}
-      {adding && (
-        <NewTrigger
-          spaceId={spaceId}
-          options={options}
-          onCancel={() => setAdding(false)}
-          onMade={(r) => {
-            setAdding(false);
-            if (r.secret) setShown({ path: `/hooks/${r.triggerId}`, secret: r.secret });
-          }}
-        />
-      )}
+      {adding === "trigger" && <NewTrigger spaceId={spaceId} options={options} onCancel={() => setAdding(null)} onMade={onMade} />}
+      {adding === "agent" && <AgentSetup spaceId={spaceId} options={options} onCancel={() => setAdding(null)} onMade={onMade} />}
       {rows.length === 0 && !adding && <p className="text-sm text-muted">{t("triggers.empty")}</p>}
       <ul className="space-y-2">
         {rows.map((r) => (

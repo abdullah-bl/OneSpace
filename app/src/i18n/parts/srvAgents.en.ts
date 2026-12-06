@@ -170,6 +170,12 @@ export const srvAgentsEn = {
   "srv.triggers.noColumn": "The column isn't in the list",
   "srv.triggers.noSecret": "This trigger has no secret",
 
+  // "Agent for this space" (spaceAgent.ts)
+  "srv.spaceAgent.describe": "Write what should happen, and when",
+  "srv.spaceAgent.failed": "Couldn't prepare the draft, try again",
+  "srv.spaceAgent.badEvent": "It isn't clear when the work should start. Say it, for example: when a file is added, or when a row is added to a list",
+  "srv.spaceAgent.adminMakes": "Only the admin can make a new agent. Choose an agent already in this space",
+
   // A member agent's lasting work (lasting.ts): the ask_person and wait_until lines on the card
   "srv.lasting.asked": "Asked {name}",
   "srv.lasting.waitingEvent": "Waiting for an event",

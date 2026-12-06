@@ -115,16 +115,25 @@ export const addMember = mutation({
   args: { spaceId: v.id("spaces"), userId: v.id("users"), role: memberRole },
   handler: async (ctx, { spaceId, userId, role }) => {
     const { me } = await requireSharedManage(ctx, spaceId);
-    const who = await actorFor(ctx, userId);
-    if (!who) throw new OneBaseError(keyed(msg("srv.spaces.inactive")));
-    // plans/21: an agent joins as a member or a reader, never as a manager.
-    if (role === "manager" && isAgentUser(who.user)) throw new OneBaseError(AGENT_NOT_MANAGER());
-    const existing = await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", spaceId).eq("userId", userId)).unique();
-    if (existing) throw new OneBaseError(keyed(msg("srv.spaces.alreadyMember")));
-    await ctx.db.insert("spaceMembers", { spaceId, userId, role, addedBy: me.userId, addedAt: Date.now() });
-    await writeAudit(ctx, { userId: me.userId, action: "member.add", resourceType: "user", resourceId: userId, spaceId, detail: { role } });
+    await addSpaceMember(ctx, me.userId, spaceId, userId, role);
   },
 });
+
+/**
+ * Adds an active workspace member to a space; the caller has checked that `by` manages it. An agent
+ * joins as a member or a reader, never as a manager. Audited as member.add. Shared with a space's
+ * «وكيل لهذه المساحة» (spaceAgent.ts).
+ */
+export async function addSpaceMember(ctx: MutationCtx, by: Id<"users">, spaceId: Id<"spaces">, userId: Id<"users">, role: "manager" | "member" | "reader") {
+  const who = await actorFor(ctx, userId);
+  if (!who) throw new OneBaseError(keyed(msg("srv.spaces.inactive")));
+  // plans/21: an agent joins as a member or a reader, never as a manager.
+  if (role === "manager" && isAgentUser(who.user)) throw new OneBaseError(AGENT_NOT_MANAGER());
+  const existing = await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", spaceId).eq("userId", userId)).unique();
+  if (existing) throw new OneBaseError(keyed(msg("srv.spaces.alreadyMember")));
+  await ctx.db.insert("spaceMembers", { spaceId, userId, role, addedBy: by, addedAt: Date.now() });
+  await writeAudit(ctx, { userId: by, action: "member.add", resourceType: "user", resourceId: userId, spaceId, detail: { role } });
+}
 
 export const setMemberRole = mutation({
   args: { spaceId: v.id("spaces"), userId: v.id("users"), role: memberRole },

@@ -169,6 +169,12 @@ export const srvAgentsAr = {
   "srv.triggers.noColumn": "العمود غير موجود في القائمة",
   "srv.triggers.noSecret": "لهذا المشغّل لا يوجد رمز سري",
 
+  // «وكيل لهذه المساحة» (spaceAgent.ts)
+  "srv.spaceAgent.describe": "اكتب ما تريد أن يحدث، ومتى",
+  "srv.spaceAgent.failed": "تعذّر تجهيز المسودة، حاول مرة أخرى",
+  "srv.spaceAgent.badEvent": "لم يتضح متى يبدأ العمل. اذكر ذلك، مثل: حين يُضاف ملف، أو حين يُضاف صف إلى قائمة",
+  "srv.spaceAgent.adminMakes": "مدير النظام وحده ينشئ وكيلاً جديداً. اختر وكيلاً موجوداً في هذه المساحة",
+
   // A member agent's lasting work (lasting.ts): the ask_person and wait_until lines on the card
   "srv.lasting.asked": "سأل {name}",
   "srv.lasting.waitingEvent": "ينتظر حدثاً",
