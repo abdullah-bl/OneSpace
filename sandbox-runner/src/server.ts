@@ -1,14 +1,16 @@
 // sandbox-runner: a small local HTTP service and the only process with Docker access.
 // OneBase calls it with a shared secret; it never sees the database, only the files sent per run.
 //
-//   GET  /health  → { ok, docker, image, runtime, runtimeError?, requireGvisor, gvisor, runner, imageVersion, features, checks }
+//   GET  /health  → { ok, docker, image, runtime, runtimeError?, requireGvisor, gvisor, runner, imageVersion, features, checks,
+//                     warm: { wanted, ready, starting, error?, failures? } }
 //                   (no secret needed, no details leaked)
 //   POST /run     → RunResult                                 (Authorization: Bearer $SANDBOX_SECRET)
 //        body: { code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb }, bridge? }
 //   POST   /sessions/:key/run → SessionRunResult (RunResult + session: "new"|"continued", …)   (secret)
 //        body: as /run; a file the session already has may be sent as { name, sha256 } (sessions.ts)
 //   DELETE /sessions/:key     → { ended }                                                       (secret)
-//   GET    /sessions          → { sessions: [{ key, ageMs, idleMs, busy, runs, memoryBytes, memoryLimitBytes }], max } (secret)
+//   GET    /sessions          → { sessions: [{ key, ageMs, idleMs, busy, runs, memoryBytes, memoryLimitBytes }], max,
+//                                  warm: { wanted, ready, starting, … } } (secret; warm containers are not sessions)
 
 import { timingSafeEqual } from "node:crypto";
 import { loadConfig, type Config } from "./config";
@@ -85,6 +87,8 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
   // A session's runs share the same limit on containers running code at once.
   const sessions = new Sessions(cfg, limit);
   sessions.resetFolder();
+  // plans/23 step 6: session containers started ahead (SANDBOX_WARM), in the background.
+  sessions.fillPool();
   const maxBody = Math.ceil(cfg.maxInputMb * 1024 * 1024 * 1.4) + 2 * 1024 * 1024;
   const failure = (e: unknown) => {
     if (e instanceof BadRequest) return json({ error: e.message }, 400);
@@ -132,6 +136,8 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
           features: info?.features ?? [],
           // Whether the image runs entry.py's isolation check (a run on an image without it is refused).
           checks: !!info?.features.includes("checks"),
+          // The warm pool: how many wanted (SANDBOX_WARM), ready and starting; an error while it backs off.
+          warm: sessions.poolStatus(),
         });
       }
       if (url.pathname === "/run" && req.method === "POST") {
@@ -150,7 +156,7 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
       }
       if (url.pathname === "/sessions" && req.method === "GET") {
         if (!authorized(req, cfg.secret)) return json({ error: "unauthorized" }, 401);
-        return json({ sessions: await sessions.list(), max: cfg.sessions.max });
+        return json({ sessions: await sessions.list(), max: cfg.sessions.max, warm: sessions.poolStatus() });
       }
       const m = /^\/sessions\/([^/]+)(\/run)?$/.exec(url.pathname);
       if (m && ((m[2] && req.method === "POST") || (!m[2] && req.method === "DELETE"))) {

@@ -58,6 +58,9 @@ services:
       SANDBOX_MAX_SESSIONS: ${SANDBOX_MAX_SESSIONS:-8}
       SANDBOX_SESSION_IDLE_MS: ${SANDBOX_SESSION_IDLE_MS:-1200000}
       SANDBOX_SESSION_MAX_AGE_MS: ${SANDBOX_SESSION_MAX_AGE_MS:-7200000}
+      # Session containers started ahead (no files, no owner) so a chat's first run skips the start.
+      # They count toward SANDBOX_MAX_SESSIONS. 0 turns it off.
+      SANDBOX_WARM: ${SANDBOX_WARM:-2}
       # Run inputs are written here and bind-mounted into each run's container by the host's
       # Docker, so the path must be the same inside this container and on the host.
       SANDBOX_WORKDIR: /var/lib/onespace-sandbox
