@@ -489,6 +489,29 @@ async function setStatusAs(ctx: MutationCtx, me: Actor, { taskId, status }: { ta
   }
 }
 
+/**
+ * plans/21 §4: a member agent's turn on a task assigned to it ended and the task waits for nothing
+ * (no ask_person, no wait_until): the task goes to «للمراجعة» and its managers are told, as
+ * startOnTask moved it to «قيد التنفيذ» when the agent began. The platform does this, not a tool
+ * call: it carries no words from the model, so it needs no approval, also when the work started
+ * from outside content. Without it a finished task stayed «قيد التنفيذ» until a person approved a
+ * card that only changed its status, and was flagged stuck a day later.
+ */
+export async function handBackAgentTask(ctx: MutationCtx, agentUserId: Id<"users">, threadId: string): Promise<boolean> {
+  const meta = await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", threadId)).unique();
+  const taskId = meta?.agentWork && meta.taskId ? ctx.db.normalizeId("tasks", meta.taskId) : null;
+  const task = taskId ? await ctx.db.get(taskId) : null;
+  if (!task || task.status !== "inProgress" || task.waiting || !assigneesOf(task).includes(agentUserId)) return false;
+  const me = await actorFor(ctx, agentUserId);
+  if (!me) return false;
+  try {
+    await setStatusAs(ctx, me, { taskId: task._id, status: "review" });
+  } catch {
+    return false; // no longer a member who can move it: the task stays as it is
+  }
+  return true;
+}
+
 async function requireAttach(ctx: MutationCtx, me: Actor, taskId: string) {
   const access = await taskAccess(ctx, me, taskId);
   if (!access.isAssignee && !access.canManage) throw new Denied();

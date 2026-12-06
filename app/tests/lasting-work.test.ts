@@ -274,6 +274,13 @@ describe("«التشغيل» and stuck work", () => {
     const taskId = await assign(S.userId, "مهمة متوقفة STUCKTASK-1");
     await turnWith("STUCKTASK-1", "STUCKAGENT");
     await until(async () => (await turnsDone(S.userId)) >= 1, "the turn finished");
+    // The agent's turn ended with nothing to wait for: the task went to its managers for review
+    // by itself (no card), and a task in review is never stuck.
+    await until(async () => (await task(taskId)).status === "review", "the task handed back for review");
+    must(await s.adminRun("lasting:stuckTick", { now: Date.now() + 25 * 3_600_000 }));
+    expect((await task(taskId)).stuck).toBe(false);
+    // Its manager returns it; nobody works on it again.
+    must(await m("tasks:setStatus", { taskId, status: "inProgress" }, "mgr"));
     // Not yet stuck now; a day and an hour later, it is.
     must(await s.adminRun("lasting:stuckTick", {}));
     expect((await task(taskId)).stuck).toBe(false);
