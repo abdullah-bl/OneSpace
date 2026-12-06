@@ -221,7 +221,7 @@ const MODEL_TEXT_LEFT: Record<string, number> = {
   "admin.ts": 4, "agentDrafts.ts": 6, "agentMembers.ts": 6, "agents.ts": 14, "analysis.ts": 6, "apps.ts": 59,
   "artifacts.ts": 26, "auth.config.ts": 1, "chat.ts": 122, "connectorAuth.ts": 6, "dataSources.ts": 32,
   "decisions.ts": 16, "delegations.ts": 29, "documents.ts": 2, "documentsHttp.ts": 5, "http.ts": 4,
-  "lasting.ts": 25, "lib/appFiles.ts": 18, "lib/appHandler.ts": 8, "lib/browserTest.ts": 6,
+  "lasting.ts": 25, "lib/appBundle.ts": 2, "lib/appFiles.ts": 16, "lib/appHandler.ts": 8, "lib/browserTest.ts": 6,
   "lib/chunk.ts": 2, "lib/connectorTools.ts": 20, "lib/delegationRules.ts": 2, "lib/docxTemplate.ts": 5,
   "lib/extract.ts": 5, "lib/inputLimit.ts": 1, "lib/levels.ts": 1, "lib/oauth.ts": 1,
   "lib/sandboxClient.ts": 3, "lib/skillImport.ts": 2, "lib/sourceQuery.ts": 6, "lib/tabular.ts": 14,

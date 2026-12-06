@@ -6,12 +6,12 @@
 // React (escaped). Each save of an edit is a new version; every output downloads as Word / PDF /
 // PowerPoint (rendered by the server's sandbox), tables also as CSV / XLSX.
 
-import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { marked } from "marked";
 import { useAction, useMutation, useQuery } from "onebase/react";
 import { api, errorText, formatDate, type SpaceInfo } from "./lib";
 import { joinList, say, t, tn, type Key } from "./i18n";
-import { frameAttributes } from "./sandbox";
+import { appFrameAttributes, frameAttributes } from "./sandbox";
 import { PublishBox } from "./PublishView";
 import { SlidesView } from "./SlidesView";
 import { Icon, type IconName } from "./icons";
@@ -130,9 +130,13 @@ function AppView({ artifactId, version, content, canTest, onAskEdit }: { artifac
   );
 }
 
-export function SandboxedFrame({ html, title, className = "h-[60vh]" }: { html: string; title: string; className?: string }) {
-  const attrs = useMemo(() => frameAttributes(html), [html]);
-  return <iframe title={title} className={`w-full bg-white ${className}`} {...attrs} />;
+/**
+ * Generated HTML in the sandboxed frame. `app`: an app's own document (src/sandbox.ts appFrameAttributes),
+ * whose scripts run by hash with no network; `frameRef` lets the caller answer the app's requests.
+ */
+export function SandboxedFrame({ html, title, className = "h-[60vh]", app, frameRef }: { html: string; title: string; className?: string; app?: { hashes: string[] }; frameRef?: Ref<HTMLIFrameElement> }) {
+  const attrs = useMemo(() => (app ? appFrameAttributes(html, app.hashes) : frameAttributes(html)), [html, app]);
+  return <iframe ref={frameRef} title={title} className={`w-full bg-white ${className}`} {...attrs} />;
 }
 
 /**

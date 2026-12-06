@@ -11,12 +11,14 @@
 import { ConnectorSwitches, NeedsAccountBar } from "./ConnectedAccounts";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAction, useMutation, useQuery } from "onebase/react";
-import { ArtifactDock, GoneChip, OutputChip, OutputGone, OutputPreview } from "./ArtifactPanel";
+import { ArtifactDock, GoneChip, OutputChip, OutputGone, OutputPreview, SandboxedFrame } from "./ArtifactPanel";
+import { bundleHtml, isPrivate, type PageConfig } from "../onebase/lib/appBundle";
+import { scriptHash } from "./sandbox";
 import { leaveUnsaved } from "./unsaved";
 import { Menu, Popover, PopoverItem, ask, askText, tell } from "./ui";
 import { openSkillDraft } from "./SkillsView";
 import { Icon, type IconName } from "./icons";
-import { api, errorText, uploadBytes, type SpaceInfo } from "./lib";
+import { api, errorText, formatSize, uploadBytes, type SpaceInfo } from "./lib";
 import { getLang, joinList, locale, say, t, t as tr, tn, toolLabel, tx, type Key } from "./i18n";
 import { arabic, type Msg as Said } from "./i18n/msg";
 import { CITE_CHECK, renderAnswer } from "./markdown";
@@ -1487,6 +1489,196 @@ function ActionArgs({ args, skip = [], labels }: { args: any; skip?: string[]; l
   );
 }
 
+/**
+ * What an app or list action makes, as the person will see it (people read neither JSON nor code):
+ * a proposed app running in the sandboxed frame with its files, a list's columns and rows as a table.
+ */
+function ProposalPreview({ p }: { p: Proposal }) {
+  const a = p.args ?? {};
+  if (p.tool === "write_app") return <AppProposalPreview args={a} />;
+  if (p.tool === "create_list") {
+    const columns = (Array.isArray(a.columns) ? a.columns : []).filter((c: any) => c && typeof c.name === "string" && c.name) as ListCol[];
+    if (!columns.length) return null;
+    const rows = rowObjects(a.rows);
+    return (
+      <div className="mt-3 space-y-1">
+        <p className="text-xs text-muted">{t("prop.listPreview")}</p>
+        <RowsTable columns={columns} rows={rows} />
+        {!rows.length && <p className="text-xs text-faint">{t("prop.listNoRows")}</p>}
+      </div>
+    );
+  }
+  if (p.tool === "update_list") {
+    const types = new Map<string, string>((Array.isArray(a.addColumns) ? a.addColumns : []).filter((c: any) => c && typeof c.name === "string").map((c: any) => [c.name, String(c.type ?? "")]));
+    const added = rowObjects(a.add);
+    const changed = rowObjects((Array.isArray(a.update) ? a.update : []).map((u: any) => u?.cells));
+    if (!added.length && !changed.length) return null;
+    return (
+      <div className="mt-3 space-y-3">
+        {added.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-xs text-muted">{t("prop.rowsAdded")}</p>
+            <RowsTable columns={columnsOf(added, types)} rows={added} />
+          </div>
+        )}
+        {changed.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-xs text-muted">{t("prop.rowsChanged")}</p>
+            <RowsTable columns={columnsOf(changed, types)} rows={changed} />
+          </div>
+        )}
+      </div>
+    );
+  }
+  return null;
+}
+
+type ListCol = { name: string; type?: string };
+const LIST_TYPES = new Set(["text", "number", "date", "status", "select", "person", "check"]);
+const PREVIEW_ROWS = 20;
+const rowObjects = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
+/** The columns rows fill, in the order they first appear. */
+const columnsOf = (rows: Record<string, unknown>[], types: Map<string, string>): ListCol[] => [...new Set(rows.flatMap((r) => Object.keys(r)))].map((name) => ({ name, type: types.get(name) }));
+function cellText(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "boolean") return v ? "✓" : "—";
+  if (Array.isArray(v)) return joinList(v.map(String));
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+/** Rows as a small table (React escapes every cell); the first rows only, with how many there are. */
+function RowsTable({ columns, rows }: { columns: ListCol[]; rows: Record<string, unknown>[] }) {
+  const shown = rows.slice(0, PREVIEW_ROWS);
+  return (
+    <div>
+      <div className="max-h-72 overflow-auto rounded-md border border-rule">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 bg-raised text-muted">
+            <tr>
+              {columns.map((c) => (
+                <th key={c.name} className="whitespace-nowrap px-2 py-1.5 text-start font-medium" dir="auto">
+                  {c.name}
+                  {c.type && LIST_TYPES.has(c.type) && c.type !== "check" && <span className="ms-1.5 text-[10px] font-normal text-faint">{t(`list.type.${c.type}` as Key)}</span>}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {shown.length > 0 && (
+            <tbody className="divide-y divide-rule">
+              {shown.map((r, i) => (
+                <tr key={i}>
+                  {columns.map((c) => (
+                    <td key={c.name} className="px-2 py-1 align-top text-ink" dir="auto">
+                      {cellText(r[c.name])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          )}
+        </table>
+      </div>
+      {rows.length > shown.length && <p className="mt-1 text-xs text-faint">{t("prop.listShowing", { shown: shown.length, rows: tn("count.rows", rows.length) })}</p>}
+    </div>
+  );
+}
+
+/**
+ * A proposed app (write_app): when it carries index.html, the page running as it will be published
+ * (onebase/lib/appBundle.ts builds it the same way; a new version adds its changes to the current
+ * files), in the sandboxed frame with no network. Its calls for data are answered here: nothing is
+ * read or saved in a preview. Then the files it writes, with their sizes.
+ */
+function AppProposalPreview({ args }: { args: any }) {
+  const changes = (args?.files && typeof args.files === "object" ? args.files : {}) as Record<string, string | null>;
+  const entries = Object.entries(changes);
+  const hasIndex = typeof changes["index.html"] === "string";
+  const appId = typeof args?.appId === "string" && args.appId ? args.appId : null;
+  const openArtifact = useMutation(api.artifacts.open);
+  const [base, setBase] = useState<Record<string, string> | null>(hasIndex && appId ? null : {});
+  useEffect(() => {
+    if (!hasIndex || !appId) return;
+    let live = true;
+    const keep = (files: unknown) => live && setBase(files && typeof files === "object" ? (files as Record<string, string>) : {});
+    openArtifact({ artifactId: appId as any }).then(
+      (r: any) => {
+        try {
+          keep(JSON.parse(r?.content ?? "").files);
+        } catch {
+          keep({});
+        }
+      },
+      () => keep({}),
+    );
+    return () => {
+      live = false;
+    };
+  }, [hasIndex, appId]);
+  const page = useMemo(() => {
+    if (!hasIndex || !base) return null;
+    const files: Record<string, string> = { ...base };
+    for (const [path, c] of entries) {
+      if (c === null) delete files[path];
+      else if (typeof c === "string") files[path] = c;
+    }
+    const lists: PageConfig["lists"] = {};
+    for (const [alias, g] of Object.entries((args?.data && typeof args.data === "object" ? args.data : {}) as Record<string, any>)) lists[alias] = { write: g?.write ?? "none", read: g?.read ?? "none", columns: [] };
+    const u = args?.uses && typeof args.uses === "object" ? args.uses : {};
+    const can = { ask: u.ask === "signedIn" || u.ask === "anyone", connect: (Array.isArray(u.connect) ? u.connect : []).map((id: unknown) => ({ id: String(id), name: String(id) })), store: u.store === true, upload: u.upload === true };
+    return bundleHtml(files, { visitor: { signedIn: true, name: null }, lists, can, test: true }, { title: String(args?.title ?? ""), footer: null });
+  }, [hasIndex, base, args]);
+  // The frame's policy lets run exactly the page's scripts, by hash (computed here, as the server does).
+  const [ready, setReady] = useState<{ html: string; app: { hashes: string[] } } | null>(null);
+  useEffect(() => {
+    if (!page) return;
+    let live = true;
+    void Promise.all(page.scripts.map(scriptHash)).then((hashes) => live && setReady({ html: page.html, app: { hashes } }));
+    return () => {
+      live = false;
+    };
+  }, [page]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const answer = (e: MessageEvent) => {
+      const w = frame.current?.contentWindow;
+      const m = e.data;
+      if (!w || e.source !== w || !m || m.os !== 1 || typeof m.id !== "number") return;
+      w.postMessage({ os: 1, id: m.id, ok: false, error: t("prop.appPreviewNoData") }, "*");
+    };
+    window.addEventListener("message", answer);
+    return () => window.removeEventListener("message", answer);
+  }, []);
+  if (!entries.length) return null;
+  return (
+    <div className="mt-3 space-y-2">
+      {hasIndex && (
+        <div className="space-y-1">
+          <p className="text-xs text-muted">{t("prop.appPreview")}</p>
+          <div className="overflow-hidden rounded-md border border-rule">
+            {ready ? <SandboxedFrame frameRef={frame} title={t("prop.appPreview")} html={ready.html} app={ready.app} className="h-96" /> : <div className="h-96 animate-pulse bg-sunken" />}
+          </div>
+          <p className="text-xs text-faint">{t("prop.appPreviewNote")}</p>
+        </div>
+      )}
+      <div className="space-y-1">
+        <p className="text-xs text-muted">{t("artifact.appFiles")}</p>
+        <ul className="divide-y divide-rule rounded-md border border-rule text-xs">
+          {entries.map(([path, c]) => (
+            <li key={path} className="flex items-center gap-2 px-2 py-1">
+              <bdi dir="ltr" className="min-w-0 flex-1 truncate font-mono">
+                {path}
+              </bdi>
+              {isPrivate(path) && <span className="shrink-0 text-[10px] text-warning">{t("artifact.serverOnly")}</span>}
+              <span className="num shrink-0 text-faint">{c === null ? t("prop.fileRemoved") : formatSize(new TextEncoder().encode(String(c)).length)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 /** «ينتهي بعد 23 ساعة»: the full date stays in the tooltip. */
 function expiresIn(at: number) {
   const m = Math.max(0, Math.round((at - Date.now()) / 60_000));
@@ -1557,6 +1749,7 @@ function ProposalCard({ p, onOpenArtifact }: { p: Proposal; onOpenArtifact: (id:
       </div>
       {open && (
         <div className="px-3 pb-1">
+          <ProposalPreview p={p} />
           <ActionArgs args={p.args} skip={view?.shown} labels={view?.labels} />
         </div>
       )}
@@ -1762,6 +1955,7 @@ function DoneRow({ items, single, busy, onUndo, onOpenArtifact }: { items: Propo
                     {l}
                   </p>
                 ))}
+              <ProposalPreview p={x} />
               <ActionArgs args={x.args} skip={view?.shown} labels={view?.labels} />
               {x.result && (
                 <details className="mt-2 text-xs text-muted">
