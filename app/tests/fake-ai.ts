@@ -134,7 +134,26 @@ export function startFakeAI(dims = 64): FakeAI {
         let text: string;
         let toolCalls: { name: string; args: string }[] = [];
         if (messages.some((m) => Array.isArray(m.content) && m.content.some((p: any) => p.type === "image_url"))) text = OCR_TEXT;
-        else if (body.response_format && JSON.stringify(body.response_format).includes('"allowedTools"'))
+        else if (body.response_format && JSON.stringify(body.response_format).includes('"reuse"')) {
+          // «وكيل لهذه المساحة» (spaceAgent.ts): a file.added trigger and a new agent, unless the
+          // request says otherwise: REUSE-AGENT picks the first agent listed; ROW-CHANGED a change in
+          // the first list (its first column, value "مكتمل"); GHOST-LIST a list the space lacks;
+          // BAD-EVENT an event that doesn't exist.
+          const asked = contentText(messages.at(-1)?.content);
+          const firstList = /^- «(.+?)»: ([^\n،(]+)/m.exec(asked);
+          const row = /ROW-CHANGED|GHOST-LIST/.test(asked);
+          text = JSON.stringify({
+            event: /BAD-EVENT/.test(asked) ? "row.deleted" : row ? "row.changed" : "file.added",
+            list: /GHOST-LIST/.test(asked) ? "قائمة لا وجود لها" : row ? (firstList?.[1] ?? "") : "",
+            column: row ? (firstList?.[2]?.trim() ?? "") : "",
+            value: row ? "مكتمل" : "",
+            prompt: "لخّص ما وصل واستخرج منه المهام SETUPPROMPT-1",
+            reuse: /REUSE-AGENT/.test(asked) && /^1\. /m.test(asked) ? 1 : 0,
+            name: "ملخّص الملفات",
+            description: "حين يُضاف ملف إلى المساحة SETUPDRAFT-1",
+            instructions: "أنت تلخّص كل ملف جديد وتستخرج منه المهام. SETUPAGENT-1",
+          });
+        } else if (body.response_format && JSON.stringify(body.response_format).includes('"allowedTools"'))
           // AI-drafted agent (agentDrafts.ts): one unknown tool, to check it is dropped.
           text = JSON.stringify({ name: "وكيل العقود", description: "يراجع العقود DRAFTAGENT-1", instructions: "أنت تراجع العقود وتذكر المادة.", allowedTools: ["read_file", "search_documents", "run_shell"], dataScope: "member", grounding: "documents", maxSteps: 3 });
         else if (body.response_format && JSON.stringify(body.response_format).includes('"instructions"'))

@@ -234,19 +234,34 @@ export const makeMember = mutation({
   },
 });
 
+/**
+ * A new member agent: published at once (version 1) and given its member account, answerable to
+ * `responsibleId`. Admin only. Audited as agent.create and agent.member. Shared by createMember
+ * below and a space's «وكيل لهذه المساحة» (spaceAgent.ts).
+ */
+export async function createMemberAgent(
+  ctx: MutationCtx,
+  me: Actor,
+  a: { name: string; description?: string; instructions: string },
+  responsibleId: Id<"users">,
+): Promise<{ agentId: Id<"agents">; userId: Id<"users"> }> {
+  if (me.role !== "admin" || isAgentUser(me.user)) throw new OneBaseError(keyed(msg("refuse.adminOnly")));
+  await requirePerson(ctx, responsibleId);
+  const cfg = await normalizeConfig(ctx, me.workspace._id, { ...AGENT_DEFAULTS, name: a.name, description: a.description ?? "", instructions: a.instructions });
+  const now = Date.now();
+  const agentId = await ctx.db.insert("agents", { live: cfg, version: 1, enabled: true, isDefault: false, testQuestions: [], createdBy: me.userId, createdAt: now, updatedAt: now });
+  await ctx.db.insert("agentVersions", { agentId, version: 1, config: cfg, publishedBy: me.userId, publishedAt: now });
+  await writeAudit(ctx, { userId: me.userId, action: "agent.create", resourceType: "agent", resourceId: agentId, detail: { name: cfg.name, version: 1, tools: "all", dataScope: cfg.dataScope, member: true } });
+  const userId = await attachMember(ctx, me, (await ctx.db.get(agentId))!, responsibleId);
+  return { agentId, userId };
+}
+
 /** A new member agent: published at once and given its member account. Admin only. */
 export const createMember = mutation({
   args: { name: v.string(), description: v.optional(v.string()), instructions: v.string(), responsibleId: v.id("users") },
   handler: async (ctx, { name, description, instructions, responsibleId }) => {
     const me = await requireAdmin(ctx);
-    await requirePerson(ctx, responsibleId);
-    const cfg = await normalizeConfig(ctx, me.workspace._id, { ...AGENT_DEFAULTS, name, description: description ?? "", instructions });
-    const now = Date.now();
-    const agentId = await ctx.db.insert("agents", { live: cfg, version: 1, enabled: true, isDefault: false, testQuestions: [], createdBy: me.userId, createdAt: now, updatedAt: now });
-    await ctx.db.insert("agentVersions", { agentId, version: 1, config: cfg, publishedBy: me.userId, publishedAt: now });
-    await writeAudit(ctx, { userId: me.userId, action: "agent.create", resourceType: "agent", resourceId: agentId, detail: { name: cfg.name, version: 1, tools: "all", dataScope: cfg.dataScope, member: true } });
-    await attachMember(ctx, me, (await ctx.db.get(agentId))!, responsibleId);
-    return agentId;
+    return (await createMemberAgent(ctx, me, { name, description, instructions }, responsibleId)).agentId;
   },
 });
 

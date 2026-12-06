@@ -317,7 +317,8 @@ async function mayManage(ctx: Ctx, me: Actor, space: Doc<"spaces">) {
   return me.role === "admin" || roleAllows(await currentSpaceRole(ctx, me.userId, space), "manage");
 }
 
-async function managedSpace(ctx: Ctx, me: Actor, spaceId: string) {
+/** A shared space of my workspace that I manage (or I'm the admin), or Denied. */
+export async function managedSpace(ctx: Ctx, me: Actor, spaceId: string) {
   const id = ctx.db.normalizeId("spaces", spaceId);
   const space = id ? await ctx.db.get(id) : null;
   if (!space || space.kind !== "shared" || space.workspaceId !== me.workspace._id || !(await mayManage(ctx, me, space))) throw new Denied();
@@ -339,16 +340,25 @@ async function spaceSkill(ctx: Ctx, spaceId: Id<"spaces">, name: string) {
     .first();
 }
 
-/** Member agents of the space who can work in it (member role). */
-async function spaceAgents(ctx: Ctx, space: Doc<"spaces">) {
-  const out: { userId: Id<"users">; name: string; running: boolean }[] = [];
+/** Member agents of the space who can work in it (member role), with their "when to use" line. */
+export async function spaceAgents(ctx: Ctx, space: Doc<"spaces">) {
+  const out: { userId: Id<"users">; name: string; description: string; running: boolean }[] = [];
   for (const m of await ctx.db.query("spaceMembers").withIndex("by_space_user", (q) => q.eq("spaceId", space._id)).collect()) {
     const u = await ctx.db.get(m.userId);
     if (!isAgentUser(u) || !roleAllows(m.role, "write")) continue;
     const a = await memberAgentOf(ctx, m.userId);
-    if (a) out.push({ userId: m.userId, name: a.live?.name ?? u?.name ?? keyed(msg("agentAct.anAgent")), running: a.enabled });
+    if (a) out.push({ userId: m.userId, name: a.live?.name ?? u?.name ?? keyed(msg("agentAct.anAgent")), description: a.live?.description ?? "", running: a.enabled });
   }
   return out;
+}
+
+/** The space's lists with their columns, as a new trigger (or its AI draft) may point at them. */
+export async function spaceLists(ctx: Ctx, spaceId: Id<"spaces">) {
+  return (await ctx.db.query("lists").withIndex("by_space", (q) => q.eq("spaceId", spaceId)).collect()).map((l) => ({
+    _id: l._id,
+    title: l.title,
+    columns: l.columns.map((c) => ({ key: c.key, name: c.name, type: c.type, options: c.options ?? [] })),
+  }));
 }
 
 /** The space's triggers, for its manager or the admin. */
@@ -393,75 +403,86 @@ export const options = query({
   handler: async (ctx, { spaceId }) => {
     const me = await requireActive(ctx);
     const space = await managedSpace(ctx, me, spaceId);
-    const lists = (await ctx.db.query("lists").withIndex("by_space", (q) => q.eq("spaceId", space._id)).collect()).map((l) => ({
-      _id: l._id,
-      title: l.title,
-      columns: l.columns.map((c) => ({ key: c.key, name: c.name, type: c.type, options: c.options ?? [] })),
-    }));
     const skills = (await ctx.db.query("skills").withIndex("by_space", (q) => q.eq("spaceId", space._id).eq("state", "active")).collect()).map((s) => ({ name: s.name, title: s.title }));
-    return { agents: await spaceAgents(ctx, space), lists, skills };
+    // canMakeAgent: «وكيل لهذه المساحة» may make a new agent (admin only, like agentMembers.createMember).
+    return { agents: await spaceAgents(ctx, space), lists: await spaceLists(ctx, space._id), skills, canMakeAgent: me.role === "admin" };
   },
 });
 
+/** A new trigger's fields; `create` below and spaceAgent.create take them. */
+export const triggerFields = {
+  event: eventV,
+  listId: v.optional(v.union(v.string(), v.null())),
+  column: v.optional(v.union(v.string(), v.null())),
+  value: v.optional(v.union(v.string(), v.null())),
+  skill: v.optional(v.union(v.string(), v.null())),
+  prompt: v.optional(v.union(v.string(), v.null())),
+};
+
 export const create = mutation({
-  args: {
-    spaceId: v.string(),
-    event: eventV,
-    agentUserId: v.id("users"),
-    listId: v.optional(v.union(v.string(), v.null())),
-    column: v.optional(v.union(v.string(), v.null())),
-    value: v.optional(v.union(v.string(), v.null())),
-    skill: v.optional(v.union(v.string(), v.null())),
-    prompt: v.optional(v.union(v.string(), v.null())),
-  },
+  args: { spaceId: v.string(), agentUserId: v.id("users"), ...triggerFields },
   handler: async (ctx, a): Promise<{ triggerId: Id<"triggers">; secret: string | null }> => {
     const me = await requireActive(ctx);
     const space = await managedSpace(ctx, me, a.spaceId);
-    const count = (await ctx.db.query("triggers").withIndex("by_space", (q) => q.eq("spaceId", space._id)).collect()).length;
-    if (count >= MAX_PER_SPACE) throw new OneBaseError(keyed(msg("srv.triggers.maxPerSpace", { n: MAX_PER_SPACE })));
-    // The agent: a member agent of this space that can write in it.
-    if (!(await spaceAgents(ctx, space)).some((x) => x.userId === a.agentUserId)) throw new OneBaseError(keyed(msg("srv.triggers.pickAgent")));
-    const prompt = a.prompt?.trim() || undefined;
-    if (prompt && prompt.length > MAX_PROMPT) throw new OneBaseError(keyed(msg("srv.schedules.promptLong")));
-    const skillName = a.skill?.trim().replace(/^\//, "") || undefined;
-    if (skillName && !(await spaceSkill(ctx, space._id, skillName))) throw new OneBaseError(keyed(msg("srv.triggers.noSkill", { name: skillName })));
-    if (!prompt && !skillName) throw new OneBaseError(keyed(msg("srv.triggers.writePrompt")));
-    // The filter: a list of this space; a column of that list.
-    const filter: Doc<"triggers">["filter"] = {};
-    const rowEvent = a.event === "row.added" || a.event === "row.changed" || a.event === "form.submitted";
-    if (rowEvent && a.listId) {
-      const lid = ctx.db.normalizeId("lists", a.listId);
-      const list = lid ? await ctx.db.get(lid) : null;
-      if (!list || list.spaceId !== space._id) throw new OneBaseError(keyed(msg("srv.triggers.listElsewhere")));
-      filter.listId = list._id;
-      if (a.event === "row.changed" && a.column) {
-        const col = list.columns.find((c) => c.key === a.column || c.name === a.column);
-        if (!col) throw new OneBaseError(keyed(msg("srv.triggers.noColumn")));
-        filter.column = col.key;
-        if (a.value?.trim()) filter.value = a.value.trim().slice(0, 200);
-      }
-    }
-    const secret = a.event === "incoming" ? newToken(32) : null;
-    const now = Date.now();
-    const triggerId = await ctx.db.insert("triggers", {
-      spaceId: space._id,
-      event: a.event,
-      ...(Object.keys(filter).length ? { filter } : {}),
-      agentUserId: a.agentUserId,
-      skill: skillName,
-      prompt,
-      enabled: true,
-      ...(secret ? { secretHash: hashToken(secret) } : {}),
-      fires: 0,
-      skips: 0,
-      createdBy: me.userId,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await writeAudit(ctx, { userId: me.userId, action: "trigger.create", resourceType: "trigger", resourceId: triggerId, spaceId: space._id, detail: { event: a.event, agentUserId: a.agentUserId, listId: filter.listId ?? null, skill: skillName ?? null } });
-    return { triggerId, secret };
+    return await insertTrigger(ctx, me, space, a);
   },
 });
+
+/**
+ * Makes a trigger in a space `me` manages (the caller checked it): the agent must be a member agent
+ * of the space that can write in it; a list must be the space's, a column the list's. Audited as
+ * trigger.create. The secret of an incoming trigger is returned once.
+ */
+export async function insertTrigger(
+  ctx: MutationCtx,
+  me: Actor,
+  space: Doc<"spaces">,
+  a: { event: Doc<"triggers">["event"]; agentUserId: Id<"users">; listId?: string | null; column?: string | null; value?: string | null; skill?: string | null; prompt?: string | null },
+): Promise<{ triggerId: Id<"triggers">; secret: string | null }> {
+  const count = (await ctx.db.query("triggers").withIndex("by_space", (q) => q.eq("spaceId", space._id)).collect()).length;
+  if (count >= MAX_PER_SPACE) throw new OneBaseError(keyed(msg("srv.triggers.maxPerSpace", { n: MAX_PER_SPACE })));
+  // The agent: a member agent of this space that can write in it.
+  if (!(await spaceAgents(ctx, space)).some((x) => x.userId === a.agentUserId)) throw new OneBaseError(keyed(msg("srv.triggers.pickAgent")));
+  const prompt = a.prompt?.trim() || undefined;
+  if (prompt && prompt.length > MAX_PROMPT) throw new OneBaseError(keyed(msg("srv.schedules.promptLong")));
+  const skillName = a.skill?.trim().replace(/^\//, "") || undefined;
+  if (skillName && !(await spaceSkill(ctx, space._id, skillName))) throw new OneBaseError(keyed(msg("srv.triggers.noSkill", { name: skillName })));
+  if (!prompt && !skillName) throw new OneBaseError(keyed(msg("srv.triggers.writePrompt")));
+  // The filter: a list of this space; a column of that list.
+  const filter: Doc<"triggers">["filter"] = {};
+  const rowEvent = a.event === "row.added" || a.event === "row.changed" || a.event === "form.submitted";
+  if (rowEvent && a.listId) {
+    const lid = ctx.db.normalizeId("lists", a.listId);
+    const list = lid ? await ctx.db.get(lid) : null;
+    if (!list || list.spaceId !== space._id) throw new OneBaseError(keyed(msg("srv.triggers.listElsewhere")));
+    filter.listId = list._id;
+    if (a.event === "row.changed" && a.column) {
+      const col = list.columns.find((c) => c.key === a.column || c.name === a.column);
+      if (!col) throw new OneBaseError(keyed(msg("srv.triggers.noColumn")));
+      filter.column = col.key;
+      if (a.value?.trim()) filter.value = a.value.trim().slice(0, 200);
+    }
+  }
+  const secret = a.event === "incoming" ? newToken(32) : null;
+  const now = Date.now();
+  const triggerId = await ctx.db.insert("triggers", {
+    spaceId: space._id,
+    event: a.event,
+    ...(Object.keys(filter).length ? { filter } : {}),
+    agentUserId: a.agentUserId,
+    skill: skillName,
+    prompt,
+    enabled: true,
+    ...(secret ? { secretHash: hashToken(secret) } : {}),
+    fires: 0,
+    skips: 0,
+    createdBy: me.userId,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await writeAudit(ctx, { userId: me.userId, action: "trigger.create", resourceType: "trigger", resourceId: triggerId, spaceId: space._id, detail: { event: a.event, agentUserId: a.agentUserId, listId: filter.listId ?? null, skill: skillName ?? null } });
+  return { triggerId, secret };
+}
 
 export const setEnabled = mutation({
   args: { triggerId: v.string(), enabled: v.boolean() },
