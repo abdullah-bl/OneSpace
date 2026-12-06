@@ -110,6 +110,18 @@ case("none_4", "none", "وش الفرق بين الإجازة الاضطراري
 
 CASES = C
 
+# plans/23 step 7: more requests that need code (an analysis, an Excel file, a chart, a page), for
+# names.py's python / run_analysis comparison. Kept out of CASES: loop.py's FIRST covers those 39 only.
+C = []
+case("code_xlsx", "analysis", "من ملف الموظفين سوّ لي ملف Excel فيه ورقة لكل إدارة بموظفيها", ["run_analysis"], {"fileIds.0": {"eq": F_EMP}, "code": "present"})
+case("code_chart", "analysis", "ارسم لي رسم بياني دائري لإجمالي المشتريات 2026 حسب الفئة", ["run_analysis"], {"fileIds.0": {"eq": F_BUY}, "code": "present"})
+case("code_tenure", "analysis", "كم متوسط سنوات الخدمة للموظفين حسب تاريخ التعيين في ملف الموظفين؟", ["run_analysis"], {"fileIds.0": {"eq": F_EMP}, "code": "present"})
+case("code_quarters", "analysis", "قارن إجمالي المشتريات في الربع الأول بالربع الثاني من ملف المشتريات 2026، مع نسبة التغير", ["run_analysis"], {"fileIds.0": {"eq": F_BUY}, "code": "present"})
+case("code_dupes", "analysis", "فيه موظفين مكررين في ملف الموظفين؟ طلع لي المكرر إن وجد", ["run_analysis"], {"fileIds.0": {"eq": F_EMP}, "code": "present"})
+case("code_hijri", "analysis", "حوّل تواريخ التعيين في ملف الموظفين للهجري وطلع لي ملف Excel جديد فيه عمود التاريخ الهجري", ["run_analysis"], {"fileIds.0": {"eq": F_EMP}, "code": "present"})
+case("code_page", "analysis", "سوّ لي صفحة فيها جدول المشتريات 2026 كامل وأقدر أبحث فيه", ["run_analysis", "read_file"], {"fileIds.0": {"eq": F_BUY}, "code": "present"})
+CODE_CASES = C
+
 # Tool groups, for the "routed" condition: what a router that picked the right group would offer.
 GROUPS = {
     "files": ["search_documents", "read_file", "run_analysis", "export_document", "create_artifact"],

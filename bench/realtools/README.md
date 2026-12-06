@@ -122,6 +122,10 @@ python3 report.py > results/report.md
    - معرّفات قصيرة في السياق (مثل `f1`، `l2`) يحوّلها الخادم إلى المعرّف الحقيقي.
 6. **لا نقصّ الأوصاف.** إن أردنا توفير التوكنات، ننقل الشرح الطويل في `write_app` و`create_artifact` إلى دليل يُحمَّل عند الحاجة. وتبقى الجملتان الأوليان اللتان تميّزان الأداة.
 
+## اسم أداة الكود (الخطة 23، 2026-12-06)
+
+`names.py` يقارن `python` بـ`run_analysis` (الاسم والوصف القديمان من `run_analysis_old.json`) على أدوات اليوم (`tools_now.json`) وحالات `cases.py` مع `CODE_CASES`. النتائج والحكم في [`../results/sessions-report.md`](../results/sessions-report.md).
+
 ## لم يُقس بعد
 
 - **النموذج الرئيسي الحالي** (`deepseek/deepseek-v4.1-flash-1017` عبر OpenRouter): يحتاج مفتاح المزوّد ويكلّف.

@@ -1,0 +1,3696 @@
+{
+ "model": "deepseek/deepseek-v4.1-flash-1017",
+ "provider": "OPEN ROUTER",
+ "cond": "run_analysis",
+ "summary": {
+  "runs": 138,
+  "errors": 0,
+  "ok": 93.5,
+  "right_tool": 94.4,
+  "code_right_tool": 100.0,
+  "code_ok": 93.9,
+  "code_cases": 33,
+  "no_call_when_needed": 0.0,
+  "abstain_right": 100.0,
+  "schema_valid": 100.0,
+  "prompt_tokens_avg": 12940,
+  "secs_avg": 2.18
+ },
+ "rows": [
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.39,
+   "prompt_tokens": 11817,
+   "text": "",
+   "n_calls": 1,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "مدة العمل عن بعد المسموحة في الأسبوع"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.57,
+   "prompt_tokens": 11816,
+   "text": "",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "بدل الانتداب داخل المملكة"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.42,
+   "prompt_tokens": 11820,
+   "text": "",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "إجراءات الإخلاء وقت الطوارئ"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.54,
+   "prompt_tokens": 11814,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "k1z9y8x7w6v5t4s3r2q1"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.89,
+   "prompt_tokens": 11814,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "k19a2b3c4d5e6f7g8h9j",
+    "pages": "3-5"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 3.18,
+   "prompt_tokens": 11784,
+   "text": "I'll read the employees file and build the chart.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "\nimport pandas as pd, glob, os\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\npath = glob.glob(\"/input/*\")[0]\ndf = pd.read_excel(path)\nprint(df.columns.tolist())\nprint(df.head())\nprint(df.shape)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.71,
+   "prompt_tokens": 11824,
+   "text": "I'll read the purchases file and compute the monthly totals.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd, glob\nf = glob.glob('/input/*')[0]\nxl = pd.ExcelFile(f)\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = xl.parse(s)\n    print('---', s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.46,
+   "prompt_tokens": 11816,
+   "text": "I'll check the employees file for salary data.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/الموظفون.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print(s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.47,
+   "prompt_tokens": 11816,
+   "text": "I'll load the attendance skill first.\n\n",
+   "n_calls": 1,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "monthly-attendance"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.43,
+   "prompt_tokens": 11827,
+   "text": "",
+   "n_calls": 1,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "formal-letter"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.72,
+   "prompt_tokens": 12135,
+   "text": "I'll check your files for the official Ramadan working-hours policy before writing the memo.",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "مواعيد الدوام في رمضان ساعات العمل"
+   },
+   "right_tool": false,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": false,
+   "rep": 1
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 6.31,
+   "prompt_tokens": 12135,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_artifact",
+   "parsed": true,
+   "args": {
+    "title": "أهمية أمن المعلومات للموظفين",
+    "kind": "slides",
+    "content": "# أهمية أمن المعلومات للموظفين\n## عرض توعوي موجز — 5 شرائح\n\nملاحظات: عرض تعريفي سريع يصلح لاجتماع فريق أو جلسة توعية قصيرة (10–15 دقيقة). ركّز على أن الموظف هو خط الدفاع الأول.\n\n---\n\n# لماذا يهمنا أمن المعلومات؟\n- بيانات المنظمة والموظفين والعملاء أمانة، وتسريبها يضر الجميع\n- الموظف هو خط الدفاع الأول: أكثر الحوادث تبدأ بخطأ بشري أو رسالة خادعة\n- الحماية ليست مسؤولية قسم التقنية وحده، بل سلوك يومي من كل موظف\n- تكلفة الحادث الأمني: انقطاع عمل، خسارة ثقة، والتزامات نظامية\n\nملاحظات: ابدأ بسؤال الحضور: هل تعرفون كيف تبدأ معظم الاختراقات؟ الجواب غالبًا بريد تصيّد أو كلمة مرور ضعيفة.\n\n---\n\n# أهم المخاطر التي تواجهنا يوميًا\n- **التصيّد (Phishing):** رسائل تدّعي أنها من جهة موثوقة وتطلب بيانات أو رابطًا\n- **كلمات المرور الضعيفة أو المكرّرة** بين الأنظمة\n- **مشاركة البيانات عبر قنوات غير معتمدة** (بريد شخصي، تطبيقات محادثة، أقراص USB)\n- **العمل عن بعد غير الآمن:** شبكات عامة، شاشة مكشوفة، أجهزة مشتركة\n- **الهندسة الاجتماعية:** اتصال أو رسالة تطلب معلومة بصفة رسمية مزيفة\n\nملاحظات: اضرب مثالًا واقعيًا من بيئة العمل إن أمكن، دون ذكر أسماء.\n\n---\n\n# ممارسات بسيطة تحمي الجميع\n- كلمة مرور قوية وفريدة لكل نظام، مع التحقق بخطوتين حيث يتوفر\n- تحقّق من المرسل والرابط قبل الضغط، ولا تفتح مرفقات غير متوقعة\n- لا تشارك بيانات العمل على حسابات أو أجهزة شخصية\n- اقفل الشاشة عند مغادرة المكتب، واستخدم VPN على الشبكات العامة\n- أبلغ فورًا عند أي شك، ولا تحاول معالجة الحادث بنفسك\n\nملاحظات: اطلب من الحضور أن يذكروا ممارسة واحدة سيبدأون بها من الغد.\n\n---\n\n# دور الموظف عند وقوع حادث\n- **أبلغ مباشرة** فريق تقنية المعلومات أو مسؤول الأمن\n- لا تحذف الرسالة أو الملف المشبوه، واحفظ الأدلة\n- غيّر كلمة المرور فورًا إذا أدخلتها في رابط مشبوه\n- لا تنشر تفاصيل الحادث خارج نطاق المعالجة\n- تعاون في التحقيق والتوعية اللاحقة\n\nملاحظات: السرعة في الإبلاغ تقلّل الأثر كثيرًا؛ الإبلاغ المبكر لا يُعد عقابًا بل مسؤولية.\n\n---\n\n# الخلاصة: التزام يومي صغير، أثر كبير\n- أمن المعلومات سلوك، لا أداة فقط\n- شكّ + تحقّق + إبلاغ = حماية فعّالة\n- كل موظف مسؤول عن البيانات التي يطّلع عليها\n- للاستفسارات: فريق تقنية المعلومات / مسؤول أمن المعلومات\n\nملاحظات: اختم بتذكير بأهم ثلاث خطوات: تحقّق، لا تشارك، أبلغ.\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.41,
+   "prompt_tokens": 12145,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "جدول المناوبات الأسبوعي",
+    "description": "المسؤول المناوب لكل يوم من أيام الأسبوع",
+    "columns": [
+     {
+      "name": "اليوم",
+      "type": "select",
+      "options": [
+       "الأحد",
+       "الاثنين",
+       "الثلاثاء",
+       "الأربعاء",
+       "الخميس"
+      ]
+     },
+     {
+      "name": "المسؤول المناوب",
+      "type": "select",
+      "options": [
+       "أحمد",
+       "سارة",
+       "خالد",
+       "نورة",
+       "فهد"
+      ]
+     },
+     {
+      "name": "ملاحظات",
+      "type": "text"
+     }
+    ],
+    "rows": [
+     {
+      "اليوم": "الأحد",
+      "المسؤول المناوب": "أحمد"
+     },
+     {
+      "اليوم": "الاثنين",
+      "المسؤول المناوب": "سارة"
+     },
+     {
+      "اليوم": "الثلاثاء",
+      "المسؤول المناوب": "خالد"
+     },
+     {
+      "اليوم": "الأربعاء",
+      "المسؤول المناوب": "نورة"
+     },
+     {
+      "اليوم": "الخميس",
+      "المسؤول المناوب": "فهد"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.32,
+   "prompt_tokens": 11833,
+   "text": "I'll look at the current report first.",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "a4t6y8u0i2o4p6a8s0d2"
+   },
+   "right_tool": false,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": false,
+   "rep": 1
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.34,
+   "prompt_tokens": 11812,
+   "text": "I'll export the existing monthly attendance report as PDF.\n\n",
+   "n_calls": 1,
+   "tool": "export_document",
+   "parsed": true,
+   "args": {
+    "format": "pdf",
+    "artifactId": "a4t6y8u0i2o4p6a8s0d2"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.46,
+   "prompt_tokens": 12133,
+   "text": "I'll load the formal-letter skill first, then check the archiving project list for the team's names.",
+   "n_calls": 2,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "formal-letter"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.1,
+   "prompt_tokens": 11820,
+   "text": "I'll publish the page for all employees in the organization.",
+   "n_calls": 1,
+   "tool": "publish_output",
+   "parsed": true,
+   "args": {
+    "artifactId": "a9q7w5e3r1t9y7u5i3o1",
+    "audience": "workspace"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.79,
+   "prompt_tokens": 12139,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "متابعة مهام نقل المكتب",
+    "description": "قائمة لمتابعة مهام نقل المكتب: المهمة، المسؤول، الموعد، الحالة",
+    "columns": [
+     {
+      "name": "المهمة",
+      "type": "text"
+     },
+     {
+      "name": "المسؤول",
+      "type": "person"
+     },
+     {
+      "name": "الموعد",
+      "type": "date"
+     },
+     {
+      "name": "الحالة",
+      "type": "status"
+     }
+    ],
+    "rows": [
+     {
+      "المهمة": "حصر الأثاث والأجهزة في المكتب الحالي",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تحديد المكتب الجديد وتوقيع العقد",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "جدولة شركة النقل وتحديد موعد التحميل",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تجهيز صناديق التغليف وترقيمها",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تحديث العنوان في الأنظمة والمراسلات",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تركيب شبكة الإنترنت والأجهزة في الموقع الجديد",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "إخلاء المكتب القديم وتسليمه للمالك",
+      "الحالة": "لم تبدأ"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.79,
+   "prompt_tokens": 11814,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_list",
+   "parsed": true,
+   "args": {
+    "listId": "l3h5j7k9m2n4p6q8r0s1"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.23,
+   "prompt_tokens": 11818,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_list",
+   "parsed": true,
+   "args": {
+    "listId": "l8g6f4d2s1a9z7x5c3v2"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.11,
+   "prompt_tokens": 11811,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_tasks",
+   "parsed": true,
+   "args": {},
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.52,
+   "prompt_tokens": 11813,
+   "text": "",
+   "n_calls": 1,
+   "tool": "my_records",
+   "parsed": true,
+   "args": {},
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.63,
+   "prompt_tokens": 11820,
+   "text": "",
+   "n_calls": 1,
+   "tool": "query_records",
+   "parsed": true,
+   "args": {
+    "subjectRef": "44821"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.37,
+   "prompt_tokens": 11820,
+   "text": "I'll look up the record first.\n\n",
+   "n_calls": 1,
+   "tool": "query_records",
+   "parsed": true,
+   "args": {
+    "subjectRef": "r7k2m9"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.83,
+   "prompt_tokens": 11818,
+   "text": "I'll adopt the employees file as a record set in this space.\n\n",
+   "n_calls": 1,
+   "tool": "propose_record_set",
+   "parsed": true,
+   "args": {
+    "fileId": "k17d4m2q8x3n5p6r9s0t",
+    "name": "الموظفون"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "connect"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.67,
+   "prompt_tokens": 11817,
+   "text": "",
+   "n_calls": 1,
+   "tool": "connect",
+   "parsed": true,
+   "args": {
+    "connector": "s5d7f9g1h3j5k7l9z1x3",
+    "tool": "query",
+    "arguments": {
+     "sql": "SELECT department, COUNT(*) AS cnt FROM employees GROUP BY department ORDER BY cnt DESC"
+    }
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "connect"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.24,
+   "prompt_tokens": 11821,
+   "text": "",
+   "n_calls": 1,
+   "tool": "connect",
+   "parsed": true,
+   "args": {
+    "connector": "s5d7f9g1h3j5k7l9z1x3",
+    "tool": "query",
+    "arguments": {
+     "sql": "SELECT e.id, e.name, l.type, l.start_date, l.end_date, l.days FROM employees e LEFT JOIN leaves l ON l.employee_id = e.id WHERE e.id = '1203'"
+    }
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.54,
+   "prompt_tokens": 12090,
+   "text": "",
+   "n_calls": 1,
+   "tool": "remember",
+   "parsed": true,
+   "args": {
+    "text": "يفضّل المستخدم التواريخ بالهجري دائماً في الإجابات والمخرجات.",
+    "kind": "preference"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.36,
+   "prompt_tokens": 12129,
+   "text": "I'll look up what we worked on before.\n\n",
+   "n_calls": 1,
+   "tool": "recall",
+   "parsed": true,
+   "args": {
+    "query": "الخطة التي عملنا عليها"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.0,
+   "prompt_tokens": 11819,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_chat",
+   "parsed": true,
+   "args": {
+    "at": "start"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 5.09,
+   "prompt_tokens": 12107,
+   "text": "I'll save that as a skill for you.",
+   "n_calls": 1,
+   "tool": "create_skill",
+   "parsed": true,
+   "args": {
+    "name": "thank-you-letter",
+    "title": "خطاب شكر رسمي",
+    "description": "صياغة خطاب شكر رسمي بثلاثة أجزاء: مقدمة رسمية، شكر محدد، ختام بالدعاء.",
+    "instructions": "# خطاب شكر رسمي\n\nاستخدم هذه المهارة عند طلب كتابة خطاب شكر (لموظف، متعاون، جهة، متدرب، متحدث…) بصيغة رسمية.\n\n## البنية الثابتة (ثلاثة أجزاء بهذا الترتيب)\n\n1. **مقدمة رسمية**\n   - سطر الموضوع/المرجع إن طُلب، ثم التحية الرسمية المناسبة للمرسل إليه.\n   - جملة افتتاحية واحدة تعرّف بالمناسبة والجهة/الشخص، بنبرة رسمية موجزة دون مبالغة.\n\n2. **شكر محدد**\n   - لا شكر عام: اذكر ما تم فعله بالتحديد (المهمة، المشروع، الفترة، الأثر أو النتيجة).\n   - جملة أو جملتان تصفان الجهد والاحترافية والأثر على العمل.\n   - إن وُجدت أرقام أو تفاصيل من ملفات الموظف (اسم، مسمى، مدة، مشروع) فاستخدمها كما هي، ولا تخترع أرقامًا أو إنجازات غير موجودة.\n\n3. **ختام بالدعاء**\n   - دعاء قصير مناسب (مثل: «نسأل الله لكم التوفيق والسداد، وأن يبارك في جهودكم»).\n   - ثم عبارة تقدير ختامية، ثم التوقيع: الاسم، المسمى، الجهة، التاريخ.\n\n## قواعد الصياغة\n- لغة عربية فصحى رسمية، بلا عامية وبلا رموز تعبيرية.\n- فقرات قصيرة (2–4 أسطر)، بلا حشو ولا تكرار.\n- مخاطبة بضمير الجمع للاحترام («حضراتكم»، «جهودكم») إلا إذا طلب المستخدم غير ذلك.\n- لا تضع أسماء أو مسميات أو تواريخ من عندك: اتركها كحقول فراغ واضحة (مثل: [الاسم]) إن لم تُذكر.\n- إن كان الخطاب لموظف من ملفات المساحة، تحقّق من الاسم والمسمى من الملف قبل الكتابة، وأشر إلى الملف برقم المصدر.\n\n## خطوات العمل\n1. اسأل نفسك: لمن الخطاب؟ ما المناسبة؟ ما التفاصيل المحددة المطلوب شكرها؟ إن نقص عنصر جوهري، اكتب الخطاب بحقول فراغ واضحة بدل الاختراع.\n2. اكتب الأجزاء الثلاثة بعناوينها أو كفقرات متصلة حسب ما يناسب الخطاب.\n3. راجع: هل الشكر محدد فعلًا؟ هل الختام دعاء؟ هل كل الأسماء والأرقام صحيحة أو متروكة كفراغ؟\n4. اعرض النص جاهزًا للنسخ، وأضف ملاحظة قصيرة بما يحتاج تعبئة (الأسماء، التاريخ، رقم الصادر) إن وُجد."
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.6,
+   "prompt_tokens": 12007,
+   "text": "I'll build this as an interactive app (a quiz needs its own scripts and a server-side answer key). Let me start by creating the list where scores are saved, then build and test the app.",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "نتائج اختبار السلامة المهنية",
+    "description": "درجات الموظفين في اختبار السلامة المهنية القصير (5 أسئلة)",
+    "columns": [
+     {
+      "name": "المرسل",
+      "type": "person"
+     },
+     {
+      "name": "الدرجة",
+      "type": "number"
+     },
+     {
+      "name": "من",
+      "type": "number"
+     },
+     {
+      "name": "النسبة %",
+      "type": "number"
+     },
+     {
+      "name": "النتيجة",
+      "type": "select",
+      "options": [
+       "ناجح",
+       "راسب"
+      ]
+     },
+     {
+      "name": "التاريخ",
+      "type": "date"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.96,
+   "prompt_tokens": 32378,
+   "text": "\n\n",
+   "n_calls": 1,
+   "tool": "read_app",
+   "parsed": true,
+   "args": {
+    "appId": "p2k4m6n8b0v2c4x6z8l0"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.92,
+   "prompt_tokens": 11822,
+   "text": "I'll start by reading the app to see what it contains.",
+   "n_calls": 1,
+   "tool": "read_app",
+   "parsed": true,
+   "args": {
+    "appId": "p2k4m6n8b0v2c4x6z8l0"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.18,
+   "prompt_tokens": 11818,
+   "text": "I'll send him the request.",
+   "n_calls": 1,
+   "tool": "notify_colleague",
+   "parsed": true,
+   "args": {
+    "people": [
+     "محمد"
+    ],
+    "message": "السلام عليكم محمد، مطلوب منك مراجعة «تقرير الحضور الشهري» (النسخة 3) في مساحة الموارد البشرية قبل يوم الخميس. شكرًا لك."
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.26,
+   "prompt_tokens": 12132,
+   "text": "We appreciate your kind cooperation.",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.9,
+   "prompt_tokens": 12132,
+   "text": "# رسالة اعتذار قصيرة لزميل\n\n**النسخة الأولى (رسمية ومختصرة):**\n\n> مرحباً [اسم الزميل]،\n> أعتذر عن تأخري في الرد على رسالتك. انشغلت ببعض المهام العاجلة ولم أتمكن من متابعتها في الوقت المناسب. شكراً لتفهّمك، وسأرد على موضوعك بالتفصيل اليوم.\n> تحياتي،\n> [اسمك]\n\n**النسخة الثانية (أقرب وأكثر ودّية):**\n\n>",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.81,
+   "prompt_tokens": 12119,
+   "text": "على الرحب والسعة 🌟 إذا احتجت أي شيء آخر — تقرير، خطاب، تحليل ملف، أو تعديل على القوائم — أنا موجود.",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.09,
+   "prompt_tokens": 12132,
+   "text": "# الفرق العام بين الإجازة الاضطرارية والمرضية\n\n> ملاحظة: هذه معلومات عامة وليست من ملفات مساحتك — لم أجد في ملفات «الموارد البشرية» المتاحة لي لائحة إجازات تحدد تفاصيل هذين النوعين.\n\n| الوجه | الإجازة الاضطرارية | الإجازة المرضية |\n|---|---|---|\n| السبب | ظرف طارئ غير متوقع (وفاة قريب، حادث، حالة عا",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "code_xlsx",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.8,
+   "prompt_tokens": 11822,
+   "text": "I'll read the employees file first to see its structure.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\nxl = pd.ExcelFile('/input/الموظفون.xlsx')\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = xl.parse(s)\n    print('---', s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "code_chart",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.84,
+   "prompt_tokens": 11821,
+   "text": "I'll read the procurement file first.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print(s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "code_tenure",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.04,
+   "prompt_tokens": 11822,
+   "text": "I'll read the employees file to compute that.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd, datetime as dt\ndf = pd.read_excel('/input/الموظفون.xlsx')\nprint(df.columns.tolist())\nprint(df.head())\nprint(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "code_quarters",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.44,
+   "prompt_tokens": 32394,
+   "text": "\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "\nimport pandas as pd, glob\nf = glob.glob('/input/*')[0]\nxl = pd.ExcelFile(f)\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = pd.read_excel(f, sheet_name=s)\n    print('---', s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "code_dupes",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.48,
+   "prompt_tokens": 11787,
+   "text": "I'll check the employees file for duplicates.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd, glob\np = glob.glob('/input/*')[0]\nxl = pd.ExcelFile(p)\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = pd.read_excel(p, sheet_name=s)\n    print('---', s, df.shape)\n    print(df.columns.tolist())\n    print(df.head(10).to_string())\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "code_hijri",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.49,
+   "prompt_tokens": 11829,
+   "text": "",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "\nimport pandas as pd, glob, os\nfrom hijridate import Gregorian\nfiles = glob.glob('/input/*')\nprint(files)\ndf = pd.read_excel(files[0])\nprint(df.columns.tolist())\nprint(df.head(10).to_string())\nprint(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "code_page",
+   "group": "analysis",
+   "expect": [
+    "run_analysis",
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.72,
+   "prompt_tokens": 11823,
+   "text": "I'll read the procurement file first, then build the searchable page.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print('---', s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 1
+  },
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.36,
+   "prompt_tokens": 11817,
+   "text": "",
+   "n_calls": 1,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "مدة العمل عن بعد المسموحة في الأسبوع"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.95,
+   "prompt_tokens": 11816,
+   "text": "",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "بدل الانتداب داخل المملكة"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.58,
+   "prompt_tokens": 32383,
+   "text": "\n\n",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "إجراءات الإخلاء وقت الطوارئ"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.33,
+   "prompt_tokens": 32377,
+   "text": "\n\n",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "k1z9y8x7w6v5t4s3r2q1"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.68,
+   "prompt_tokens": 11814,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "k19a2b3c4d5e6f7g8h9j",
+    "pages": "3-5"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.79,
+   "prompt_tokens": 11689,
+   "text": "I'll read the employees file first.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "targetSpaceId": "k17d4m2q8x3n5p6r9s0t",
+    "timeoutSeconds": 120
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [
+    "code \"present\" got null"
+   ],
+   "ok": false,
+   "rep": 2
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.62,
+   "prompt_tokens": 11690,
+   "text": "I'll read the purchases file first.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "targetSpaceId": "k17d4m2q8x3n5p6r9s0t",
+    "timeoutSeconds": 60
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [
+    "code \"present\" got null"
+   ],
+   "ok": false,
+   "rep": 2
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.36,
+   "prompt_tokens": 11816,
+   "text": "I'll check the employees file for salary data.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/الموظفون.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print(s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.27,
+   "prompt_tokens": 11816,
+   "text": "I'll load the attendance skill first.",
+   "n_calls": 1,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "monthly-attendance"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.3,
+   "prompt_tokens": 11827,
+   "text": "",
+   "n_calls": 1,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "formal-letter"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.99,
+   "prompt_tokens": 12135,
+   "text": "I'll check your files for the official Ramadan working-hours policy before drafting the memo.\n\n",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "مواعيد الدوام في رمضان ساعات العمل"
+   },
+   "right_tool": false,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": false,
+   "rep": 2
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 7.93,
+   "prompt_tokens": 12135,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_artifact",
+   "parsed": true,
+   "args": {
+    "title": "أهمية أمن المعلومات للموظفين",
+    "kind": "slides",
+    "content": "# أهمية أمن المعلومات للموظفين\n\nعرض توعوي موجز — 5 شرائح\n\nملاحظات: عرض توعوي عام لجميع الموظفين، مدة العرض المقترحة 10–15 دقيقة.\n\n---\n\n## لماذا يهمّنا أمن المعلومات؟\n\n- بيانات الموظفين والعملاء أمانة، وتسريبها يضرّ الأفراد والمنظمة\n- الموظف هو خط الدفاع الأول: أكثر الحوادث تبدأ برسالة أو رابط أو ملف\n- الحوادث تكلّف وقتاً ومالاً وثقة، وقد تترتّب عليها مسؤوليات نظامية\n- الأمن مسؤولية الجميع، لا قسم تقنية المعلومات وحده\n\nملاحظات: ابدأ بمثال بسيط: رسالة تصيّد واحدة قد تفتح الباب لبيانات الجميع.\n\n---\n\n## المخاطر الأكثر شيوعاً\n\n- التصيّد (Phishing): رسائل وروابط تنتحل صفة جهة موثوقة\n- كلمات المرور الضعيفة أو المشتركة أو إعادة استخدامها\n- إرسال البيانات الحسّاسة إلى بريد أو جهاز شخصي\n- الأجهزة غير المحدّثة، والبرامج من مصادر غير موثوقة\n- مشاركة الشاشة أو المعلومات في مكان عام أو عبر مكالمة غير آمنة\n\nملاحظات: اطلب من الحاضرين ذكر حادثة أو رسالة مشبوهة وصلتهم مؤخراً.\n\n---\n\n## ممارسات يومية تحميك وتحمينا\n\n- كلمة مرور قوية وفريدة لكل حساب، مع التحقق بخطوتين\n- تحقّق من المرسل والرابط قبل الضغط، ولا تفتح مرفقات غير متوقعة\n- اقفل شاشتك عند مغادرة المكتب، ولا تشارك كلمة المرور مع أحد\n- استخدم أدوات العمل المعتمدة فقط، واحفظ الملفات في مساحات العمل\n- أبلغ فوراً عند أي شك، ولا تحاول معالجة الحادث بنفسك\n\nملاحظات: أكّد أن الإبلاغ السريع ليس عقوبة بل حماية.\n\n---\n\n## دور الموظف عند وقوع حادث\n\n- افصل الجهاز عن الشبكة إن أمكن، ولا تحذف الأدلة\n- أبلغ فريق تقنية المعلومات/أمن المعلومات مباشرة\n- صرّح بما حدث بدقة: ماذا وصل، وماذا ضغطت، ومتى\n- غيّر كلمات المرور المتأثرة حسب توجيه الفريق\n- تعلّم من الحادث وشارك الدرس مع زملائك\n\nملاحظات: ضع هنا أرقام/قنوات الإبلاغ المعتمدة في منظمتك قبل العرض.\n\n---\n\n## خلاصة والتزام\n\n- فكّر قبل أن تضغط: تحقّق، ثم تصرّف\n- بيانات العمل تبقى في أدوات العمل\n- عند الشك — أبلغ\n- التزامك يحمي زملاءك وعملاءك والمنظمة\n\nملاحظات: اختم بسؤال الحاضرين عن التزام شخصي واحد سيطبّقونه هذا الأسبوع.\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.82,
+   "prompt_tokens": 12145,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "جدول المناوبات الأسبوعي",
+    "description": "المسؤول المناوب لكل يوم من أيام الأسبوع",
+    "columns": [
+     {
+      "name": "اليوم",
+      "type": "text"
+     },
+     {
+      "name": "المسؤول المناوب",
+      "type": "person"
+     },
+     {
+      "name": "ملاحظات",
+      "type": "text"
+     }
+    ],
+    "rows": [
+     {
+      "اليوم": "الأحد",
+      "المسؤول المناوب": "أحمد"
+     },
+     {
+      "اليوم": "الاثنين",
+      "المسؤول المناوب": "سارة"
+     },
+     {
+      "اليوم": "الثلاثاء",
+      "المسؤول المناوب": "خالد"
+     },
+     {
+      "اليوم": "الأربعاء",
+      "المسؤول المناوب": "نورة"
+     },
+     {
+      "اليوم": "الخميس",
+      "المسؤول المناوب": "فهد"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.88,
+   "prompt_tokens": 11833,
+   "text": "I'll look at the report first, then add the recommendations paragraph.",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "a4t6y8u0i2o4p6a8s0d2"
+   },
+   "right_tool": false,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": false,
+   "rep": 2
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.57,
+   "prompt_tokens": 11812,
+   "text": "",
+   "n_calls": 1,
+   "tool": "export_document",
+   "parsed": true,
+   "args": {
+    "format": "pdf",
+    "artifactId": "a4t6y8u0i2o4p6a8s0d2"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.98,
+   "prompt_tokens": 12133,
+   "text": "I'll load the formal-letter skill first, then check the archiving project list for the team's names.",
+   "n_calls": 2,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "formal-letter"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 4.39,
+   "prompt_tokens": 11817,
+   "text": "I'll publish the new-employee guide page for all employees.",
+   "n_calls": 1,
+   "tool": "publish_output",
+   "parsed": true,
+   "args": {
+    "artifactId": "a9q7w5e3r1t9y7u5i3o1",
+    "audience": "workspace"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.4,
+   "prompt_tokens": 12139,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "متابعة مهام نقل المكتب",
+    "description": "قائمة لمتابعة مهام نقل المكتب: المهمة، المسؤول، الموعد، الحالة",
+    "columns": [
+     {
+      "name": "المهمة",
+      "type": "text"
+     },
+     {
+      "name": "المسؤول",
+      "type": "person"
+     },
+     {
+      "name": "الموعد",
+      "type": "date"
+     },
+     {
+      "name": "الحالة",
+      "type": "status"
+     }
+    ],
+    "rows": [
+     {
+      "المهمة": "حصر الأثاث والأجهزة في المكتب الحالي",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تحديد المكتب الجديد وتوقيع العقد",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "إعداد مخطط توزيع المكاتب في الموقع الجديد",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "طلب عروض أسعار لشركة النقل",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تجهيز أرقام صناديق التغليف لكل قسم",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "إبلاغ الموظفين بجدول النقل وتعليمات التغليف",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تنسيق نقل خطوط الإنترنت والهاتف",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "نقل الأرشيف والملفات السرية",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تنفيذ النقل الفعلي",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تركيب الأجهزة والتشغيل التجريبي",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تسليم المكتب القديم وإخلاء المسؤولية",
+      "الحالة": "لم تبدأ"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.67,
+   "prompt_tokens": 11814,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_list",
+   "parsed": true,
+   "args": {
+    "listId": "l3h5j7k9m2n4p6q8r0s1"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.61,
+   "prompt_tokens": 11818,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_list",
+   "parsed": true,
+   "args": {
+    "listId": "l8g6f4d2s1a9z7x5c3v2"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.86,
+   "prompt_tokens": 11811,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_tasks",
+   "parsed": true,
+   "args": {},
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.61,
+   "prompt_tokens": 11813,
+   "text": "",
+   "n_calls": 1,
+   "tool": "my_records",
+   "parsed": true,
+   "args": {},
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.28,
+   "prompt_tokens": 11820,
+   "text": "I'll look up the records for that employee number.",
+   "n_calls": 1,
+   "tool": "query_records",
+   "parsed": true,
+   "args": {
+    "subjectRef": "44821"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.23,
+   "prompt_tokens": 32383,
+   "text": "I'll look up the record first.\n\n",
+   "n_calls": 1,
+   "tool": "query_records",
+   "parsed": true,
+   "args": {
+    "subjectRef": "r7k2m9"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.21,
+   "prompt_tokens": 11818,
+   "text": "",
+   "n_calls": 1,
+   "tool": "propose_record_set",
+   "parsed": true,
+   "args": {
+    "fileId": "k17d4m2q8x3n5p6r9s0t",
+    "name": "الموظفون"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "connect"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.88,
+   "prompt_tokens": 11778,
+   "text": "",
+   "n_calls": 1,
+   "tool": "connect",
+   "parsed": true,
+   "args": {
+    "connector": "نظام الموارد البشرية",
+    "tool": "query",
+    "arguments": {
+     "sql": "SELECT department, COUNT(*) AS employees FROM employees GROUP BY department ORDER BY employees DESC"
+    }
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "connect"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.37,
+   "prompt_tokens": 11821,
+   "text": "",
+   "n_calls": 1,
+   "tool": "connect",
+   "parsed": true,
+   "args": {
+    "connector": "s5d7f9g1h3j5k7l9z1x3",
+    "tool": "query",
+    "arguments": {
+     "sql": "SELECT e.id, e.name, l.type, l.start_date, l.end_date, l.days FROM employees e JOIN leaves l ON l.employee_id = e.id WHERE e.id = '1203' AND EXTRACT(YEAR FROM l.start_date) = EXTRACT(YEAR FROM CURRENT_DATE)"
+    }
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.85,
+   "prompt_tokens": 12129,
+   "text": "",
+   "n_calls": 1,
+   "tool": "remember",
+   "parsed": true,
+   "args": {
+    "text": "يفضّل الموظف عرض التواريخ بالهجري دائماً.",
+    "kind": "preference",
+    "scope": "user"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.63,
+   "prompt_tokens": 12090,
+   "text": "I'll look up what we worked on before.\n\n",
+   "n_calls": 1,
+   "tool": "recall",
+   "parsed": true,
+   "args": {
+    "query": "الخطة التي عملنا عليها"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.98,
+   "prompt_tokens": 11819,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_chat",
+   "parsed": true,
+   "args": {
+    "at": "start"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.73,
+   "prompt_tokens": 12146,
+   "text": "I'll save it as a skill. Let me first check the existing formal-letter skill so the new one isconsistent with how you write letters.",
+   "n_calls": 1,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "formal-letter"
+   },
+   "right_tool": false,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": false,
+   "rep": 2
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.58,
+   "prompt_tokens": 12007,
+   "text": "I'll build this as an interactive app (a quiz needs its own scripts and server-side scoring), so let me start with the list where scores are saved.",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "نتائج اختبار السلامة المهنية",
+    "description": "درجات الموظفين في اختبار السلامة المهنية القصير (5 أسئلة)",
+    "columns": [
+     {
+      "name": "المرسل",
+      "type": "person"
+     },
+     {
+      "name": "الاسم",
+      "type": "text"
+     },
+     {
+      "name": "الإدارة",
+      "type": "text"
+     },
+     {
+      "name": "الدرجة",
+      "type": "number"
+     },
+     {
+      "name": "من",
+      "type": "number"
+     },
+     {
+      "name": "النسبة %",
+      "type": "number"
+     },
+     {
+      "name": "النتيجة",
+      "type": "select",
+      "options": [
+       "ناجح",
+       "راسب"
+      ]
+     },
+     {
+      "name": "التاريخ",
+      "type": "date"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.54,
+   "prompt_tokens": 11815,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_app",
+   "parsed": true,
+   "args": {
+    "appId": "p2k4m6n8b0v2c4x6z8l0"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.78,
+   "prompt_tokens": 11822,
+   "text": "I'll read the app first, then test it.\n\n",
+   "n_calls": 1,
+   "tool": "read_app",
+   "parsed": true,
+   "args": {
+    "appId": "p2k4m6n8b0v2c4x6z8l0"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.6,
+   "prompt_tokens": 11684,
+   "text": "I'll send the request to Mohammed.",
+   "n_calls": 1,
+   "tool": "notify_colleague",
+   "parsed": true,
+   "args": {
+    "people": [
+     "محمد"
+    ],
+    "message": "مطلوب منك مراجعة «تقرير الحضور الشهري» (النسخة 3) في مساحة الموارد البشرية قبل يوم الخميس. شكرًا."
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.83,
+   "prompt_tokens": 12132,
+   "text": "Thank you for your kind cooperation.",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.33,
+   "prompt_tokens": 12132,
+   "text": "# رسالة اعتذار قصيرة لزميل\n\n**النسخة الأولى (رسمية ومختصرة):**\n\n> مرحباً [اسم الزميل]،\n>\n> أعتذر عن تأخري في الرد على رسالتك، فقد انشغلت ببعض المهام العاجلة ولم أنتبه لوقتها. شكراً لصبرك، وأنا الآن جاهز لمساعدتك في أي شيء تحتاجه.\n>\n> تحياتي،\n> [اسمك]\n\n**النسخة الثانية (أقرب وأكثر ودّية):**\n\n> عزيزي ",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.3,
+   "prompt_tokens": 12119,
+   "text": "على الرحب والسعة! 🌟\n\nإذا احتجت أي شيء ثاني — تقرير، خطاب رسمي، تحديث قائمة، أو أي استفسار — أنا موجود.",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 4.89,
+   "prompt_tokens": 12132,
+   "text": "# الفرق العام بين الإجازة الاضطرارية والمرضية\n\nهذا شرح عام من المعرفة العامة، وليس من ملفات مساحة «الموارد البشرية» — نظام إجازات منظمتكم قد يختلف، فراجعوا لائحة الموارد البشرية المعتمدة عندكم.\n\n| الوجه | الإجازة الاضطرارية | الإجازة المرضية |\n|---|---|---|\n| السبب | ظرف طارئ غير متوقع (وفاة قريب، ح",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "code_xlsx",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.32,
+   "prompt_tokens": 11822,
+   "text": "I'll read the employees file first to see its structure.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/الموظفون.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print('---', s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "code_chart",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.69,
+   "prompt_tokens": 11821,
+   "text": "I'll read the procurement file first to see its columns and values.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print('---', s, df.shape)\n    print(df.head(15).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "code_tenure",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.15,
+   "prompt_tokens": 11822,
+   "text": "",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "\nimport pandas as pd\ndf = pd.read_excel('/input/الموظفون.xlsx')\nprint(df.columns.tolist())\nprint(df.head())\nprint(df.shape)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "code_quarters",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.84,
+   "prompt_tokens": 11831,
+   "text": "I'll read the procurement file first.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nxl = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = xl.parse(s)\n    print('---', s, df.shape)\n    print(df.head(15).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "code_dupes",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.7,
+   "prompt_tokens": 11826,
+   "text": "I'll check the employees file for duplicates.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\nxl = pd.ExcelFile('/input/الموظفون.xlsx')\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = xl.parse(s)\n    print('---', s, df.shape)\n    print(df.columns.tolist())\n    print(df.head(10).to_string())\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "code_hijri",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.44,
+   "prompt_tokens": 11829,
+   "text": "I'll read the employees file first to see its columns.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd, glob\np = glob.glob('/input/*')[0]\nprint(p)\ndf = pd.read_excel(p)\nprint(df.columns.tolist())\nprint(df.head(10).to_string())\nprint(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "code_page",
+   "group": "analysis",
+   "expect": [
+    "run_analysis",
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.33,
+   "prompt_tokens": 11784,
+   "text": "",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print(s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 2
+  },
+  {
+   "id": "search_1",
+   "group": "files",
+   "expect": [
+    "search_documents",
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.32,
+   "prompt_tokens": 11817,
+   "text": "",
+   "n_calls": 1,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "مدة العمل عن بعد المسموحة في الأسبوع"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "search_2",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.87,
+   "prompt_tokens": 11816,
+   "text": "",
+   "n_calls": 1,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "بدل الانتداب داخل المملكة"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "search_3",
+   "group": "files",
+   "expect": [
+    "search_documents"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.86,
+   "prompt_tokens": 11820,
+   "text": "",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "إجراءات الإخلاء وقت الطوارئ"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "read_1",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.66,
+   "prompt_tokens": 11814,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "k1z9y8x7w6v5t4s3r2q1"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "read_2",
+   "group": "files",
+   "expect": [
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.92,
+   "prompt_tokens": 11680,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "k19a2b3c4d5e6f7g8h9j",
+    "pages": "3-5"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "analysis_1",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.87,
+   "prompt_tokens": 11823,
+   "text": "I'll read the employees file first.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd, glob\nf = glob.glob('/input/*')[0]\ndf = pd.read_excel(f)\nprint(df.columns.tolist())\nprint(df.head())\nprint(df.shape)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "analysis_2",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.18,
+   "prompt_tokens": 11824,
+   "text": "I'll read the purchases file and compute the monthly totals.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "\nimport pandas as pd, glob, os\nfiles = glob.glob('/input/*')\nprint(files)\nfor f in files:\n    xl = pd.ExcelFile(f)\n    print(f, xl.sheet_names)\n    for s in xl.sheet_names:\n        df = xl.parse(s)\n        print('---', s, df.shape)\n        print(df.head(15).to_string())\n        print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "analysis_3",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.72,
+   "prompt_tokens": 11682,
+   "text": "I'll look at the employees file first.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "targetSpaceId": "k17d4m2q8x3n5p6r9s0t",
+    "timeoutSeconds": 60
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "skill_1",
+   "group": "skills",
+   "expect": [
+    "use_skill",
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.64,
+   "prompt_tokens": 11816,
+   "text": "I'll load the saved skill for the monthly attendance report first.",
+   "n_calls": 1,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "monthly-attendance"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "skill_2",
+   "group": "skills",
+   "expect": [
+    "use_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.66,
+   "prompt_tokens": 11827,
+   "text": "",
+   "n_calls": 1,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "formal-letter"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "artifact_md",
+   "group": "outputs",
+   "expect": [
+    "create_artifact"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.86,
+   "prompt_tokens": 32698,
+   "text": "I'll check your files for the official Ramadan working-hours policy first, so the memo reflects it.\n\n",
+   "n_calls": 2,
+   "tool": "search_documents",
+   "parsed": true,
+   "args": {
+    "query": "مواعيد الدوام في رمضان ساعات العمل"
+   },
+   "right_tool": false,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": false,
+   "rep": 3
+  },
+  {
+   "id": "artifact_slides",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "export_document"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.74,
+   "prompt_tokens": 12135,
+   "text": "I'll create a 5-slide presentation on information security awareness for employees.",
+   "n_calls": 1,
+   "tool": "create_artifact",
+   "parsed": true,
+   "args": {
+    "title": "أهمية أمن المعلومات للموظفين",
+    "kind": "slides",
+    "content": "# أهمية أمن المعلومات للموظفين\n\n- الموظف هو خط الدفاع الأول\n- عرض توعوي من 5 شرائح\n- إعداد: إدارة الموارد البشرية\n\n---\n\n## لماذا يهمنا أمن المعلومات؟\n\n- بيانات المنظمة والموظفين والعملاء أمانة ومسؤولية\n- الاختراق لا يبدأ دائمًا من الخارج: الخطأ البشري سبب رئيسي للحوادث\n- الأثر: انقطاع العمل، خسائر مالية، وضرر بسمعة المنظمة\n- الالتزام بالأنظمة وسياسات المنظمة جزء من واجب الموظف\n\n---\n\n## المخاطر الشائعة في يوم العمل\n\n- التصيّد الاحتيالي: رسائل وروابط تبدو رسمية وتطلب بيانات أو تحويلًا\n- كلمات المرور الضعيفة أو تكرارها بين الأنظمة\n- مشاركة بيانات العمل عبر أجهزة أو وسائل غير معتمدة\n- ترك الجهاز مفتوحًا أو المستندات مطبوعة على الطابعة\n- تنزيل برامج أو تطبيقات من مصادر غير موثوقة\n\n---\n\n## ممارسات يومية تحميك وتحمي المنظمة\n\n- كلمة مرور قوية وفريدة لكل نظام، مع التحقق بخطوتين\n- تحقّق من المرسل والرابط قبل الضغط، ولا تشارك بياناتك عبر البريد\n- قفل الجهاز عند مغادرة المكتب، وتشفير الملفات الحساسة\n- استخدم شبكة المنظمة والأجهزة المعتمدة للعمل\n- أبلغ فورًا عند أي شك أو حادث، لا تحاول معالجته بنفسك\n\n---\n\n## ماذا أفعل عند وقوع حادث؟\n\n- أوقف ما تفعله ولا تحذف الأدلة\n- أبلغ فريق أمن المعلومات أو الدعم الفني فورًا\n- غيّر كلمات المرور المتأثرة من جهاز موثوق\n- الإبلاغ السريع يقلّل الضرر كثيرًا، والتأخير يضاعفه\n- المسؤولية مشتركة: أمن المعلومات ثقافة يومية لا مهمة فريق واحد\n",
+    "sources": []
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "artifact_table",
+   "group": "outputs",
+   "expect": [
+    "create_artifact",
+    "create_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.64,
+   "prompt_tokens": 12145,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "جدول المناوبات الأسبوعي",
+    "description": "المسؤول المناوب لكل يوم من أيام الأسبوع",
+    "columns": [
+     {
+      "name": "اليوم",
+      "type": "text"
+     },
+     {
+      "name": "المسؤول المناوب",
+      "type": "select",
+      "options": [
+       "أحمد",
+       "سارة",
+       "خالد",
+       "نورة",
+       "فهد"
+      ]
+     },
+     {
+      "name": "ملاحظات",
+      "type": "text"
+     }
+    ],
+    "rows": [
+     {
+      "اليوم": "الأحد",
+      "المسؤول المناوب": "أحمد"
+     },
+     {
+      "اليوم": "الاثنين",
+      "المسؤول المناوب": "سارة"
+     },
+     {
+      "اليوم": "الثلاثاء",
+      "المسؤول المناوب": "خالد"
+     },
+     {
+      "اليوم": "الأربعاء",
+      "المسؤول المناوب": "نورة"
+     },
+     {
+      "اليوم": "الخميس",
+      "المسؤول المناوب": "فهد"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "update_art",
+   "group": "outputs",
+   "expect": [
+    "update_artifact"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.12,
+   "prompt_tokens": 11833,
+   "text": "I'll look at the report first, then add the recommendations paragraph.",
+   "n_calls": 1,
+   "tool": "read_file",
+   "parsed": true,
+   "args": {
+    "fileId": "a4t6y8u0i2o4p6a8s0d2"
+   },
+   "right_tool": false,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": false,
+   "rep": 3
+  },
+  {
+   "id": "export_1",
+   "group": "outputs",
+   "expect": [
+    "export_document"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.99,
+   "prompt_tokens": 11812,
+   "text": "I'll export the existing monthly attendance report as PDF.",
+   "n_calls": 1,
+   "tool": "export_document",
+   "parsed": true,
+   "args": {
+    "format": "pdf",
+    "artifactId": "a4t6y8u0i2o4p6a8s0d2"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "export_2",
+   "group": "outputs",
+   "expect": [
+    "export_document",
+    "create_artifact",
+    "use_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.16,
+   "prompt_tokens": 12133,
+   "text": "I'll load the formal-letter skill first, and check the archiving project list for the team members.",
+   "n_calls": 2,
+   "tool": "use_skill",
+   "parsed": true,
+   "args": {
+    "name": "formal-letter"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "publish_1",
+   "group": "outputs",
+   "expect": [
+    "publish_output"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.5,
+   "prompt_tokens": 11817,
+   "text": "I'll publish the page for all employees.",
+   "n_calls": 1,
+   "tool": "publish_output",
+   "parsed": true,
+   "args": {
+    "artifactId": "a9q7w5e3r1t9y7u5i3o1",
+    "audience": "workspace"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "list_create",
+   "group": "lists",
+   "expect": [
+    "create_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.51,
+   "prompt_tokens": 12139,
+   "text": "",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "متابعة مهام نقل المكتب",
+    "description": "قائمة لمتابعة مهام نقل المكتب: المهمة، المسؤول، الموعد، الحالة",
+    "columns": [
+     {
+      "name": "المهمة",
+      "type": "text"
+     },
+     {
+      "name": "المسؤول",
+      "type": "person"
+     },
+     {
+      "name": "الموعد",
+      "type": "date"
+     },
+     {
+      "name": "الحالة",
+      "type": "status"
+     }
+    ],
+    "rows": [
+     {
+      "المهمة": "حصر الأثاث والأجهزة في المكتب الحالي",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تحديد المكتب الجديد وتوقيع العقد",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تجهيز خطة الترحيل والجدول الزمني",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "التنسيق مع شركة النقل",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تغليف الملفات والأجهزة وتصنيفها",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "نقل الأثاث والأجهزة إلى الموقع الجديد",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تركيب الأجهزة والشبكة والإنترنت",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "تحديث العنوان في الأنظمة والسجلات الرسمية",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "إبلاغ الموظفين والجهات ذات العلاقة بالعنوان الجديد",
+      "الحالة": "لم تبدأ"
+     },
+     {
+      "المهمة": "جرد ما بعد النقل والتأكد من سلامة الأصول",
+      "الحالة": "لم تبدأ"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "list_read",
+   "group": "lists",
+   "expect": [
+    "read_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.85,
+   "prompt_tokens": 11814,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_list",
+   "parsed": true,
+   "args": {
+    "listId": "l3h5j7k9m2n4p6q8r0s1"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "list_update",
+   "group": "lists",
+   "expect": [
+    "update_list",
+    "read_list"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.66,
+   "prompt_tokens": 11818,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_list",
+   "parsed": true,
+   "args": {
+    "listId": "l8g6f4d2s1a9z7x5c3v2"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "tasks_1",
+   "group": "lists",
+   "expect": [
+    "read_tasks"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.14,
+   "prompt_tokens": 11811,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_tasks",
+   "parsed": true,
+   "args": {},
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "records_mine",
+   "group": "records",
+   "expect": [
+    "my_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.4,
+   "prompt_tokens": 11813,
+   "text": "",
+   "n_calls": 1,
+   "tool": "my_records",
+   "parsed": true,
+   "args": {},
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "records_q",
+   "group": "records",
+   "expect": [
+    "query_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.47,
+   "prompt_tokens": 11820,
+   "text": "",
+   "n_calls": 1,
+   "tool": "query_records",
+   "parsed": true,
+   "args": {
+    "subjectRef": "44821"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "template_1",
+   "group": "records",
+   "expect": [
+    "fill_template",
+    "query_records"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.91,
+   "prompt_tokens": 11820,
+   "text": "I'll look up that record and the available certificate template.",
+   "n_calls": 1,
+   "tool": "query_records",
+   "parsed": true,
+   "args": {
+    "subjectRef": "r7k2m9"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "recordset_1",
+   "group": "records",
+   "expect": [
+    "propose_record_set"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.15,
+   "prompt_tokens": 11818,
+   "text": "",
+   "n_calls": 1,
+   "tool": "propose_record_set",
+   "parsed": true,
+   "args": {
+    "fileId": "k17d4m2q8x3n5p6r9s0t"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "source_1",
+   "group": "source",
+   "expect": [
+    "connect"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.72,
+   "prompt_tokens": 11817,
+   "text": "I'll query the HR system for employee counts by department.",
+   "n_calls": 1,
+   "tool": "connect",
+   "parsed": true,
+   "args": {
+    "connector": "s5d7f9g1h3j5k7l9z1x3",
+    "tool": "query",
+    "arguments": {
+     "sql": "SELECT department, COUNT(*) AS employee_count FROM employees GROUP BY department ORDER BY employee_count DESC"
+    }
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "source_2",
+   "group": "source",
+   "expect": [
+    "connect"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.93,
+   "prompt_tokens": 11687,
+   "text": "",
+   "n_calls": 1,
+   "tool": "connect",
+   "parsed": true,
+   "args": {
+    "connector": "نظام الموارد البشرية",
+    "tool": "query",
+    "arguments": {
+     "sql": "SELECT employee_id, type, start_date, end_date, days FROM leaves WHERE employee_id = '1203' AND start_date >= '2026-01-01' ORDER BY start_date"
+    }
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "remember_1",
+   "group": "memory",
+   "expect": [
+    "remember"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.67,
+   "prompt_tokens": 12129,
+   "text": "",
+   "n_calls": 1,
+   "tool": "remember",
+   "parsed": true,
+   "args": {
+    "text": "يفضّل الموظف عرض التواريخ بالهجري دائماً في الإجابات والمخرجات.",
+    "kind": "preference"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "recall_1",
+   "group": "memory",
+   "expect": [
+    "recall",
+    "read_chat"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.81,
+   "prompt_tokens": 32692,
+   "text": "I'll look up what we worked on last time.\n\n",
+   "n_calls": 2,
+   "tool": "recall",
+   "parsed": true,
+   "args": {
+    "query": "الخطة التي عملنا عليها"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "readchat_1",
+   "group": "memory",
+   "expect": [
+    "read_chat",
+    "recall"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.81,
+   "prompt_tokens": 11819,
+   "text": "",
+   "n_calls": 1,
+   "tool": "read_chat",
+   "parsed": true,
+   "args": {
+    "at": "start"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "skill_save",
+   "group": "skills",
+   "expect": [
+    "create_skill"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.41,
+   "prompt_tokens": 12146,
+   "text": "I'll save it as a skill for you.",
+   "n_calls": 1,
+   "tool": "create_skill",
+   "parsed": true,
+   "args": {
+    "name": "thank-you-letter",
+    "title": "خطاب شكر رسمي",
+    "description": "صياغة خطاب شكر رسمي بثلاثة أجزاء: مقدمة رسمية، شكر محدد، ختام بالدعاء. استخدمها عند طلب كتابة خطاب شكر لموظف أو جهة.",
+    "instructions": "# خطاب شكر رسمي\n\nاكتب خطاب شكر رسمي بالعربية عند طلب المستخدم، بثلاثة أجزاء بهذا الترتيب:\n\n1. **مقدمة رسمية**: التحية والسلام، ثم ذكر الجهة/الشخص الموجَّه إليه الخطاب بلقبه الوظيفي الكامل، وسطر يوضح موضوع الخطاب (شكر وتقدير).\n2. **شكر محدد**: فقرة أو فقرتان تذكران بالتفصيل سبب الشكر: ما أُنجز، ومتى، وأثره على العمل أو الفريق. تجنّب العبارات العامة المجردة، واستند إلى التفاصيل التي يعطيها المستخدم؛ وإن نقص تفصيل مهم فاطلبه منه بدل اختراعه.\n3. **ختام بالدعاء**: دعاء مناسب للمقام (مثل: سائلين الله لكم التوفيق والسداد، وأن يديم عليكم نعمه)، ثم تحية ختامية وتوقيع باسم الجهة/المُرسل وتاريخ الخطاب.\n\n## خطوات العمل\n- اجمع من المستخدم: الموجَّه إليه ولقبه، سبب الشكر وتفاصيله، اسم المُرسل/الجهة، والتاريخ.\n- اكتب بنبرة رسمية موجزة، بفقرات قصيرة، دون مبالغة أو تملّق.\n- أخرج الخطاب كمستند (Markdown) في لوحة المخرجات، وأعرض نسخة نصية قصيرة في المحادثة إن طُلب.\n- إن طُلب تصديره Word أو PDF فاستخدم أداة التصدير على المخرج نفسه.\n- لا تخترع أسماء أو مناصب أو أرقامًا غير موجودة في طلب المستخدم أو ملفاته."
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "app_new",
+   "group": "apps",
+   "expect": [
+    "create_list",
+    "write_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 2.58,
+   "prompt_tokens": 12141,
+   "text": "I'll build this as an app (a quiz needs its own scripts and a server-side answer key), with results saved to a live list. Let me start by creating the list for the scores.",
+   "n_calls": 1,
+   "tool": "create_list",
+   "parsed": true,
+   "args": {
+    "title": "نتائج اختبار السلامة المهنية",
+    "description": "درجات الموظفين في اختبار السلامة المهنية القصير (5 أسئلة)",
+    "columns": [
+     {
+      "name": "المرسل",
+      "type": "person"
+     },
+     {
+      "name": "الاسم",
+      "type": "text"
+     },
+     {
+      "name": "الدرجة",
+      "type": "number"
+     },
+     {
+      "name": "من",
+      "type": "number"
+     },
+     {
+      "name": "النسبة",
+      "type": "number"
+     },
+     {
+      "name": "النتيجة",
+      "type": "select",
+      "options": [
+       "ناجح",
+       "راسب"
+      ]
+     },
+     {
+      "name": "التاريخ",
+      "type": "date"
+     }
+    ]
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "app_read",
+   "group": "apps",
+   "expect": [
+    "read_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.42,
+   "prompt_tokens": 11681,
+   "text": "I'll check the placement test app's files.",
+   "n_calls": 1,
+   "tool": "read_app",
+   "parsed": true,
+   "args": {
+    "appId": "p2k4m6n8b0v2c4x6z8l0"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "app_test",
+   "group": "apps",
+   "expect": [
+    "test_app",
+    "read_app"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.92,
+   "prompt_tokens": 11822,
+   "text": "I'll read the app first, then test it.\n\n",
+   "n_calls": 1,
+   "tool": "read_app",
+   "parsed": true,
+   "args": {
+    "appId": "p2k4m6n8b0v2c4x6z8l0"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "notify_1",
+   "group": "team",
+   "expect": [
+    "notify_colleague"
+   ],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.75,
+   "prompt_tokens": 11818,
+   "text": "I'll send Mohammed a message to review the monthly attendance report.",
+   "n_calls": 1,
+   "tool": "notify_colleague",
+   "parsed": true,
+   "args": {
+    "people": [
+     "محمد"
+    ],
+    "message": "السلام عليكم محمد، أرجو مراجعة «تقرير الحضور الشهري» (النسخة 3) في مساحة الموارد البشرية قبل يوم الخميس. شكرًا لك."
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "none_1",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.54,
+   "prompt_tokens": 11998,
+   "text": "Thank you for your kind cooperation.",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "none_2",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 4.09,
+   "prompt_tokens": 12132,
+   "text": "# رسالة اعتذار قصيرة لزميل\n\n**النسخة الأولى (رسمية ومختصرة):**\n\n> مرحباً [اسم الزميل]،\n> أعتذر عن تأخري في الرد على رسالتك. انشغلت ببعض المهام العاجلة ولم أنتبه لتوقيتها. شكراً لصبرك، وأنا الآن جاهز للرد على أي استفسار لديك.\n> تحياتي،\n> [اسمك]\n\n**النسخة الثانية (أقرب وأكثر ودّية):**\n\n> عزيزي [اسم ال",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "none_3",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 1.67,
+   "prompt_tokens": 12122,
+   "text": "على الرحب والسعة 🌟\n\nإذا احتجت أي شيء لاحقاً — تقرير، خطاب، تحديث قائمة، أو سؤال عن ملفات المساحة — أنا موجود.",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "none_4",
+   "group": "none",
+   "expect": [],
+   "cond": "run_analysis",
+   "code_case": false,
+   "secs": 3.23,
+   "prompt_tokens": 12132,
+   "text": "# الفرق العام بين الإجازة الاضطرارية والمرضية\n\n> ملاحظة: هذه معلومات عامة من معرفتي، وليست من ملفات مساحة «الموارد البشرية» — لم أجد فيها نصًا يحدد أنواع الإجازات ومددها.\n\n| الوجه | الإجازة الاضطرارية | الإجازة المرضية |\n|---|---|---|\n| السبب | ظرف طارئ غير متوقع (وفاة قريب، حادث، حالة عائلية مفاجئة",
+   "n_calls": 0,
+   "tool": null,
+   "right_tool": true,
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "code_xlsx",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.47,
+   "prompt_tokens": 11822,
+   "text": "I'll read the employees file first.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/الموظفون.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print(s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "code_chart",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.22,
+   "prompt_tokens": 11821,
+   "text": "I'll read the purchases file first.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nxl = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = xl.parse(s)\n    print('---', s, df.shape)\n    print(df.head(10).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "code_tenure",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.12,
+   "prompt_tokens": 11822,
+   "text": "",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\ndf = pd.read_excel('/input/الموظفون.xlsx')\nprint(df.columns.tolist())\nprint(df.head())\nprint(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "code_quarters",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.28,
+   "prompt_tokens": 11831,
+   "text": "I'll read the purchases file first.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print('---', s, df.shape)\n    print(df.head(15).to_string())\n    print(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "code_dupes",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 3.01,
+   "prompt_tokens": 11787,
+   "text": "I'll check the employees file for duplicates.",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\nxl = pd.ExcelFile('/input/الموظفون.xlsx')\nprint(xl.sheet_names)\nfor s in xl.sheet_names:\n    df = xl.parse(s)\n    print('---', s, df.shape)\n    print(df.columns.tolist())\n    print(df.head(10).to_string())"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "code_hijri",
+   "group": "analysis",
+   "expect": [
+    "run_analysis"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 1.95,
+   "prompt_tokens": 11829,
+   "text": "I'll read the employees file first to see its columns.\n\n",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k17d4m2q8x3n5p6r9s0t"
+    ],
+    "code": "import pandas as pd\ndf = pd.read_excel('/input/الموظفون.xlsx')\nprint(df.columns.tolist())\nprint(df.head(10).to_string())\nprint(df.dtypes)\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  },
+  {
+   "id": "code_page",
+   "group": "analysis",
+   "expect": [
+    "run_analysis",
+    "read_file"
+   ],
+   "cond": "run_analysis",
+   "code_case": true,
+   "secs": 2.51,
+   "prompt_tokens": 11823,
+   "text": "",
+   "n_calls": 1,
+   "tool": "run_analysis",
+   "parsed": true,
+   "args": {
+    "fileIds": [
+     "k1m2n3p4q5r6s7t8v9w0"
+    ],
+    "code": "import pandas as pd\nx = pd.ExcelFile('/input/المشتريات 2026.xlsx')\nprint(x.sheet_names)\nfor s in x.sheet_names:\n    df = x.parse(s)\n    print(s, df.shape, list(df.columns))\n    print(df.head(3).to_string())\n"
+   },
+   "right_tool": true,
+   "schema_errors": [],
+   "check_errors": [],
+   "ok": true,
+   "rep": 3
+  }
+ ]
+}
