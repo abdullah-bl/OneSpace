@@ -1,0 +1,44 @@
+{
+ "from": "git a35f69a^ (before plans/23 step 4)",
+ "name": "run_analysis",
+ "description": "Runs Python 3 code (pandas, numpy, scipy, matplotlib, seaborn, scikit-learn, statsmodels, openpyxl, xlsxwriter, pypdf, tabulate, hijridate) in an isolated sandbox with no network. Arabic text in charts works as is: write Arabic titles and labels directly; fonts, letter joining and right-to-left order are handled automatically (don't set fonts or reshape it yourself). The chosen files are available read-only under /input/<file name>. Write result files (charts, tables) to /output/; they are saved as files in the target space, and CSV/XLSX tables, .md, .html, .txt and images also open in the side panel (their ids come back as artifactIds); every table in them gets a search box and sortable columns automatically, so a searchable web page of a spreadsheet is: read it with pandas and write df.to_html(index=False) (with a title and short summary) to /output/<name>.html. Print a short summary to stdout. Do the whole job in ONE run (read, process, save the outputs): each run outside the user's personal space waits for their «نفّذ», so don't run a separate look-at-the-data step first; pandas tells you the columns at run time. Only files the user can read can be used. To rerun a skill's saved script (listed by use_skill), pass skill (its /name) and script (e.g. script.py) instead of code, with the new fileIds in the same order as the skill's inputs: the saved code runs unchanged, with INPUTS = the passed files' paths in order. Don't rewrite or retype a saved script.",
+ "parameters": {
+  "type": "object",
+  "properties": {
+   "code": {
+    "type": "string",
+    "description": "Python 3 code to run (omit when running a skill's script)."
+   },
+   "skill": {
+    "type": "string",
+    "description": "A skill's /name, to run its saved script instead of code."
+   },
+   "script": {
+    "type": "string",
+    "description": "The skill's script file name, e.g. script.py."
+   },
+   "fileIds": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "maxItems": 20,
+    "description": "Ids of the files to place in /input."
+   },
+   "targetSpaceId": {
+    "type": "string",
+    "description": "Space to save /output files in: the inputs' space or the user's personal space (inputs from several spaces: personal; a sensitive space: that space). Default: the inputs' space if writable, else the personal space."
+   },
+   "timeoutSeconds": {
+    "type": "number",
+    "minimum": 1,
+    "maximum": 120
+   }
+  },
+  "required": [
+   "fileIds"
+  ],
+  "additionalProperties": false
+ },
+ "write": true
+}

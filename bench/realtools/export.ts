@@ -1,5 +1,5 @@
 // Dumps the app's real agent tools and system prompt to tools.json, so the bench tests what the
-// chat loop actually sends (app/onebase/chat.ts). Run: bun export.ts
+// chat loop actually sends (app/onebase/chat.ts). Run: bun export.ts [out.json] (default tools.json)
 import { tools, PERSONAL_TOOLS, MEMORY_TOOLS } from "../../app/onebase/tools/index";
 import { buildSystemPrompt } from "../../app/onebase/chat";
 import { writeFileSync } from "node:fs";
@@ -10,5 +10,6 @@ const system = {
   open: buildSystemPrompt({ name: "المساعد", instructions: "" }, [], "open"),
   documents: buildSystemPrompt({ name: "المساعد", instructions: "" }, [], "documents"),
 };
-writeFileSync(new URL("./tools.json", import.meta.url), JSON.stringify({ exportedAt: new Date().toISOString(), specs, personal: PERSONAL_TOOLS, memory: MEMORY_TOOLS, agentOnly, system }, null, 1));
-console.log(`${specs.length} tools, ${JSON.stringify(specs).length} chars; system open ${system.open.length} / documents ${system.documents.length}`);
+const out = process.argv[2] ?? "tools.json";
+writeFileSync(new URL(`./${out}`, import.meta.url), JSON.stringify({ exportedAt: new Date().toISOString(), specs, personal: PERSONAL_TOOLS, memory: MEMORY_TOOLS, agentOnly, system }, null, 1));
+console.log(`${out}: ${specs.length} tools, ${JSON.stringify(specs).length} chars; system open ${system.open.length} / documents ${system.documents.length}`);
