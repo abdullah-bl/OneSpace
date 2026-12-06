@@ -301,6 +301,8 @@ export const adminEn = {
   "agentMember.waiting.count.other": "{n} requests await your decision",
   "agentMember.waiting.none": "Nothing is waiting for you",
   "agentMember.waiting.empty": "When an agent you're responsible for, or an agent working in a space you manage, asks to write something (a file, a record, a comment…), its request shows up here for you to run or cancel.",
+  "agentMember.showAll": "Show all",
+  "agentMember.showLess": "Show less",
   "agentMember.badge": "Agent",
   "agentMember.inSpace": "in {space}",
   "agentMember.whyResponsible": "You're responsible for it",
