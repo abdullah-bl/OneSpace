@@ -282,6 +282,25 @@ describe("the loop: parallel reads, timeline", () => {
   }, 30_000);
 });
 
+describe("the loop: the rounds running out", () => {
+  test("two tool rounds before the last, the model is told once to save what was asked first", async () => {
+    // Ten steps: nine tool rounds, then the answer. One read a round.
+    const steps = Array.from({ length: 9 }, (_, i) => `CALL_STEP read_file {"fileId":"${f.files.P_mem}","pages":"${i + 1}"}`).join("\n");
+    const id = await publishedAgent(s, tok("admin"), cfg({ name: "قارئ خطوة خطوة", allowedTools: ["read_file"], maxSteps: 10, instructions: steps }));
+    const t = must(await s.call("mutation", "chat:createThread", { agentId: id }, tok("mem")));
+    await ask(s, tok("mem"), t, "اقرأ على مهل ROUNDS-1");
+    const reqs = chatRequestsWith(ai, "ROUNDS-1").filter((r) => r.body.messages.some((m: any) => m.role === "tool"));
+    const note = (r: any) => r.body.messages.filter((m: any) => m.role === "user" && String(m.content).includes("جولتان من الأدوات")).length;
+    const first = reqs.find((r) => note(r) > 0);
+    // Said after the seventh round (two left), not before.
+    expect(first.body.messages.filter((m: any) => m.role === "tool").length).toBe(7);
+    // Once: the last request still carries that one note, and the rounds ended at nine.
+    expect(note(reqs.at(-1))).toBe(1);
+    expect(reqs.at(-1).body.messages.filter((m: any) => m.role === "tool").length).toBe(9);
+    expect(JSON.stringify(reqs.at(-1).body.messages)).not.toContain("جولة أدوات واحدة");
+  }, 60_000);
+});
+
 describe("the loop: tool arguments and calls the model only described (bench/realtools)", () => {
   const toolMsgsFor = (marker: string) =>
     chatRequestsWith(ai, marker)

@@ -156,6 +156,7 @@ open('وثيقة BXFILE.pdf','wb').write(b'%PDF-1.4\\n%%EOF\\n')
         [f.spaces.S_every, P],
       );
       for (const n of ["جدول BXFILE.xlsx", "رسم BXFILE.png", "وثيقة BXFILE.pdf"]) expect(r.content).toContain(`kept: ${dir}/${n}`);
+      expect(r.content).not.toContain("did not reach OneSpace");
       expect(r.autoRuns).toEqual([expect.objectContaining({ tool: "save" }), expect.objectContaining({ tool: "save" }), expect.objectContaining({ tool: "save" })]);
     },
     T,
@@ -171,6 +172,8 @@ open('وثيقة BXFILE.pdf','wb').write(b'%PDF-1.4\\n%%EOF\\n')
       expect(r.content).toContain(`kept: ${file}`);
       expect(r.content).toContain("not kept: notes.txt (scratch files go in .tmp/)");
       expect(r.content).toContain(`not kept: spaces/${MY}/report.md (a space keeps files in its folders; put an output in spaces/${MY}/outputs/)`);
+      // What didn't reach OneSpace is said once, with the reminder that earlier kept changes stand.
+      expect(r.content).toContain("did not reach OneSpace");
       expect(r.autoRuns).toEqual([expect.objectContaining({ tool: "create_artifact", undo: expect.anything() })]);
       expect(await artifactsIn(P, "out")).toContain("ملخص BX-OWN");
       expect(r.shell!.lines.length).toBe(3);

@@ -421,6 +421,10 @@ function report(res: ExecResult, sync: WorkspaceSync, lines: Line[], bridged: Co
   if (lines.length) out.push(`changes:\n${lines.map((l) => outcomeLine(l.path, l.outcome, l.why)).join("\n")}`);
   if (bridged?.lines.length) out.push(`onespace calls:\n${bridged.lines.join("\n")}`);
   if (lines.some((l) => l.outcome === "waiting") && !bridged?.proposals.length) out.push("What waits for approval is not done yet: say it will happen once approved.");
+  // A refused or dropped change leaves OneSpace as it was, and that includes what an earlier command
+  // already kept: without this line a model took its last refusal to mean nothing had been saved.
+  if (lines.some((l) => l.outcome === "refused" || l.outcome === "notKept"))
+    out.push("A change that was refused or not kept did not reach OneSpace: OneSpace still has what it had before this command, including anything an earlier command kept, and these files go back to that on your next command. Look at the file again before you say what is saved.");
   return out.join("\n");
 }
 

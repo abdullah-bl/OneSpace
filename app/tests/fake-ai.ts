@@ -72,6 +72,10 @@ function answerFor(body: any): { text: string; toolCalls: { name: string; args: 
       }
     }
     if (calls.length) return { text: "", toolCalls: calls };
+    // "CALL_STEP <name> <json>" lines: one call a round, in order (a model that works step by step).
+    for (const text of system) {
+      for (const x of text.matchAll(/CALL_STEP (\w+) (\{[^\n]*?\})(?=\s|$)/g)) if (!done.has(`${x[1]} ${x[2]}`)) return { text: "", toolCalls: [{ name: x[1]!, args: x[2]! }] };
+    }
     // "ANNOUNCE_TOOL <name> <json>" in a question: like a small model, it says it will use the tool
     // and makes no call, unless the request requires a call (tool_choice "required").
     const asked = messages.filter((m) => m.role === "user").map((m) => contentText(m.content)).join("\n");
