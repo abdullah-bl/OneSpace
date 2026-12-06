@@ -30,7 +30,7 @@ Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Builds on 
    - read-only paths (`files/`, `/skills/`, `templates/`): the change is dropped and the result says so;
    - outputs from a sensitive space's file: only to that space (plan 21 rule 5, plan 23).
 
-   The result lists the kept and pending changes in one line each. **[decide]** whether changes are kept automatically after each command (like Claude Code: the file is written) or only when the model says `keep` (like plan 23's `save`). Claude Code writes at once; our «تراجع» makes that safe for own-space writes.
+   The result lists the kept and pending changes in one line each. **Decided: changes are kept at once after each command**, like Claude Code (the file is written), with no `keep` step; «تراجع» makes that safe for own-space writes, and a shared space still asks when its delegation says so. Plan 23's `save` stays only as an old name.
 
 4. **Permissions are checked on every command, not once.** Before each command the app syncs `/workspace` with what the person may read now: files they lost are removed, new or changed ones added (by sha256, only what differs; plan 23 already sends files this way). A person removed from the space or turned off ends the session (plan 23). Each command gets its own bridge token, as each run does today.
 
@@ -94,7 +94,7 @@ Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Builds on 
 
 ## Open decisions
 
-- **[decide]** Keep changes at once after each command (Claude Code), or only on `keep` (plan 23's `save`).
+- **Decided (2026-12-06):** changes are kept at once after each command, like Claude Code, not on a `keep` step. Why: the owner wants Claude Code's way; delegation and «تراجع» already cover what a keep step would.
 - **[decide]** Keep a Python process per session (`onespace py`) or files only.
 - **[decide]** The `/workspace` size cap and lazy fetch.
 - **[decide]** Whether `search` stays a tool or only the CLI (the bench in step 6 decides).
