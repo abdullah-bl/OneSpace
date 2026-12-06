@@ -82,6 +82,8 @@ export const ran = internalMutation({
       lastRunAt: now,
       ...(fresh ? { startedAt: now } : {}),
       ended: a.sessionEnded,
+      // plans/24: a new session's /workspace is empty (and one this run ended is gone): the next sync sends it all.
+      ...(a.session === "new" || a.sessionEnded ? { workspace: undefined } : {}),
     };
     if (row) await ctx.db.patch(row._id, patch);
     else await ctx.db.insert("sandboxSessions", { key: a.key, userId: a.userId, threadId: a.threadId, ...(a.taskId ? { taskId: a.taskId } : {}), startedAt: now, ...patch });

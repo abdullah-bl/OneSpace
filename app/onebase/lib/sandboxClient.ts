@@ -51,14 +51,14 @@ type RunBody = { code: string; limits: Partial<SandboxLimits>; bridge?: { url: s
 
 /** POSTs a run to the runner; the runner's refusals become SandboxUnavailable in the reader's language
  *  where they have a key. `onRefused` sees a refusal first (sessions: missing files). */
-async function post(path: string, req: RunBody & { files: unknown[] }, onRefused?: (status: number, body: any) => void): Promise<any> {
+async function post(path: string, req: { limits: Partial<SandboxLimits>; files: unknown[] } & Record<string, unknown>, onRefused?: (status: number, body: any) => void, method = "POST"): Promise<any> {
   const cfg = sandboxConfig();
   if (!cfg) throw new SandboxUnavailable("بيئة التحليل غير مفعّلة على الخادم بعد؛ أبلغ مدير المنصة.");
   const timeout = (req.limits.timeoutMs ?? 60_000) + 90_000;
   let res: Response;
   try {
     res = await fetch(`${cfg.url}${path}`, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.secret}` },
       body: JSON.stringify(req),
       signal: AbortSignal.timeout(timeout),
@@ -129,6 +129,64 @@ export class SessionsUnavailable extends SandboxUnavailable {
   ) {
     super(message);
   }
+}
+
+// ---------------------------------------------------------------- the workspace (plans/24)
+
+/** A /workspace file to sync: with its bytes, or only its sha256 when the session has those bytes (at any path). */
+export type WorkspaceFileReq = { path: string; sha256: string; b64?: string };
+
+/** The runner's answer to a sync (sandbox-runner/src/sessions.ts SyncResult). */
+export type WorkspaceSyncResult = {
+  session: "new" | "continued";
+  added: string[];
+  replaced: string[];
+  removed: string[];
+  unchanged: number;
+  errors: Record<string, string>;
+  workspaceBytes: number;
+  workspaceFiles: number;
+  limitBytes: number;
+};
+
+/** The session lacks the bytes of these paths: send them again with `b64`. */
+export class WorkspaceFilesMissing extends Error {
+  constructor(
+    readonly missing: string[],
+    readonly session: "new" | "continued",
+  ) {
+    super(`the workspace needs these files: ${missing.join(", ")}`);
+  }
+}
+
+/** The runner says /workspace would be over its size (SANDBOX_WORKSPACE_MB differs between the app and the runner). */
+export class WorkspaceFull extends SandboxUnavailable {
+  constructor(
+    readonly bytes: number,
+    readonly limitBytes: number,
+  ) {
+    super(keyed(msg("sandbox.workspaceFull", { mb: Math.round(bytes / 1048576), limit: Math.round(limitBytes / 1048576) })));
+  }
+}
+
+/**
+ * PUT /sessions/:key/files: makes the session's /workspace hold exactly `files` (`complete`) by path and
+ * sha256; only what differs is written, and bytes the session already has at another path are copied
+ * there. Starts the session when there is none (with `limits`).
+ */
+export async function syncWorkspaceFiles(key: string, req: { files: WorkspaceFileReq[]; complete: boolean; limits: Partial<SandboxLimits> }): Promise<WorkspaceSyncResult> {
+  return (await post(
+    `/sessions/${encodeURIComponent(key)}/files`,
+    req,
+    (status, body) => {
+      if (status === 409 && body?.reason === "missingFiles") throw new WorkspaceFilesMissing(Array.isArray(body.missing) ? body.missing.map(String) : [], body.session === "continued" ? "continued" : "new");
+      if (status === 413 && body?.reason === "workspaceFull") throw new WorkspaceFull(Number(body.bytes) || 0, Number(body.limitBytes) || 0);
+      if (status === 503 && body?.reason === "sessionsFull") throw new SessionsUnavailable("sessionsFull", keyed(msg("sandbox.sessionsFull")));
+      // A runner or image from before the shell (protocol 3, image 8): the admin console's sentence.
+      if ((status === 503 && (body?.reason === "sessionsUnsupported" || body?.reason === "execUnsupported")) || status === 404 || status === 405) throw new SessionsUnavailable("sessionsUnsupported", keyed(msg("sandbox.outOfDate", { command: UPDATE_COMMAND })));
+    },
+    "PUT",
+  )) as WorkspaceSyncResult;
 }
 
 /** Ends a session on the runner (DELETE /sessions/:key). False when the runner can't be reached or had no such session. */

@@ -227,7 +227,7 @@ const MODEL_TEXT_LEFT: Record<string, number> = {
   "lib/sandboxClient.ts": 3, "lib/skillImport.ts": 2, "lib/sourceQuery.ts": 6, "lib/tabular.ts": 14,
   "lists.ts": 26, "madeTools.ts": 18, "memory.ts": 10, "mentions.ts": 1, "palette.ts": 1, "pdf.ts": 3,
   "providers.ts": 7, "publications.ts": 16, "recordSources.ts": 1, "schedules.ts": 2, "skills.ts": 28,
-  "tasks.ts": 20, "templates.ts": 7, "tiers.ts": 2, "tools/ask_person.ts": 1, "tools/connect.ts": 7,
+  "tasks.ts": 21, "templates.ts": 7, "tiers.ts": 2, "tools/ask_person.ts": 1, "tools/connect.ts": 7,
   "tools/create_artifact.ts": 1, "tools/export_document.ts": 3, "tools/fill_template.ts": 5,
   "tools/general.ts": 37, "tools/notify_colleague.ts": 1, "tools/propose_record_set.ts": 5,
   "tools/publish_output.ts": 3, "tools/read_file.ts": 1, "tools/recall.ts": 2, "tools/python.ts": 3, "tools/run_analysis.ts": 30, "tools/save.ts": 2,

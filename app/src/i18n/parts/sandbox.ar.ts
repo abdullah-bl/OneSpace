@@ -16,6 +16,10 @@ export const sandboxAr = {
   "sandbox.old.bridge": "الاتصال الذي تحتاجه الأدوات المصنوعة",
   // plans/23 step 3: a session keeps the analysis's variables and files between runs in one chat.
   "sandbox.old.sessions": "حفظ المتغيرات بين التشغيلات",
+  // plans/24: the agent's shell (commands in the chat's sandbox, with the workspace as files).
+  "sandbox.old.shell": "سطر الأوامر للمساعد",
+  "sandbox.workspaceFull": "ملفات هذه المحادثة لا تتسع في بيئة التحليل ({mb} من {limit} MB)؛ أبلغ مدير المنصة.",
+  "sandbox.shellOnly": "التحليل والأدوات المصنوعة تعمل، وسطر أوامر المساعد لا يعمل حتى تُحدَّث.",
   "sandbox.sessionsFull": "بيئة التحليل مشغولة الآن؛ أعد المحاولة بعد قليل.",
   "sandbox.plainStillWork": "التحليل العادي يعمل، والأدوات المصنوعة لا تعمل حتى تُحدَّث.",
   "sandbox.unreachableBody": "لا يصل التطبيق إلى خدمة التشغيل، فلا يعمل تحليل الملفات. تحقق منها على الخادم بالأمر {command}.",

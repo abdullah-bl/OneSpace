@@ -397,6 +397,17 @@ export default defineSchema({
     lastRunAt: v.number(),
     /** The last run ended the session (timeout, out of memory…), or the app ended it: the next run is new. */
     ended: v.optional(v.string()),
+    /** plans/24 step 2: what the last sync put in /workspace (lib/workspaceFiles.ts), so the next one
+     *  sends bytes only for what changed and doesn't read a document's text again. No content. */
+    workspace: v.optional(
+      v.object({
+        entries: v.array(v.object({ path: v.string(), sha256: v.string(), size: v.number(), key: v.optional(v.string()) })),
+        /** Uploads the size cap left out (README.md lists them). */
+        skipped: v.array(v.string()),
+        bytes: v.number(),
+        syncedAt: v.number(),
+      }),
+    ),
   })
     .index("by_key", ["key"])
     .index("by_user", ["userId"])

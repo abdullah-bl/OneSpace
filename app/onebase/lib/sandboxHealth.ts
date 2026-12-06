@@ -9,12 +9,16 @@
 
 import { sandboxConfig } from "./sandboxClient";
 
-/** The runner API this app needs (sandbox-runner/src/server.ts RUNNER_PROTOCOL). 2: sessions (plans/23 step 3). */
-export const EXPECTED_RUNNER = 2;
-/** The run image this app needs (sandbox-runner/image/Dockerfile, label onespace.sandbox.version). 7: sessions. */
-export const EXPECTED_IMAGE = 7;
+/** The runner API this app needs (sandbox-runner/src/server.ts RUNNER_PROTOCOL). 2: sessions (plans/23
+ *  step 3). 3: the shell (exec and /workspace sync, plans/24 step 1). */
+export const EXPECTED_RUNNER = 3;
+/** The run image this app needs (sandbox-runner/image/Dockerfile, label onespace.sandbox.version). 7:
+ *  sessions. 8: the shell (feature "exec"). */
+export const EXPECTED_IMAGE = 8;
 /** The runner protocol that has sessions; with an image that lists the "sessions" feature. */
 export const SESSIONS_RUNNER = 2;
+/** The runner protocol that has the shell and /workspace (plans/24); with an image that lists "exec". */
+export const SHELL_RUNNER = 3;
 /** What fixes "out of date": run in deploy/ (it rebuilds the runner and the run image together). */
 export const UPDATE_COMMAND = "docker compose up -d --build";
 
@@ -24,7 +28,7 @@ export const GVISOR_DOC = "deploy/SETUP.md, 4b";
 /** gvisorMissing: the runner requires gVisor (SANDBOX_REQUIRE_GVISOR=on) and the runtime isn't runsc, so nothing runs. */
 export type SandboxState = "working" | "outOfDate" | "unreachable" | "unconfigured" | "gvisorMissing";
 /** What is older than the app needs. */
-export type SandboxOld = "runner" | "image" | "checks" | "bridge" | "sessions";
+export type SandboxOld = "runner" | "image" | "checks" | "bridge" | "sessions" | "shell";
 
 export type SandboxStatus = {
   state: SandboxState;
@@ -44,6 +48,9 @@ export type SandboxStatus = {
   /** Sessions (plans/23 step 3) can run: runner protocol 2 and an image with the "sessions" feature.
    *  Without them one-shot runs (`/run`) still work, on an older runner too. */
   sessions: boolean;
+  /** The agent's shell and /workspace (plans/24) can run: runner protocol 3 and an image with "exec".
+   *  Without them python, made tools and one-shot runs still work; only the shell is out of date. */
+  shell: boolean;
   runner: number | null;
   imageVersion: number | null;
   expected: { runner: number; image: number };
@@ -58,7 +65,7 @@ const num = (x: unknown): number | null => (typeof x === "number" && Number.isFi
  * versions existed sends none of the fields: it is out of date on every count.
  */
 export function judgeHealth(body: unknown, opts: { configured: boolean; now?: number }): SandboxStatus {
-  const base = { old: [] as SandboxOld[], runtime: null, weak: false, requireGvisor: false, gvisorBridge: null, doc: GVISOR_DOC, bridge: false, sessions: false, runner: null, imageVersion: null, expected: { runner: EXPECTED_RUNNER, image: EXPECTED_IMAGE }, command: UPDATE_COMMAND, checkedAt: opts.now ?? Date.now() };
+  const base = { old: [] as SandboxOld[], runtime: null, weak: false, requireGvisor: false, gvisorBridge: null, doc: GVISOR_DOC, bridge: false, sessions: false, shell: false, runner: null, imageVersion: null, expected: { runner: EXPECTED_RUNNER, image: EXPECTED_IMAGE }, command: UPDATE_COMMAND, checkedAt: opts.now ?? Date.now() };
   if (!opts.configured) return { ...base, state: "unconfigured" };
   const h = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   // No reply, or the runner can't reach its container engine / runtime: nothing runs.
@@ -75,13 +82,15 @@ export function judgeHealth(body: unknown, opts: { configured: boolean; now?: nu
   if (!bridge) old.push("bridge");
   const sessions = (runner ?? 0) >= SESSIONS_RUNNER && checks && features.includes("sessions");
   if (!sessions) old.push("sessions");
+  const shell = (runner ?? 0) >= SHELL_RUNNER && checks && features.includes("exec");
+  if (!shell) old.push("shell");
   const runtime = h.runtime;
   // plans/23 step 2 (a runner from before it sends neither field: not required, nothing known).
   const requireGvisor = h.requireGvisor === true;
   const g = runtime === "runsc" && h.gvisor && typeof h.gvisor === "object" ? (h.gvisor as Record<string, unknown>) : null;
   const gvisorBridge = typeof g?.bridge === "boolean" ? g.bridge : null;
   const state: SandboxState = requireGvisor && runtime !== "runsc" ? "gvisorMissing" : old.length ? "outOfDate" : "working";
-  return { ...base, state, old, runtime, weak: !!runtime && runtime !== "runsc", requireGvisor, gvisorBridge, bridge, sessions, runner, imageVersion };
+  return { ...base, state, old, runtime, weak: !!runtime && runtime !== "runsc", requireGvisor, gvisorBridge, bridge, sessions, shell, runner, imageVersion };
 }
 
 const FRESH_MS = 30_000;
@@ -120,4 +129,10 @@ export function forgetSandboxStatus() {
 export async function bridgeReady(): Promise<boolean> {
   const s = await sandboxStatus();
   return s.state !== "outOfDate" || s.bridge;
+}
+
+/** The same for the shell and /workspace (plans/24): only a runner known to be too old refuses here. */
+export async function shellReady(): Promise<boolean> {
+  const s = await sandboxStatus();
+  return s.state !== "outOfDate" || s.shell;
 }
