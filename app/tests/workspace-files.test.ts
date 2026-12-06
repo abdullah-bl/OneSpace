@@ -88,7 +88,7 @@ describe("workspace files (unit)", () => {
 // ---------------------------------------------------------------- against the runner
 
 const HAS_SANDBOX = await sandboxAvailable();
-if (!HAS_SANDBOX) console.warn("[workspace-files] Docker or the onespace-sandbox:8 image missing: runner tests skipped");
+if (!HAS_SANDBOX) console.warn("[workspace-files] Docker or the onespace-sandbox:9 image missing: runner tests skipped");
 
 let s: Server;
 let f: Fixture;

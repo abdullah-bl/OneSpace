@@ -13,7 +13,7 @@ import { SESSION_KEY, parseMemUsage } from "../src/sessions";
 import { startServer } from "../src/server";
 
 const SECRET = "sessions-secret-" + crypto.randomUUID();
-const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:8";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:9";
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
 const canRun = (await dockerAvailable()) && (await imagePresent(IMAGE));

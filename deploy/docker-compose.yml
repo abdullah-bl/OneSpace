@@ -15,7 +15,7 @@ name: onespace
 
 # The run image's tag, in one place: the image sandbox-image builds and the one the runner starts.
 # (The runner reads the image's real version from its labels; the admin console says when it's old.)
-x-sandbox-image: &sandbox-image onespace-sandbox:8
+x-sandbox-image: &sandbox-image onespace-sandbox:9
 
 services:
   app:

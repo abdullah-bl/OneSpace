@@ -96,7 +96,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     secret,
     host: env.SANDBOX_HOST ?? "127.0.0.1",
     port: num(env.SANDBOX_PORT, 8787),
-    image: env.SANDBOX_IMAGE ?? "onespace-sandbox:8",
+    image: env.SANDBOX_IMAGE ?? "onespace-sandbox:9",
     dockerHost: env.SANDBOX_DOCKER_HOST || undefined,
     runtime,
     requireGvisor,

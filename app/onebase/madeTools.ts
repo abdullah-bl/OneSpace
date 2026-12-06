@@ -26,6 +26,7 @@ import type { Resolution } from "./tiers";
 import { getTool } from "./tools/index";
 import type { AppTool, ToolContext } from "./tools/types";
 import { checkToolArgs } from "./tools/validate";
+import { cliCall, CLI_OPS } from "./onespaceCli";
 
 /** Per run: calls through the bridge, writes waiting for approval, writes run at once. */
 export const BRIDGE_MAX = { calls: 200, pending: 10, autoRuns: 20 };
@@ -106,17 +107,26 @@ export const begin = internalMutation({
 });
 
 /**
- * plans/24 step 3: one `bash` command's bridge token (each command gets its own, as each run does).
- * What the command calls through it goes through bridgeCall's checks, as the person or agent, with what
- * the turn and the session read; it is good only while the command runs.
+ * plans/24 steps 3–4: one `bash` command's bridge (lib/commandBridge.ts opens it). The same run
+ * as a made tool's, with no skill: the command's own token, the turn's tools and scope, and the session
+ * and file scope `onespace search` / `get` need. A script the command runs (a made tool too) calls
+ * through this token, so it can do nothing the person or agent can't (rule 4).
  */
 export const beginCommand = internalMutation({
-  args: { userId: v.id("users"), commandHash: v.string(), threadId: v.optional(v.string()), tokenHash: v.string(), expiresAt: v.number(), ctx: runCtxV },
-  handler: async (ctx, a) =>
-    (await ctx.db.insert("toolRuns", {
+  args: {
+    userId: v.id("users"),
+    commandHash: v.string(),
+    threadId: v.optional(v.string()),
+    tokenHash: v.string(),
+    expiresAt: v.number(),
+    ctx: runCtxV,
+    command: v.object({ sessionKey: v.string(), fileIds: v.optional(v.array(v.string())), memory: v.optional(v.boolean()) }),
+  },
+  handler: async (ctx, a) => {
+    const runId = await ctx.db.insert("toolRuns", {
       userId: a.userId,
-      skillName: "bash",
-      tool: "bash",
+      skillName: "onespace",
+      tool: "command",
       version: 0,
       codeHash: a.commandHash,
       ...(a.threadId ? { threadId: a.threadId } : {}),
@@ -124,11 +134,14 @@ export const beginCommand = internalMutation({
       tokenHash: a.tokenHash,
       expiresAt: a.expiresAt,
       ctx: a.ctx,
+      command: a.command,
       calls: [],
       pending: [],
       autoRuns: [],
       startedAt: Date.now(),
-    })) as string,
+    });
+    return runId as string;
+  },
 });
 
 /** The run behind a bridge token, if it may still call: open, in time, under the call limit, its user still active. */
@@ -140,7 +153,7 @@ export const useToken = internalMutation({
     if (run.calls.length >= BRIDGE_MAX.calls) return { error: `بلغ التشغيل حدّ الاستدعاءات (${BRIDGE_MAX.calls})` };
     // Stopping an agent or disabling a person stops their running tool at once (rule 7).
     if (run.ctx.asAgent ? "error" in (await resolveMemberAgent(ctx, run.userId)) : !(await actorFor(ctx, run.userId))) return { error: "لم يعد من شغّل الأداة قادراً على العمل" };
-    return { run: { _id: run._id as string, userId: run.userId, threadId: run.threadId, ctx: run.ctx, pending: run.pending.length, autoRuns: run.autoRuns.length, label: `${run.skillName}/${run.tool}`, version: run.version } };
+    return { run: { _id: run._id as string, userId: run.userId, threadId: run.threadId, ctx: run.ctx, pending: run.pending.length, autoRuns: run.autoRuns.length, label: `${run.skillName}/${run.tool}`, version: run.version, ...(run.command ? { command: run.command } : {}), fetched: run.fetched ?? 0 } };
   },
 });
 
@@ -157,6 +170,10 @@ export const record = internalMutation({
     read: v.optional(v.array(v.string())),
     pending: v.optional(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.number(), approvalSpaceId: v.optional(v.string()) })),
     autoRun: v.optional(v.any()),
+    /** Bytes `onespace get` served in this call. */
+    fetched: v.optional(v.number()),
+    /** False: counted but not audited (the later pieces of one `onespace get`; the first is). */
+    audit: v.optional(v.boolean()),
   },
   handler: async (ctx, a) => {
     const run = await ctx.db.get(a.runId);
@@ -167,7 +184,9 @@ export const record = internalMutation({
       ctx: { ...run.ctx, read },
       ...(a.pending ? { pending: [...run.pending, a.pending] } : {}),
       ...(a.autoRun ? { autoRuns: [...run.autoRuns, a.autoRun] } : {}),
+      ...(a.fetched ? { fetched: (run.fetched ?? 0) + a.fetched } : {}),
     });
+    if (a.audit === false) return;
     await writeAudit(ctx, {
       userId: run.userId,
       action: "tool.call",
@@ -185,8 +204,8 @@ export const finish = internalMutation({
     const run = await ctx.db.get(runId);
     if (!run) return null;
     await ctx.db.patch(run._id, { state: ok ? "done" : "failed", finishedAt: Date.now(), ok, ...(error ? { error: error.slice(0, 500) } : {}), tokenHash: `closed:${run._id}` });
-    // A shell command's own run (no skill) is audited as sandbox.exec by its tool (tools/bash.ts).
-    if (run.skillId)
+    // A shell command's bridge: its calls are audited one by one (tool.call); the command is `bash`'s.
+    if (run.command || !run.skillId) return { calls: run.calls, pending: run.pending, autoRuns: run.autoRuns, read: run.ctx.read.spaceIds };
     await writeAudit(ctx, {
       userId: run.userId,
       action: "tool.run",
@@ -249,12 +268,14 @@ export const bridgeCall = internalAction({
     const runId = run._id as Id<"toolRuns">;
     const op = String(body?.op ?? "?").slice(0, 20);
     const call = toToolCall(body);
-    const note = async (tool: string, outcome: "ran" | "refused" | "needs_approval" | "error", extra: { detail?: string; read?: string[]; pending?: any; autoRun?: any } = {}) =>
+    const note = async (tool: string, outcome: "ran" | "refused" | "needs_approval" | "error", extra: { detail?: string; read?: string[]; pending?: any; autoRun?: any; fetched?: number; audit?: boolean } = {}) =>
       ctx.runMutation(internal.madeTools.record, { runId, op, tool, outcome, ...extra });
     const refuse = async (tool: string, reason: string): Promise<Reply> => {
       await note(tool, "refused", { detail: reason });
       return { status: "refused", reason };
     };
+    // plans/24 step 4: what only the onespace command asks (search, the connector list, get).
+    if (CLI_OPS.has(op)) return await cliCall(ctx, run, op, body, { note, refuse });
     if ("error" in call) return await refuse(op, call.error);
     let tool = getTool(call.tool) as AppTool;
     // A made tool can do nothing its runner can't (rule 4): only a tool this turn may call.

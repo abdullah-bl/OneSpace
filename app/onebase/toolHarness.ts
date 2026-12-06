@@ -9,6 +9,10 @@ import { internal } from "./_generated/api";
 import { internalAction, internalQuery } from "./_generated/server";
 import { readableSpaceIds } from "./access";
 import { getTool } from "./tools/index";
+import type { ToolContext } from "./tools/types";
+import { openCommandBridge } from "./lib/commandBridge";
+import { sandboxConfig } from "./lib/sandboxClient";
+import { syncWorkspace } from "./lib/workspaceFiles";
 
 export const readableFor = internalQuery({
   args: { userId: v.id("users") },
@@ -44,5 +48,50 @@ export const prepare = internalAction({
     if (!tool) throw new Error(`unknown tool ${name}`);
     const scope = (scopeSpaceIds ?? (await ctx.runQuery(internal.toolHarness.readableFor, { userId }))) as Id<"spaces">[];
     return tool.prepare ? await tool.prepare({ ctx, userId, scopeSpaceIds: scope }, args ?? {}) : (args ?? {});
+  },
+});
+
+/**
+ * plans/24 step 4: one shell command the way step 3's `bash` runs it: sync /workspace, open the
+ * command's own bridge, POST /sessions/:key/exec with it, close the bridge. Returns the runner's
+ * answer, what the command's OneSpace calls did, and (for tests of a closed token) the token.
+ */
+export const command = internalAction({
+  args: {
+    userId: v.id("users"),
+    threadId: v.string(),
+    command: v.string(),
+    scopeSpaceIds: v.optional(v.array(v.string())),
+    fileIds: v.optional(v.array(v.string())),
+    allowedTools: v.optional(v.array(v.string())),
+    asAgent: v.optional(v.boolean()),
+  },
+  handler: async (ctx, a) => {
+    await primeAi(ctx);
+    const s = await ctx.runQuery(internal.sandboxSessions.forRun, { userId: a.userId, threadId: a.threadId });
+    if (!s) throw new Error("no such chat");
+    const spaceIds = (a.scopeSpaceIds ?? (await ctx.runQuery(internal.toolHarness.readableFor, { userId: a.userId }))) as Id<"spaces">[];
+    const scope = { spaceIds: spaceIds as string[], ...(a.fileIds ? { fileIds: a.fileIds } : {}) };
+    await syncWorkspace(ctx, { userId: a.userId, sessionKey: s.key, scope, threadId: a.threadId });
+    const t: ToolContext = { ctx, userId: a.userId, scopeSpaceIds: spaceIds, threadId: a.threadId, ...(a.fileIds ? { scopeFileIds: a.fileIds } : {}), ...(a.allowedTools ? { allowedTools: a.allowedTools } : {}), ...(a.asAgent ? { asAgent: true } : {}) };
+    const b = await openCommandBridge(t, { sessionKey: s.key, scope, command: a.command, timeoutMs: 60_000 });
+    const cfg = sandboxConfig();
+    if (!cfg) throw new Error("no runner");
+    const res = await fetch(`${cfg.url}/sessions/${encodeURIComponent(s.key)}/exec`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.secret}` },
+      body: JSON.stringify({ command: a.command, timeoutSeconds: 60, ...(b.bridge ? { bridge: b.bridge } : {}) }),
+    });
+    const out: any = await res.json();
+    const outcome = await b.finish(!!out?.ok);
+    return {
+      key: s.key,
+      token: b.bridge?.token ?? null,
+      exitCode: (out?.exitCode ?? null) as number | null,
+      stdout: String(out?.stdout ?? ""),
+      stderr: String(out?.stderr ?? ""),
+      changes: ((out?.changes ?? []) as { path: string; kind: string }[]).map((c) => ({ path: c.path, kind: c.kind })),
+      outcome: JSON.parse(JSON.stringify(outcome)),
+    };
   },
 });

@@ -1,9 +1,10 @@
-// Agent tool `bash` (plans/24 step 3): a shell command in this chat's sandbox session, in /workspace.
+// Agent tool `bash` (plans/24 steps 3–4): a shell command in this chat's sandbox session, in /workspace.
 //
 // Running is a read, as `python` is (plans/23): no card to run it. Before each command /workspace is
 // synced with what this person (or agent member) may read now (lib/workspaceFiles.ts); the command
-// gets its own bridge token (madeTools.beginCommand); the runner reports the files it added, changed
-// or removed. What changed is a write, at once (plan 24: no keep step): each change is mapped back to
+// gets its own bridge (lib/commandBridge.ts: one token, refused once the command is over, so
+// `onespace …` and any script it runs call OneSpace as this person or agent); the runner reports the
+// files it added, changed or removed. What changed is a write, at once (plan 24: no keep step): each change is mapped back to
 // its plan 20 path (lib/bashChanges.ts) and goes through the same path as a model's `write` / `edit`
 // of that path: lowered to today's tool (tools/general.ts), then tiers.resolve, delegation
 // (routeWrite, claim), a card for what must ask, «تراجع» for what ran, the tool's own checks. So:
@@ -14,15 +15,19 @@
 //   - a file changed in OneSpace since the sync the command ran on is not overwritten (plan 20's
 //     read before change);
 //   - a card holds the bytes the command wrote (its arguments), so «نفّذ» applies exactly those.
-// The command and where each change went are audited (`sandbox.exec`).
+// What the command asked OneSpace for through its bridge (a connector call that asks, a script's
+// write) comes back with the change lines: done (with «تراجع»), a card, or refused. A file
+// `onespace get` fetched is no change. The command, where each change went and its bridge run (whose
+// calls are audited `tool.call`) are audited (`sandbox.exec`).
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { routeWrite } from "../delegations";
 import type { Resolution } from "../tiers";
 import { clipOutput, csvAsNewTable, diffListCsv, diffMemory, mapChange, outcomeLine, type Mapped, type Outcome } from "../lib/bashChanges";
-import { bridgeUrl, execInSession, type ExecChange, type ExecResult } from "../lib/sandboxClient";
-import { keyed, msg, plainError } from "../lib/say";
+import { openCommandBridge, type CommandBridge, type CommandBridgeOutcome } from "../lib/commandBridge";
+import { execInSession, type ExecChange, type ExecResult } from "../lib/sandboxClient";
+import { keyed, msg, plainError, plainText } from "../lib/say";
 import { sha256Hex, syncWorkspace, type SyncedEntry, type WorkspaceSync } from "../lib/workspaceFiles";
 import { RUN_LIMITS } from "./run_analysis";
 import type { AppTool, AutoRun, PendingWrite, ToolContext, ToolResult } from "./types";
@@ -37,7 +42,6 @@ const MAX_SECONDS = 120;
 const MAX_WAITING = 5;
 /** What the step under the answer keeps of the command's output (the model gets the runner's cut). */
 const SHOWN_OUTPUT = 8000;
-const TOKEN_GRACE_MS = 30_000;
 
 type Line = { path: string; outcome: Outcome; why?: string; to?: string };
 type Read = { spaceIds: string[]; fileIds: string[] };
@@ -146,7 +150,7 @@ function decodeText(b64: string): string | null {
 type Work = { c: ExecChange; m: Extract<Mapped, { tree: string }>; text: string; was?: SyncedEntry };
 
 /** The command's changes as writes, one line each. */
-async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: string, read: Read): Promise<{ lines: Line[]; autoRuns: AutoRun[]; proposals: PendingWrite[]; spaceIds: string[] }> {
+async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: string, read: Read, sensitive: Sensitive): Promise<{ lines: Line[]; autoRuns: AutoRun[]; proposals: PendingWrite[]; spaceIds: string[] }> {
   const lines: Line[] = [];
   const autoRuns: AutoRun[] = [];
   const proposals: PendingWrite[] = [];
@@ -157,11 +161,16 @@ async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: s
     return { lines, autoRuns, proposals, spaceIds: [] };
   }
   const synced = new Map(sync.entries.map((e) => [e.path, e]));
-  const sensitive = (await t.ctx.runQuery(internal.workspaceFiles.loadedSensitive, { userId: t.userId, key, spaceIds: sync.spaceIds })) as Sensitive;
+  // Files `onespace get` fetched during the command: the session record holds them now with these bytes.
+  const held = res.changes.some((c) => c.kind !== "removed")
+    ? ((await t.ctx.runQuery(internal.workspaceFiles.held, { userId: t.userId, key })) as { entries: { path: string; sha256: string }[]; fetched: string[] } | null)
+    : null;
+  const fetched = new Map((held?.entries ?? []).filter((e) => held!.fetched.includes(e.path)).map((e) => [e.path, e.sha256]));
 
   // Where each change lands, and its text.
   const work: Work[] = [];
   for (const c of res.changes) {
+    if (c.kind !== "removed" && c.sha256 && fetched.get(c.path) === c.sha256) continue;
     const m = mapChange(c.path, sync.spaces);
     if (m.at === "readOnly") {
       note(c.path, "notKept", m.why);
@@ -348,7 +357,7 @@ function scopeOf(t: ToolContext) {
 }
 
 /** The result the model reads: exit code, output as the runner cut it, one line per change. */
-function report(res: ExecResult, sync: WorkspaceSync, lines: Line[]): string {
+function report(res: ExecResult, sync: WorkspaceSync, lines: Line[], bridged: CommandBridgeOutcome | null): string {
   const out: string[] = [];
   if (sync.restarted) out.push("(the session restarted: what was in .tmp/ is gone)");
   if (res.timedOut) out.push(`timed out (the session ended; the next command starts a new one)`);
@@ -358,7 +367,8 @@ function report(res: ExecResult, sync: WorkspaceSync, lines: Line[]): string {
   if (res.stdout) out.push(`stdout:\n${res.stdout.replace(/\n$/, "")}`);
   if (res.stderr) out.push(`stderr:\n${res.stderr.replace(/\n$/, "")}`);
   if (lines.length) out.push(`changes:\n${lines.map((l) => outcomeLine(l.path, l.outcome, l.why)).join("\n")}`);
-  if (lines.some((l) => l.outcome === "waiting")) out.push("What waits for approval is not done yet: say it will happen once approved.");
+  if (bridged?.lines.length) out.push(`onespace calls:\n${bridged.lines.join("\n")}`);
+  if (lines.some((l) => l.outcome === "waiting") && !bridged?.proposals.length) out.push("What waits for approval is not done yet: say it will happen once approved.");
   return out.join("\n");
 }
 
@@ -402,32 +412,19 @@ export const bash: AppTool<Args> = {
       return { content: `the command did not run: ${why}`, failed: true, display: keyed(msg("srv.bash.failed", { error: why })) };
     }
     const turnRead = t.readSoFar?.() ?? { spaceIds: [], fileIds: [] };
-    const read: Read = { spaceIds: [...new Set([...turnRead.spaceIds, ...sync.spaceIds])], fileIds: turnRead.fileIds };
+    // The sensitive spaces this session has loaded since it started count as read too: their data stays in them,
+    // for what the command writes in /workspace and for what it asks through its bridge.
+    const sensitive = (await t.ctx.runQuery(internal.workspaceFiles.loadedSensitive, { userId: t.userId, key: s.key, spaceIds: sync.spaceIds })) as Sensitive;
+    const read: Read = { spaceIds: [...new Set([...turnRead.spaceIds, ...sync.spaceIds, ...sensitive.map((x) => x.spaceId)])], fileIds: turnRead.fileIds };
     const timeoutSeconds = Math.min(Math.max(Math.round(Number(a?.timeoutSeconds) || DEFAULT_SECONDS), 1), MAX_SECONDS);
 
-    // This command's own bridge token (as each made tool's run has): what it calls is checked call by call.
-    const url = bridgeUrl();
-    const sha = (x: string) => new Bun.CryptoHasher("sha256").update(x).digest("hex");
-    let runId: Id<"toolRuns"> | null = null;
-    let token = "";
-    if (url) {
-      token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
-      runId = (await t.ctx.runMutation(internal.madeTools.beginCommand, {
-        userId: t.userId,
-        commandHash: sha(command),
-        ...(t.threadId ? { threadId: t.threadId } : {}),
-        tokenHash: sha(token),
-        expiresAt: Date.now() + timeoutSeconds * 1000 + TOKEN_GRACE_MS,
-        ctx: {
-          scopeSpaceIds: t.scopeSpaceIds as string[],
-          allowedTools: t.allowedTools ?? [],
-          asAgent: !!t.asAgent,
-          ...(t.fromOutside ? { fromOutside: true } : {}),
-          ...(t.agentId ? { agentId: t.agentId } : {}),
-          ...(t.sharedSpaceId ? { sharedSpaceId: t.sharedSpaceId as string } : {}),
-          read: { spaceIds: read.spaceIds.slice(0, 200), fileIds: read.fileIds.slice(0, 500) },
-        },
-      })) as Id<"toolRuns">;
+    // This command's own bridge (as each made tool's run has): what it calls is checked call by call.
+    let bridge: CommandBridge;
+    try {
+      bridge = await openCommandBridge(t, { sessionKey: s.key, scope, command, timeoutMs: timeoutSeconds * 1000, read });
+    } catch (e) {
+      const why = plainError(e);
+      return { content: `the command did not run: ${why}`, failed: true, display: keyed(msg("srv.bash.failed", { error: why })) };
     }
     let res: ExecResult;
     try {
@@ -435,19 +432,20 @@ export const bash: AppTool<Args> = {
         command,
         timeoutSeconds,
         limits: { memoryMb: RUN_LIMITS.memoryMb, cpus: RUN_LIMITS.cpus, pids: RUN_LIMITS.pids, outputMb: RUN_LIMITS.outputMb },
-        ...(url ? { bridge: { url, token } } : {}),
+        ...(bridge.bridge ? { bridge: bridge.bridge } : {}),
       });
     } catch (e) {
-      if (runId) await t.ctx.runMutation(internal.madeTools.finish, { runId, ok: false, error: plainError(e) });
       const why = plainError(e);
+      await bridge.finish(false, why);
       return { content: `the command did not run: ${why}`, failed: true, display: keyed(msg("srv.bash.failed", { error: why })) };
     }
-    const bridged = runId ? await t.ctx.runMutation(internal.madeTools.finish, { runId, ok: !!res.ok, ...(res.error ? { error: res.error } : {}) }) : null;
+    // The token is refused from here on; what its calls did comes back with the command.
+    const bridged = await bridge.finish(!!res.ok, res.error);
 
-    const kept = await keep(t, res, sync, s.key, read);
-    // Writes the command made through the bridge (a script's onespace calls) come back like a made tool's.
-    const autoRuns = [...kept.autoRuns, ...((bridged?.autoRuns ?? []) as AutoRun[])];
-    const proposals = [...kept.proposals, ...((bridged?.pending ?? []) as PendingWrite[])];
+    const kept = await keep(t, res, sync, s.key, read, sensitive);
+    // Writes the command made through the bridge (onespace connector, a script's onespace calls) come back like a made tool's.
+    const autoRuns = [...kept.autoRuns, ...bridged.autoRuns];
+    const proposals = [...kept.proposals, ...bridged.proposals];
     await t.ctx.runMutation(internal.workspaceFiles.executed, {
       key: s.key,
       userId: t.userId,
@@ -458,21 +456,30 @@ export const bash: AppTool<Args> = {
       changes: res.changes.map((c) => ({ path: c.path, kind: c.kind, sha256: c.sha256, size: c.size })),
       outcomes: kept.lines.map((l) => ({ path: l.path, outcome: l.outcome, ...(l.to ? { to: l.to } : {}) })),
       spaceIds: sync.spaceIds as Id<"spaces">[],
+      ...(bridged.calls ? { bridge: { runId: bridge.runId, calls: bridged.calls, refused: bridged.refused.length, waiting: bridged.proposals.length, done: bridged.autoRuns.length } } : {}),
     });
 
     const count = (o: Outcome) => kept.lines.filter((l) => l.outcome === o).length;
     const ran = res.timedOut || res.sessionEnded ? msg("srv.bash.ended") : msg("srv.bash.ran", { code: String(res.exitCode ?? "—") });
-    const summary = kept.lines.length ? msg("srv.bash.summary", { kept: count("kept"), waiting: count("waiting"), notKept: count("notKept") + count("refused") }) : null;
+    const counted = kept.lines.length + bridged.autoRuns.length + bridged.proposals.length + bridged.refused.length;
+    const summary = counted
+      ? msg("srv.bash.summary", { kept: count("kept") + bridged.autoRuns.length, waiting: count("waiting") + bridged.proposals.length, notKept: count("notKept") + count("refused") + bridged.refused.length })
+      : null;
+    const callLines = [
+      ...bridged.autoRuns.map((r) => keyed(msg("srv.bash.callDone", { what: r.display ? plainText(r.display) : r.label.replace(/…$/, "") }))),
+      ...bridged.proposals.map((p) => keyed(msg("srv.bash.callWaiting", { what: p.label.replace(/…$/, "") }))),
+      ...bridged.refused.map((r) => keyed(msg("srv.bash.callRefused", { what: r.detail ? `${r.tool}: ${r.detail}` : r.tool }))),
+    ];
     return {
-      content: report(res, sync, kept.lines),
+      content: report(res, sync, kept.lines, bridged),
       display: keyed(summary ? msg("srv.bash.ranWith", { ran, summary }) : ran),
       shell: {
         command: command.slice(0, 4000),
         output: clipOutput([res.stdout, res.stderr].filter(Boolean).join("\n"), SHOWN_OUTPUT),
-        lines: kept.lines.slice(0, 60).map((l) => keyed(msg(`srv.bash.${l.outcome}`, { path: l.path }))),
+        lines: [...kept.lines.slice(0, 60).map((l) => keyed(msg(`srv.bash.${l.outcome}`, { path: l.path }))), ...callLines.slice(0, 20)],
       },
       // What the command read (the whole /workspace) counts for the turn's later writes, as a read does.
-      spaceIds: [...new Set([...sync.spaceIds, ...kept.spaceIds])],
+      spaceIds: [...new Set([...sync.spaceIds, ...kept.spaceIds, ...bridged.spaceIds])],
       ...(autoRuns.length ? { autoRuns } : {}),
       ...(proposals.length ? { proposals } : {}),
     };

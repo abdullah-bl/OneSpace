@@ -27,4 +27,7 @@ export const srvToolsEn = {
   "srv.bash.waiting": "Waiting for approval: {path}",
   "srv.bash.refused": "Refused: {path}",
   "srv.bash.notKept": "Not kept: {path}",
+  "srv.bash.callDone": "Done: {what}",
+  "srv.bash.callWaiting": "Waiting for approval: {what}",
+  "srv.bash.callRefused": "Refused: {what}",
 } satisfies Partial<Record<keyof typeof srvToolsAr, string>>;

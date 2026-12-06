@@ -30,4 +30,8 @@ export const srvToolsAr = {
   "srv.bash.waiting": "ينتظر الموافقة: {path}",
   "srv.bash.refused": "رُفض: {path}",
   "srv.bash.notKept": "لم يُحفظ: {path}",
+  // plans/24 step 4: what the command asked OneSpace for (onespace …, a made tool's script).
+  "srv.bash.callDone": "نُفّذ: {what}",
+  "srv.bash.callWaiting": "ينتظر الموافقة: {what}",
+  "srv.bash.callRefused": "رُفض: {what}",
 } as const;

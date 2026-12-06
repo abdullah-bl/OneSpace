@@ -199,6 +199,17 @@ export const memoryText = (lines: string[]) => (lines.length ? lines.map((l) => 
 
 export type ReadmeInfo = { spaces: string[]; me: boolean; memory: boolean; chat: boolean };
 
+/** README.md's section on the `onespace` command (plans/24 step 4, image 9). */
+const ONESPACE_HELP = [
+  "",
+  "The onespace command (each call is checked as you; JSON out, --text for plain):",
+  '- onespace search "<query>" [--space <name>] [--limit N]   search by meaning; results carry their path here',
+  "- onespace connector list                                   the connectors you may use, with their tools",
+  "- onespace connector <connector> <tool> '<json>'            call one (a write may wait for approval as a card)",
+  "- onespace get <path>                                       fetch a file listed as not loaded",
+  "- python <skill folder>/<script>.py '<json>'                run a skill's script (a made tool) with its arguments",
+];
+
 /** /workspace/README.md: the tree and what is read only, plain, for the model. */
 export function readmeText(info: ReadmeInfo, skipped: { path: string; size: number }[], capBytes: number): string {
   const lines = [
@@ -228,17 +239,19 @@ export function readmeText(info: ReadmeInfo, skipped: { path: string; size: numb
     lines.push("", `Not loaded (over the ${Math.round(capBytes / MB)} MB limit of /workspace); run \`onespace get <path>\` to fetch one:`);
     for (const s of skipped) lines.push(`- ${s.path} (${(s.size / MB).toFixed(1)} MB)`);
   }
+  lines.push(...ONESPACE_HELP);
   return lines.join("\n") + "\n";
 }
 
 /**
  * The size cap: while the files are over `capBytes`, the largest uploaded file is left out (the
  * largest first, then by path). Derived text is never left out: it is what grep needs, and small.
+ * `pinned` (uploads `onespace get` fetched into this session) are left out only after every other one.
  */
-export function capWorkspace<T extends { path: string; size: number; kind: string }>(entries: T[], capBytes: number): { kept: T[]; skipped: T[] } {
+export function capWorkspace<T extends { path: string; size: number; kind: string }>(entries: T[], capBytes: number, pinned: ReadonlySet<string> = new Set()): { kept: T[]; skipped: T[] } {
   let total = entries.reduce((n, e) => n + e.size, 0);
   if (total <= capBytes) return { kept: entries, skipped: [] };
-  const uploads = entries.filter((e) => e.kind === "file").sort((a, b) => b.size - a.size || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const uploads = entries.filter((e) => e.kind === "file").sort((a, b) => Number(pinned.has(a.path)) - Number(pinned.has(b.path)) || b.size - a.size || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const skip = new Set<T>();
   for (const e of uploads) {
     if (total <= capBytes) break;
@@ -282,7 +295,7 @@ export type WorkspaceSync = {
   entries: SyncedEntry[];
 };
 
-type Listed = { entries: WorkspaceEntry[]; held: HeldEntry[]; readme: ReadmeInfo; spaceIds: string[]; sensitiveSpaceIds: string[]; spaces: WorkspaceSpace[] };
+type Listed = { entries: WorkspaceEntry[]; held: HeldEntry[]; fetched: string[]; readme: ReadmeInfo; spaceIds: string[]; sensitiveSpaceIds: string[]; spaces: WorkspaceSpace[] };
 
 /**
  * Before each command: makes the session's /workspace match what this person may read now in this
@@ -317,10 +330,11 @@ export async function syncWorkspace(ctx: ActionCtx, a: { userId: Id<"users">; se
 
   // The cap, with README.md counted in it.
   const cap = workspaceCapBytes();
-  let { kept, skipped } = capWorkspace(entries, cap);
+  const pinned = new Set(listed.fetched ?? []);
+  let { kept, skipped } = capWorkspace(entries, cap, pinned);
   let readme = readmeText(listed.readme, skipped, cap);
   while (kept.reduce((n, e) => n + e.size, 0) + byteSize(readme) > cap && kept.some((e) => e.kind === "file")) {
-    ({ kept, skipped } = capWorkspace(entries, cap - byteSize(readme) - 1024));
+    ({ kept, skipped } = capWorkspace(entries, cap - byteSize(readme) - 1024, pinned));
     readme = readmeText(listed.readme, skipped, cap);
   }
   const all: WorkspaceEntry[] = [...kept, { path: "README.md", sha256: sha256Hex(readme), size: byteSize(readme), kind: "readme", source: "readme", text: readme }];
