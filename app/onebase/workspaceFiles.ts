@@ -35,8 +35,9 @@ const scopeArgs = {
   fileIds: v.optional(v.array(v.string())),
   memory: v.optional(v.boolean()),
   threadId: v.optional(v.string()),
+  chosenSpaceIds: v.optional(v.array(v.string())),
 };
-type ScopeArgs = { userId: Id<"users">; spaceIds: string[]; fileIds?: string[]; memory?: boolean; threadId?: string };
+type ScopeArgs = { userId: Id<"users">; spaceIds: string[]; fileIds?: string[]; memory?: boolean; threadId?: string; chosenSpaceIds?: string[] };
 
 /** `spaces`: each space's folder on disk, its name in plan 20's tree and its id (plans/24 step 3 maps a
  *  command's changes back to tree paths with it). */
@@ -57,7 +58,26 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
   const shared = !!meta && isSharedThread(meta);
   const memory = a.memory !== false && !meta?.noMemory;
   const readable = new Set<string>(await readableSpaceIds(ctx, a.userId));
-  const w: Where = { userId: a.userId, scopeSpaceIds: a.spaceIds.filter((s) => readable.has(s)), ...(a.threadId ? { threadId: a.threadId } : {}), memory };
+  // A sensitive space loads only when the person picked it: the chat is in it or scoped to it (or to
+  // one of its files), a chosen file is in it, or the turn @mentions it. Else a general chat of someone
+  // who reads it would load it, and nothing a command writes outside it could be kept (plans/23).
+  const picked = new Set<string>(a.chosenSpaceIds ?? []);
+  if (meta?.spaceId) picked.add(meta.spaceId);
+  if (meta?.scope.kind === "space" && meta.scope.id) picked.add(meta.scope.id);
+  for (const fid of [...(a.fileIds ?? []), ...(meta?.scope.kind === "file" && meta.scope.id ? [meta.scope.id] : [])]) {
+    const id = ctx.db.normalizeId("files", fid);
+    const f = id ? await ctx.db.get(id) : null;
+    if (f) picked.add(f.spaceId);
+  }
+  const inScope: string[] = [];
+  const heldBack: string[] = [];
+  for (const sid of a.spaceIds.filter((s) => readable.has(s))) {
+    const id = ctx.db.normalizeId("spaces", sid);
+    const sp = id ? await ctx.db.get(id) : null;
+    if (sp?.sensitive && !picked.has(sid)) heldBack.push(sp.name);
+    else inScope.push(sid);
+  }
+  const w: Where = { userId: a.userId, scopeSpaceIds: inScope, ...(a.threadId ? { threadId: a.threadId } : {}), memory };
   const spaces = (await reachableSpaces(ctx, w)).filter((s) => readable.has(s.space._id));
   const chosen = a.fileIds ? new Set(a.fileIds) : null;
 
@@ -147,7 +167,7 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
     }
   }
 
-  if (filesOnly) return { entries: finalizePaths(out), readme: { spaces: spaces.map((s) => diskSeg(s.name)), me: !shared, memory, chat: !!meta }, spaceIds: spaces.map((s) => s.space._id as string), sensitiveSpaceIds: spaces.filter((s) => s.space.sensitive).map((s) => s.space._id as string), spaces: spaces.map((s) => ({ seg: diskSeg(s.name), name: s.name, spaceId: s.space._id as string })) };
+  if (filesOnly) return { entries: finalizePaths(out), readme: { spaces: spaces.map((s) => diskSeg(s.name)), me: !shared, memory, chat: !!meta, ...(heldBack.length ? { heldBack } : {}) }, spaceIds: spaces.map((s) => s.space._id as string), sensitiveSpaceIds: spaces.filter((s) => s.space.sensitive).map((s) => s.space._id as string), spaces: spaces.map((s) => ({ seg: diskSeg(s.name), name: s.name, spaceId: s.space._id as string })) };
   // me/: never in a shared chat.
   if (!shared) {
     if (memory) {
@@ -170,7 +190,7 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
 
   return {
     entries: finalizePaths(out),
-    readme: { spaces: spaces.map((s) => diskSeg(s.name)), me: !shared, memory, chat: !!meta },
+    readme: { spaces: spaces.map((s) => diskSeg(s.name)), me: !shared, memory, chat: !!meta, ...(heldBack.length ? { heldBack } : {}) },
     spaceIds: spaces.map((s) => s.space._id as string),
     sensitiveSpaceIds: spaces.filter((s) => s.space.sensitive).map((s) => s.space._id as string),
     spaces: spaces.map((s) => ({ seg: diskSeg(s.name), name: s.name, spaceId: s.space._id as string })),
@@ -256,7 +276,7 @@ export const sync = internalAction({
   handler: async (ctx, a): Promise<WorkspaceSync & { key: string }> => {
     const s = await ctx.runQuery(internal.sandboxSessions.forRun, { userId: a.userId, threadId: a.threadId });
     if (!s) throw new Error("no such chat");
-    const r = await syncWorkspace(ctx, { userId: a.userId, sessionKey: s.key, threadId: a.threadId, scope: { spaceIds: a.spaceIds, ...(a.fileIds ? { fileIds: a.fileIds } : {}), ...(a.memory !== undefined ? { memory: a.memory } : {}) } });
+    const r = await syncWorkspace(ctx, { userId: a.userId, sessionKey: s.key, threadId: a.threadId, scope: { spaceIds: a.spaceIds, ...(a.fileIds ? { fileIds: a.fileIds } : {}), ...(a.memory !== undefined ? { memory: a.memory } : {}), ...(a.chosenSpaceIds ? { chosenSpaceIds: a.chosenSpaceIds } : {}) } });
     return { ...r, key: s.key };
   },
 });

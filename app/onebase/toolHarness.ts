@@ -39,13 +39,15 @@ export const run = internalAction({
     // plans/21 §6 (run_tool): what the turn may call, and whether a member agent runs it.
     allowedTools: v.optional(v.array(v.string())),
     asAgent: v.optional(v.boolean()),
+    // plans/24: spaces the person picked (@mentions): a sensitive one loads into /workspace only then.
+    chosenSpaceIds: v.optional(v.array(v.string())),
   },
-  handler: async (ctx, { userId, name, args, scopeSpaceIds, threadId, allowedTools, asAgent }) => {
+  handler: async (ctx, { userId, name, args, scopeSpaceIds, threadId, allowedTools, asAgent, chosenSpaceIds }) => {
     await primeAi(ctx);
     const tool = getTool(name);
     if (!tool) throw new Error(`unknown tool ${name}`);
     const scope = (scopeSpaceIds ?? (await ctx.runQuery(internal.toolHarness.readableFor, { userId }))) as Id<"spaces">[];
-    return await tool.run({ ctx, userId, scopeSpaceIds: scope, threadId, ...(allowedTools ? { allowedTools } : {}), ...(asAgent ? { asAgent } : {}) }, args ?? {});
+    return await tool.run({ ctx, userId, scopeSpaceIds: scope, threadId, ...(allowedTools ? { allowedTools } : {}), ...(asAgent ? { asAgent } : {}), ...(chosenSpaceIds ? { chosenSpaceIds } : {}) }, args ?? {});
   },
 });
 
