@@ -212,6 +212,20 @@ describe("answers", () => {
     expect(chats.length).toBe(0);
   });
 
+  test("the embedder down at question time: the turn still answers, from keyword search", async () => {
+    const id = await addBytes(s, tok("mgr"), f.spaces.S_every, "بدل-السكن.txt", "# بدل السكن\nيصرف بدل السكن EMBEDDOWN-7007 ثلاثة رواتب سنوياً.", "text/plain");
+    expect(await waitIngest(s, tok("mgr"), f.spaces.S_every, id)).toMatchObject({ state: "ready" });
+    ai.queryEmbedsDown = true;
+    try {
+      const t = await newThread(s, tok("rdr"));
+      const a = await ask(s, tok("rdr"), t, "كم بدل السكن EMBEDDOWN-7007؟");
+      expect(a.citations.some((c: any) => c.fileId === id)).toBe(true);
+      expect(a.text).toMatch(/\[\d+\]/);
+    } finally {
+      ai.queryEmbedsDown = false;
+    }
+  });
+
   test("a follow-up is rewritten into a standalone query by the fast model (JSON-schema constrained)", async () => {
     const t = await newThread(s, tok("mem"));
     await ask(s, tok("mem"), t, "كم يوماً يجوز العمل عن بعد TEXTKEY-1001؟");

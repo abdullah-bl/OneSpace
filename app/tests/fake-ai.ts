@@ -18,7 +18,8 @@ export const GENERAL_ANSWER = "إجابة عامة من معرفة النموذ�
 export const FAKE_TITLE = "عنوان مقترح";
 export const OCR_TEXT ="# صفحة ممسوحة\nنص مستخرج بالرؤية OCRWORD-4471 عن لائحة الأرشفة";
 
-export type FakeAI = { url: string; dims: number; requests: any[]; stop: () => void };
+/** `queryEmbedsDown`: set it to make query embeddings fail (503), like an embedder that went down after indexing. */
+export type FakeAI = { url: string; dims: number; requests: any[]; stop: () => void; queryEmbedsDown?: boolean };
 
 function vec(text: string, dims: number) {
   const v = new Array(dims).fill(0);
@@ -95,6 +96,7 @@ function answerFor(body: any): { text: string; toolCalls: { name: string; args: 
 
 export function startFakeAI(dims = 64): FakeAI {
   const requests: any[] = [];
+  const self = { queryEmbedsDown: false };
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -105,6 +107,7 @@ export function startFakeAI(dims = 64): FakeAI {
       requests.push({ path: url.pathname, body });
       if (url.pathname === "/v1/embeddings") {
         const input: string[] = Array.isArray(body.input) ? body.input : [body.input];
+        if (self.queryEmbedsDown && input.some((t) => /^task: [^|]*\| query: /.test(t))) return new Response("embedder down", { status: 503 });
         return Response.json({ data: input.map((t, index) => ({ index, embedding: vec(stripPrefix(t), dims) })), model: body.model });
       }
       if (url.pathname === "/v1/rerank") {
@@ -198,7 +201,18 @@ export function startFakeAI(dims = 64): FakeAI {
       return new Response("not found", { status: 404 });
     },
   });
-  return { url: `http://127.0.0.1:${server.port}/v1`, dims, requests, stop: () => server.stop(true) };
+  return {
+    url: `http://127.0.0.1:${server.port}/v1`,
+    dims,
+    requests,
+    stop: () => server.stop(true),
+    get queryEmbedsDown() {
+      return self.queryEmbedsDown;
+    },
+    set queryEmbedsDown(v: boolean) {
+      self.queryEmbedsDown = v;
+    },
+  };
 }
 
 /** Environment for a onebase server that talks to this fake. */

@@ -32,7 +32,8 @@ export type Hit = {
   steering?: boolean;
 };
 
-export type SearchResult = { hits: Hit[]; candidates: Hit[]; reranked: boolean; spaces: string[] };
+/** `vectorDown`: the embedder could not be reached, so only keyword search ran. */
+export type SearchResult = { hits: Hit[]; candidates: Hit[]; reranked: boolean; spaces: string[]; vectorDown?: true };
 
 const RRF_K = 60;
 
@@ -122,9 +123,18 @@ export async function searchDocuments(
   type Cand = { fileId: string; text: string };
   const vectorHits: (Cand & { score: number })[] = [];
   const textLists: Cand[][] = [];
+  let vectorDown = false;
   await Promise.all(
     scope.spaces.map(async (spaceId) => {
-      const vec = await ctx.components.docs.search({ namespace: spaceId, query: QUERY_MARK + opts.query, limit: pool, mode: "vector" });
+      // The query is embedded here. If the embedder is down, keyword search still answers:
+      // a turn should never fail because one half of hybrid search is unavailable.
+      let vec: Awaited<ReturnType<typeof ctx.components.docs.search>> = [];
+      try {
+        vec = await ctx.components.docs.search({ namespace: spaceId, query: QUERY_MARK + opts.query, limit: pool, mode: "vector" });
+      } catch (err) {
+        if (!vectorDown) console.warn("vector search failed, using keyword search only:", err instanceof Error ? err.message : err);
+        vectorDown = true;
+      }
       for (const h of vec) {
         const fileId = String((h.metadata as any)?.fileId ?? "");
         if (!fileId || (fileSet && !fileSet.has(fileId))) continue;
@@ -181,7 +191,7 @@ export async function searchDocuments(
   } catch (err) {
     console.warn("rerank failed, using fused order:", err);
   }
-  return { hits: hits.slice(0, limit), candidates, reranked, spaces: scope.spaces };
+  return { hits: hits.slice(0, limit), candidates, reranked, spaces: scope.spaces, ...(vectorDown ? { vectorDown: true } : {}) };
 }
 
 /** Retrieval only, for the evaluation script (Recall@10). Internal: admin key. */
