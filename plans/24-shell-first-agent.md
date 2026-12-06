@@ -54,7 +54,7 @@ Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Builds on 
 - `PUT /sessions/:key/files` syncs `/workspace` by sha256 (add, replace, remove), before each command.
 - Changes are found by sha256 of `/workspace` after each command (only paths the app wrote or the command touched; `inotify` if cheap under gVisor).
 
-**[decide]** Whether `python`'s kept variables (plan 23) stay as `python -i`-like sessions inside `bash` (`onespace py "<code>"` keeps a Python process per session) or go: Claude Code keeps none, and step 7 found that a stale variable was the one new kind of mistake.
+**Decided: files only, no Python process kept.** Each command starts fresh, as in Claude Code; what should last is written to a file (a cleaned table as `.parquet` or `.csv` under the session's scratch folder, `/workspace/.tmp/`, which is never kept to OneSpace). The session's container, its files and the warm pool (plan 23) stay; plan 23's kept variables go when `toolMode: shell` is on. Why: Claude Code keeps none, and plan 23 step 7 found that a stale variable was the one new kind of mistake sessions brought.
 
 ## In the app
 
@@ -95,6 +95,6 @@ Status: proposal, 2026-12-06. Open decisions are marked **[decide]**. Builds on 
 ## Open decisions
 
 - **Decided (2026-12-06):** changes are kept at once after each command, like Claude Code, not on a `keep` step. Why: the owner wants Claude Code's way; delegation and «تراجع» already cover what a keep step would.
-- **[decide]** Keep a Python process per session (`onespace py`) or files only.
+- **Decided (2026-12-06):** files only; no Python process is kept between commands (see In the runner).
 - **[decide]** The `/workspace` size cap and lazy fetch.
 - **[decide]** Whether `search` stays a tool or only the CLI (the bench in step 6 decides).
