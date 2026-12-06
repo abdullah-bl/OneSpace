@@ -473,6 +473,15 @@ export const templateText = internalQuery({
 // ---------------------------------------------------------------- the context tree
 
 /** The short tree for the system prompt (plans/20 «The context shows a short tree»). */
+/** plans/24 step 5: whether an app is within this turn's reach (toolMode "shell" offers test_app then). */
+export async function appsInReach(ctx: QueryCtx, w: Where): Promise<boolean> {
+  for (const s of (await reachableSpaces(ctx, w)).slice(0, 50)) {
+    const apps = await ctx.db.query("artifacts").withIndex("by_space", (q) => q.eq("spaceId", s.space._id)).filter((q) => q.eq(q.field("kind"), "app")).first();
+    if (apps) return true;
+  }
+  return false;
+}
+
 export async function contextTree(ctx: QueryCtx, w: Where): Promise<string> {
   const spaces = await reachableSpaces(ctx, w);
   const here = await hereSpace(ctx, w, spaces);

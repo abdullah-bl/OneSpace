@@ -372,7 +372,7 @@ function WorkspaceLanguage() {
   );
 }
 
-/** plans/20: the assistants' tool set: a few general tools over the workspace tree, or the named ones. */
+/** plans/20: the assistants' tool set: a few general tools over the workspace tree, or the named ones; plans/24 step 5: a shell. */
 function ToolSet() {
   const m = useQuery(api.account.toolMode);
   const set = useMutation(api.account.setToolMode);
@@ -381,9 +381,9 @@ function ToolSet() {
     <section>
       <h2 className="section-title mb-3">{tt("admin.tools.title")}</h2>
       <div className="card flex flex-wrap items-center gap-3 p-4 text-sm">
-        <p className="min-w-0 flex-1 text-muted">{m.mode === "simple" ? tt("admin.tools.simpleBody") : tt("admin.tools.fullBody")}</p>
+        <p className="min-w-0 flex-1 text-muted">{tt(`admin.tools.${m.mode}Body`)}</p>
         <span className="inline-flex rounded-md border border-line p-0.5" role="radiogroup" aria-label={tt("admin.tools.title")}>
-          {(["simple", "full"] as const).map((x) => (
+          {(["shell", "simple", "full"] as const).map((x) => (
             <button
               key={x}
               role="radio"
@@ -391,7 +391,7 @@ function ToolSet() {
               className={`h-8 rounded px-3 ${m.mode === x ? "bg-active text-ink" : "text-muted hover:text-ink"}`}
               onClick={() => void set({ mode: x }).catch((e) => void tell(errorText(e)))}
             >
-              {x === "simple" ? tt("admin.tools.simple") : tt("admin.tools.full")}
+              {tt(`admin.tools.${x}`)}
             </button>
           ))}
         </span>

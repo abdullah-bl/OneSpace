@@ -68,8 +68,9 @@ export default defineSchema({
     // plans/22: the language for people who haven't chosen one (admin; unset = Arabic).
     defaultLang: v.optional(uiLang),
     // plans/20: the assistants' tools. "simple": a few general tools over one path tree (ls, read,
-    // write, edit…); "full": today's named tools. Unset follows DEFAULT_TOOL_MODE (account.ts).
-    toolMode: v.optional(v.union(v.literal("simple"), v.literal("full"))),
+    // write, edit…); "full": today's named tools; "shell" (plans/24 step 5): bash, read, edit, write and
+    // the few that leave the sandbox. Unset follows DEFAULT_TOOL_MODE (account.ts).
+    toolMode: v.optional(v.union(v.literal("simple"), v.literal("full"), v.literal("shell"))),
   }).index("by_team", ["teamId"]),
 
   spaces: defineTable({

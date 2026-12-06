@@ -66,10 +66,11 @@ export const setWorkspaceLanguage = mutation({
 
 // ---------------------------------------------------------------- plans/20: the tool set
 
-export type ToolMode = "simple" | "full";
+export type ToolMode = "simple" | "full" | "shell";
 
 /**
- * Where a workspace that never chose starts. plans/20 step 6 moves it to "simple" only when the bench
+ * Where a workspace that never chose starts ("shell" is plans/24 step 5; its step 6 decides whether it
+ * becomes the default). plans/20 step 6 moves it to "simple" only when the bench
  * on the main model shows the general tools are not worse than today's named ones (bench/realtools,
  * loop.py; the numbers are in plans/20's status line).
  */
@@ -94,7 +95,7 @@ export const toolMode = query({
 });
 
 export const setToolMode = mutation({
-  args: { mode: v.union(v.literal("simple"), v.literal("full")) },
+  args: { mode: v.union(v.literal("simple"), v.literal("full"), v.literal("shell")) },
   handler: async (ctx, { mode }) => {
     const me = await requireAdmin(ctx);
     await ctx.db.patch(me.workspace._id, { toolMode: mode });
