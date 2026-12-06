@@ -126,7 +126,11 @@ export async function startOnTask(
   if ("error" in r) throw new OneBaseError(r.error);
   const threadId = await agentTaskThread(ctx, userId, task, opts.inSpace);
   if (await busy(ctx, threadId)) return null;
-  return await queueTurn(ctx, { threadId, userId, text, agentId: r.agentId, agentVersion: r.version, skipLimit: true, skillId: opts.skillId, fromOutside: opts.fromOutside });
+  const turnId = await queueTurn(ctx, { threadId, userId, text, agentId: r.agentId, agentVersion: r.version, skipLimit: true, skillId: opts.skillId, fromOutside: opts.fromOutside });
+  // The agent is on it: a new task shows as in progress, as when a person presses «بدء العمل».
+  const now = await ctx.db.get(task._id);
+  if (turnId && now?.status === "new") await ctx.db.patch(task._id, { status: "inProgress", updatedAt: Date.now() });
+  return turnId;
 }
 
 /**

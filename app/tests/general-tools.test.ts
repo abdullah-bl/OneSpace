@@ -298,6 +298,29 @@ describe("chat turns with the general tools", () => {
     expect(sys).toContain("/skills/");
   });
 
+  test("a new app written file by file in a shared space is one card: index.html, style.css and app.json together", async () => {
+    const app = "apps/لوحة GT-ONEAPP";
+    const lines = [
+      call("write", { path: `${app}/index.html`, content: '<h1>GT-ONEAPP</h1><link rel="stylesheet" href="style.css">' }),
+      call("write", { path: `${app}/style.css`, content: "h1{color:red}" }),
+      call("write", { path: `${app}/app.json`, content: JSON.stringify({ data: {} }) }),
+    ].join("\n");
+    await setInstr(f.spaces.S_plain, "mgr", lines);
+    let r;
+    try {
+      r = await ask("mem", "اعمل تطبيقاً GT-ONEAPP", f.spaces.S_plain);
+    } finally {
+      await setInstr(f.spaces.S_plain, "mgr", "");
+    }
+    const apps = r.props.filter((x) => x.tool === "write_app");
+    expect(apps.length).toBe(1);
+    expect(apps[0].state).toBe("pending");
+    expect(Object.keys(apps[0].args.files).sort()).toEqual(["index.html", "style.css"]);
+    expect(apps[0].args.data).toEqual({});
+    must(await s.call("action", "chat:confirmProposal", { proposalId: apps[0].id }, tok("mem")));
+    expect(JSON.stringify(must(await q("artifacts:list", { spaceId: f.spaces.S_plain }, "mem")))).toContain("GT-ONEAPP");
+  });
+
   test("a write in a shared space is the existing tool's card; «نفّذ» makes it there", async () => {
     await setInstr(f.spaces.S_plain, "mgr", call("write", { path: "outputs/ملخص GT-CARD.md", content: "# ملخص GT-CARD" }));
     let r;

@@ -82,6 +82,29 @@ const envNum = (k: string, d: number) => {
 /** Shortens a stored line, but never cuts a keyed one (plans/22: its key would no longer read). */
 const cut = (s: string, n: number) => (unkey(s).msg ? s.slice(0, 4000) : s.slice(0, n));
 const WAITING_SUMMARY = "بانتظار تأكيد المستخدم";
+/**
+ * One app is one card: a turn that writes an app file by file (plan 20's `write` on apps/<x>/index.html,
+ * then style.css, app.js, app.json…) would ask «نفّذ» once per file, and a later file of a new app
+ * can't be approved before the first. A pending write_app to the same app (its appId, or for a new
+ * app its title) takes the later files and settings; true when it did.
+ */
+export function joinAppWrite(list: { tool: string; args: unknown; tier?: unknown; approvalSpaceId?: unknown }[], p: { tool: string; args: unknown; tier?: unknown; approvalSpaceId?: unknown }): boolean {
+  if (p.tool !== "write_app") return false;
+  const a = (p.args ?? {}) as Record<string, any>;
+  if (a.replace || a.fromSkill) return false;
+  const same = list.find((x) => {
+    const b = (x.args ?? {}) as Record<string, any>;
+    if (x.tool !== "write_app" || b.replace || b.fromSkill || x.approvalSpaceId !== p.approvalSpaceId) return false;
+    return a.appId ? b.appId === a.appId : !b.appId && !!a.title && b.title === a.title;
+  });
+  if (!same) return false;
+  const b = same.args as Record<string, any>;
+  b.files = { ...(b.files ?? {}), ...(a.files ?? {}) };
+  for (const k of ["data", "uses", "description"]) if (a[k] !== undefined) b[k] = a[k];
+  if (typeof p.tier === "number" && typeof same.tier === "number" && p.tier > same.tier) same.tier = p.tier;
+  return true;
+}
+
 export const ABSTAIN_TEXT = "لم أجد هذا في المستندات المتاحة لك.";
 const ABSTAIN_RE = /couldn['’]?t find this in the documents|لم\s*(أ|ا)جد|لا\s*(أ|ا)علم|لا\s*تتوفر|غير\s*متوفر|لا\s*تحتوي\s*المصادر|لا\s*تذكر\s*المصادر/;
 /** A proposed write action can be confirmed for this long (PROPOSAL_TTL_MS overrides, e.g. in tests). */
@@ -2473,7 +2496,8 @@ export const runTurn = internalAction({
               previews.push(...(out.previews ?? []));
               for (const w of out.proposals ?? []) {
                 if (proposals.length >= MAX_PROPOSALS_PER_TURN) break;
-                proposals.push({ tool: w.tool, label: w.label, args: w.args, tier: w.tier as Tier, ...(w.baseVersion !== undefined ? { baseVersion: w.baseVersion } : {}), ...(c.asAgent && w.approvalSpaceId ? { approvalSpaceId: w.approvalSpaceId } : {}) });
+                const wp = { tool: w.tool, label: w.label, args: w.args, tier: w.tier as Tier, ...(w.baseVersion !== undefined ? { baseVersion: w.baseVersion } : {}), ...(c.asAgent && w.approvalSpaceId ? { approvalSpaceId: w.approvalSpaceId } : {}) };
+                if (!joinAppWrite(proposals, wp)) proposals.push(wp);
               }
               toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: true, summary: out.content.slice(0, 200) });
             } else {
@@ -2482,7 +2506,8 @@ export const runTurn = internalAction({
             }
           } else if (p.kind === "proposal") {
             // Write tools that touch shared or sensitive places never run from the model's say-so.
-            proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}), ...(p.askWhy === "outside" ? { asked: "outside" } : {}) });
+            const np = { tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}), ...(p.askWhy === "outside" ? { asked: "outside" as const } : {}) };
+            if (!joinAppWrite(proposals, np)) proposals.push(np);
             content = c.asAgent
               ? agentWaits(p.askWhy === "outside" ? "بدأ هذا العمل من محتوى خارجي، وما لا يمكن التراجع عنه ينتظر موافقة" : undefined)
               : `عُرض هذا الإجراء على المستخدم ليؤكده بزر ${btn(langIn(c.context), "prop.run")}، ولم يُنفَّذ بعد. أخبره بجملة أو جملتين بما سيحدث إن أكّده، بصيغة المستقبل. لا تصف ناتجه ولا محتواه كأنه موجود (لا «الملف يحتوي…» ولا «أنشأت…»)، فقد لا يُنفَّذ أو يفشل.`;
@@ -2502,7 +2527,8 @@ export const runTurn = internalAction({
                 continue;
               }
               if (claimed && "ask" in claimed) {
-                proposals.push({ tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) });
+                const cp = { tool: tool!.name, label: tool!.label, args: tc.args, tier: p.tier, baseVersion: await baseVersionOf(tool!, tc.args), ...(p.approvalSpaceId ? { approvalSpaceId: p.approvalSpaceId } : {}) };
+                if (!joinAppWrite(proposals, cp)) proposals.push(cp);
                 content = agentWaits(claimed.ask);
                 toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: false, summary: WAITING_SUMMARY });
                 messages.push({ role: "tool", tool_call_id: tc.id, content });
