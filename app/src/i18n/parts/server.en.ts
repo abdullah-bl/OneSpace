@@ -46,6 +46,7 @@ export const serverEn = {
   "tool.connect": "Using a connector…",
   "tool.run_tool": "Running a made tool…",
   "tool.python": "Running Python…",
+  "tool.bash": "Running a command…",
   "tool.save": "Saving the output…",
 
   "note.taskNew": "New task: {title}",

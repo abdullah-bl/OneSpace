@@ -48,6 +48,7 @@ export const serverAr = {
   "tool.connect": "يستخدم موصّلاً…",
   "tool.run_tool": "يشغّل أداة مصنوعة…",
   "tool.python": "يشغّل بايثون…",
+  "tool.bash": "يشغّل أمراً…",
   "tool.save": "يحفظ المخرج…",
 
   // Notifications (worded when read, in the reader's language)

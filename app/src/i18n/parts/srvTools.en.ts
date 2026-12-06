@@ -18,4 +18,13 @@ export const srvToolsEn = {
   "srv.save.gone": "This file is no longer there; run the analysis again.",
   "srv.general.skillFileEdited": "Edited {file} in /{skill}",
   "srv.general.memoryEdited": "Memory: corrected {changed}, removed {removed}.",
+  "srv.bash.ran": "Ran the command (exit code {code})",
+  "srv.bash.ended": "The command stopped before it finished",
+  "srv.bash.failed": "The command didn't run: {error}",
+  "srv.bash.summary": "{kept} kept, {waiting} waiting for approval, {notKept} not kept",
+  "srv.bash.ranWith": "{ran} · {summary}",
+  "srv.bash.kept": "Kept: {path}",
+  "srv.bash.waiting": "Waiting for approval: {path}",
+  "srv.bash.refused": "Refused: {path}",
+  "srv.bash.notKept": "Not kept: {path}",
 } satisfies Partial<Record<keyof typeof srvToolsAr, string>>;

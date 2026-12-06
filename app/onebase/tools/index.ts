@@ -36,6 +36,7 @@ import { run_tool } from "./run_tool";
 import { ask_person } from "./ask_person";
 import { wait_until } from "./wait_until";
 import { generalTools } from "./general";
+import { bash } from "./bash";
 
 export const tools: Record<string, AppTool> = {
   // Phase 4: outputs, records, templates
@@ -105,8 +106,19 @@ export { currentToolName, renamedCall } from "./renamed";
  * workspace's toolMode "simple" (chat.ts).
  */
 export function getTool(name: string): AppTool | undefined {
-  return Object.hasOwn(tools, name) ? tools[name] : Object.hasOwn(generalTools, name) ? generalTools[name] : Object.hasOwn(LEGACY_TOOLS, name) ? LEGACY_TOOLS[name] : undefined;
+  if (Object.hasOwn(tools, name)) return tools[name];
+  if (Object.hasOwn(generalTools, name)) return generalTools[name];
+  if (Object.hasOwn(SHELL_TOOLS, name)) return SHELL_TOOLS[name];
+  return Object.hasOwn(LEGACY_TOOLS, name) ? LEGACY_TOOLS[name] : undefined;
 }
+
+/**
+ * plans/24 step 3: the shell. Like the general tools it is never in an agent's saved list and an admin
+ * doesn't pick it: toolMode "simple" offers it to an agent that may run code (lib/paths.ts simpleTools);
+ * "full" doesn't (step 5 adds toolMode "shell"). Its changes are writes of the tools they lower to, so
+ * an agent keeps only what its own tools and delegation allow.
+ */
+export const SHELL_TOOLS: Record<string, AppTool> = { bash };
 
 /**
  * Tools under a name the model is no longer offered, kept so what was made with them still works: a

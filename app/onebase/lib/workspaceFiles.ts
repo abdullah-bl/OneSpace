@@ -253,6 +253,12 @@ export function capWorkspace<T extends { path: string; size: number; kind: strin
 /** A turn's scope: its spaces (readable ∩ the agent's scope ∩ the chips), chosen files, and whether memory is on. */
 export type WorkspaceScope = { spaceIds: string[]; fileIds?: string[]; memory?: boolean };
 
+/** A space as /workspace holds it: its folder on disk (spaces/<seg>/), its name in plan 20's tree, its id. */
+export type WorkspaceSpace = { seg: string; name: string; spaceId: string };
+
+/** What a synced path shows (no content): plans/24 step 3 maps a command's changes back with it. */
+export type SyncedEntry = { path: string; sha256: string; kind: WorkspaceKind; source: string; spaceId?: string };
+
 export type WorkspaceSync = {
   /** Files /workspace holds now (the runner's count). */
   synced: number;
@@ -268,9 +274,15 @@ export type WorkspaceSync = {
   restarted: boolean;
   /** Spaces whose content is in /workspace (the session ends when one of them changes access). */
   spaceIds: string[];
+  /** Of those, the sensitive ones. */
+  sensitiveSpaceIds: string[];
+  /** Each space's folder on disk and its tree name. */
+  spaces: WorkspaceSpace[];
+  /** Every path sent, with what it shows and its sha256: what the command runs on. */
+  entries: SyncedEntry[];
 };
 
-type Listed = { entries: WorkspaceEntry[]; held: HeldEntry[]; readme: ReadmeInfo; spaceIds: string[]; sensitiveSpaceIds: string[] };
+type Listed = { entries: WorkspaceEntry[]; held: HeldEntry[]; readme: ReadmeInfo; spaceIds: string[]; sensitiveSpaceIds: string[]; spaces: WorkspaceSpace[] };
 
 /**
  * Before each command: makes the session's /workspace match what this person may read now in this
@@ -393,5 +405,8 @@ export async function syncWorkspace(ctx: ActionCtx, a: { userId: Id<"users">; se
     session: res.session,
     restarted,
     spaceIds: listed.spaceIds,
+    sensitiveSpaceIds: listed.sensitiveSpaceIds,
+    spaces: listed.spaces,
+    entries: sent.map((e) => ({ path: e.path, sha256: e.sha256!, kind: e.kind, source: e.source, ...(e.spaceId ? { spaceId: e.spaceId } : {}) })),
   };
 }

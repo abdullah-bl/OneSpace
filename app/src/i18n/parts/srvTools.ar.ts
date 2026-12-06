@@ -20,4 +20,14 @@ export const srvToolsAr = {
   "srv.save.gone": "لم يعد هذا الملف موجوداً؛ شغّل التحليل من جديد.",
   "srv.general.skillFileEdited": "عُدّل {file} في /{skill}",
   "srv.general.memoryEdited": "الذاكرة: صُحّح {changed} سطراً وحُذف {removed}.",
+  // plans/24 step 3: a shell command, and what became of each file it changed.
+  "srv.bash.ran": "شُغّل الأمر (رمز الخروج {code})",
+  "srv.bash.ended": "توقف الأمر قبل أن ينتهي",
+  "srv.bash.failed": "لم يعمل الأمر: {error}",
+  "srv.bash.summary": "حُفظ {kept}، ينتظر الموافقة {waiting}، لم يُحفظ {notKept}",
+  "srv.bash.ranWith": "{ran} · {summary}",
+  "srv.bash.kept": "حُفظ: {path}",
+  "srv.bash.waiting": "ينتظر الموافقة: {path}",
+  "srv.bash.refused": "رُفض: {path}",
+  "srv.bash.notKept": "لم يُحفظ: {path}",
 } as const;
