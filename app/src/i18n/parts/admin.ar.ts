@@ -329,6 +329,8 @@ export const adminAr = {
   "agentMember.waiting.count.other": "{n} طلب ينتظر قرارك",
   "agentMember.waiting.none": "لا شيء ينتظرك",
   "agentMember.waiting.empty": "حين يطلب وكيل أنت مسؤول عنه، أو وكيل يعمل في مساحة تديرها، أن يكتب شيئاً (ملفاً، سجلاً، تعليقاً…)، يظهر طلبه هنا لتنفّذه أو تلغيه.",
+  "agentMember.showAll": "اعرض الكل",
+  "agentMember.showLess": "اعرض أقل",
   "agentMember.badge": "وكيل",
   "agentMember.inSpace": "في {space}",
   "agentMember.whyResponsible": "أنت المسؤول عنه",

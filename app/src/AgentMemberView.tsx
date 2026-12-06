@@ -9,6 +9,7 @@ import { Icon } from "./icons";
 import { Page, relTime } from "./ChatView";
 import { ask } from "./ui";
 import { say, t, tn, toolLabel, tx, type Key } from "./i18n";
+import { renderAnswer } from "./markdown";
 import { DelegationSection } from "./DelegationSection";
 import { WaitMark } from "./TasksView";
 
@@ -44,6 +45,7 @@ function WaitingItem({ p, go }: { p: Waiting; go: (path: string) => void }) {
   const cancel = useMutation(api.chat.cancelProposal);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError("");
@@ -74,7 +76,22 @@ function WaitingItem({ p, go }: { p: Waiting; go: (path: string) => void }) {
             <span className="badge">{t("agentMember.badge")}</span>
             {p.spaceName && ` · ${t("agentMember.inSpace", { space: say(p.spaceName) })}`} · {p.why === "responsible" ? t("agentMember.whyResponsible") : t("agentMember.whyManager")} · {relTime(p.createdAt)} · {left(p.expiresAt)}
           </p>
-          {p.preview && <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-ink">{p.preview}</p>}
+          {(p.preview.title || p.preview.body) && (
+            <div className="mt-2 rounded-md border border-line p-3">
+              {p.preview.title && <p className="font-medium text-ink">{p.preview.title}</p>}
+              {p.preview.body && (
+                <div className={`md relative mt-1 overflow-hidden text-ink ${open ? "" : "max-h-40"}`}>
+                  <div dangerouslySetInnerHTML={{ __html: renderAnswer(p.preview.body, new Set()) }} />
+                  {!open && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-surface" />}
+                </div>
+              )}
+              {p.preview.body.length > 300 && (
+                <button className="link mt-1 text-xs" onClick={() => setOpen(!open)}>
+                  {open ? t("agentMember.showLess") : t("agentMember.showAll")}
+                </button>
+              )}
+            </div>
+          )}
           {(p.task || p.threadId) && (
             <p className="mt-2 flex flex-wrap gap-3 text-xs">
               {p.task && (

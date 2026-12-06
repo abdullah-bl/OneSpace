@@ -400,11 +400,19 @@ export const page = query({
   },
 });
 
-/** A short, readable preview of what a proposal would write (for the «بانتظارك» list). */
-function preview(args: unknown): string {
+/**
+ * What a proposal would write, for the «بانتظارك» card: its name, and its text as the model wrote it
+ * (Markdown; the card renders it formatted, as an answer is). Source markers ("[2]") are dropped: the
+ * card has no sources to open. A leading heading that repeats the name is dropped too.
+ */
+function preview(args: unknown): { title: string; body: string } {
   const a = (args ?? {}) as Record<string, unknown>;
-  const parts = [a.title, a.name, a.comment, a.message, a.content].filter((x): x is string => typeof x === "string" && !!x.trim());
-  return parts.join(" — ").replace(/\s+/g, " ").slice(0, 300);
+  const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : "");
+  const title = str(a.title) || str(a.name);
+  let body = (str(a.content) || str(a.comment) || str(a.message)).replace(/ ?\[\d{1,3}\]/g, "");
+  const first = body.match(/^#{1,3}\s+(.+)\n?/);
+  if (first && title && first[1]!.trim() === title) body = body.slice(first[0].length).trimStart();
+  return { title: title.slice(0, 200), body: body.slice(0, 2000) };
 }
 
 /** «بانتظارك»: every write a member agent asked for that waits for me (as its responsible person or the target space's manager). */
