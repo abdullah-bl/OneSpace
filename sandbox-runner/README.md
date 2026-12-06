@@ -11,7 +11,7 @@ database (plans/02 rule 7).
 ```bash
 cd sandbox-runner
 bun install
-bun run build-image                       # docker build -t onespace-sandbox:8 image  (needs internet once)
+bun run build-image                       # docker build -t onespace-sandbox:9 image  (needs internet once)
 export SANDBOX_SECRET="$(openssl rand -hex 32)"
 bun run start                             # http://127.0.0.1:8787
 ```
@@ -32,7 +32,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 |---|---|---|
 | `SANDBOX_SECRET` | — (required, ≥16 chars) | shared secret, `Authorization: Bearer …` |
 | `SANDBOX_HOST` / `SANDBOX_PORT` | `127.0.0.1` / `8787` | keep it on loopback |
-| `SANDBOX_IMAGE` | `onespace-sandbox:8` | the run image; its real version is read from its labels |
+| `SANDBOX_IMAGE` | `onespace-sandbox:9` | the run image; its real version is read from its labels |
 | `SANDBOX_DOCKER_HOST` | — (the docker CLI's default) | engine API socket, e.g. `unix:///run/kiri/docker.sock` (see *Other engines*) |
 | `SANDBOX_RUNTIME` | `auto` | `auto` uses gVisor (`runsc`) when the engine lists it, else the engine's default; `runc`/`runsc` are refused (503, `/health` `ok: false`) if the engine doesn't list them |
 | `SANDBOX_REQUIRE_GVISOR` | `off` | `on`: every run is refused (503, `reason: "gvisorRequired"`) and `/health` says `ok: false` unless the runtime is `runsc`; can't be combined with `SANDBOX_RUNTIME=runc` |
@@ -274,7 +274,7 @@ container test runs under whichever runtime `auto` picks.
 ## Other engines (kiri)
 
 Any engine with Docker's API works through `SANDBOX_DOCKER_HOST`; the image has to be in that engine
-(`docker save onespace-sandbox:8 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
+(`docker save onespace-sandbox:9 | DOCKER_HOST=unix:///run/kiri/docker.sock docker load`). Run the
 tests against it before using it: `SANDBOX_DOCKER_HOST=unix:///run/kiri/docker.sock bun test tests`.
 
 [kiri](https://runkiri.com) 0.2.2 on Linux runs containers on the host kernel (no VM): the same
@@ -332,3 +332,5 @@ Image `onespace-sandbox:6` adds nothing to run; it carries its own version and f
 Image `onespace-sandbox:7` adds sessions (`entry.py --session`, feature `sessions`; see *Sessions*). It runs one-shot runs exactly as 6 did; a runner of protocol 2 with image 6 still runs `/run` and refuses sessions (`sessionsUnsupported`).
 
 Image `onespace-sandbox:8` adds the shell (feature `exec`; see *The shell*): gawk, jq, file, unzip and sqlite3 on top of the base's bash, coreutils, grep, sed and findutils (no pager, editor or network tool), and `exec` / `sync` in `entry.py --session`. +20 MB (764 MB against 744 MB). It runs `/run` and session runs as 7 did; a runner of protocol 3 with image 7 still runs both and refuses the shell (`execUnsupported`).
+
+Image `onespace-sandbox:9` adds the `onespace` command (feature `cli`, plans/24 step 4): `/usr/local/bin/onespace` (`image/onespace_cli.py`, Python only) with `search`, `connector list`, `connector <c> <tool> <json>`, `get <path>` and `help`, each one JSON line on the command's bridge socket, as a made tool's calls are; and `onespace.args()` reads a script's first argument as JSON, so a skill's script runs as `python <path> '<json>'`. The runner is unchanged (protocol 3). +20 KB.

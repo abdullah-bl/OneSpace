@@ -12,7 +12,7 @@ import { bridgeSelfTest, checkGvisor, hostUdsFromArgs } from "../src/gvisor";
 import { RUNNER_PROTOCOL, startServer } from "../src/server";
 
 const SECRET = "test-secret-" + crypto.randomUUID();
-const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:8";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:9";
 // This file's own runner instance: start-up cleanup removes only containers with its label, so the
 // tests never touch the containers of a runner already running on this host (instance "1").
 const INSTANCE = `runner-test-${process.pid}`;

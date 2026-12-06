@@ -47,7 +47,7 @@ const empty = (): Built => ({ entries: [], readme: { spaces: [], me: false, memo
  * again). `want`: paths whose text must be rendered whatever `known` says (the bytes are being sent).
  * A derived file's `text` is kept only when the session lacks those bytes or `want` names it.
  */
-async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, HeldEntry>, want: Set<string> | null): Promise<Built> {
+async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, HeldEntry>, want: Set<string> | null, filesOnly = false): Promise<Built> {
   const actor = await actorFor(ctx, a.userId);
   if (!actor) return empty();
   const meta = a.threadId ? await ctx.db.query("threadMeta").withIndex("by_thread", (q) => q.eq("threadId", a.threadId!)).unique() : null;
@@ -94,8 +94,9 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
       const textPath = `${path}.md`;
       const key = `text:${f._id}:${idx.version}:${idx.updatedAt}`;
       const was = known.get(textPath);
-      // Unchanged since the session got it (or not asked for now): its place is kept, its text not read.
-      if (want ? !want.has(textPath) : was?.key === key) {
+      // Unchanged since the session got it (or not asked for now, or only the paths are wanted): its
+      // place is kept, its text not read.
+      if (filesOnly || (want ? !want.has(textPath) : was?.key === key)) {
         out.push({ path: textPath, sha256: was?.sha256 ?? null, size: was?.size ?? 0, kind: "fileText", source: `file:${f._id}`, spaceId: sid, key });
         continue;
       }
@@ -103,6 +104,9 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
       const current = rows.filter((r) => r.version === idx.version);
       derived({ path: textPath, kind: "fileText", source: `file:${f._id}`, spaceId: sid, key }, extractedText((current.length ? current : rows).map((r) => ({ text: r.text, ...(r.page !== undefined ? { page: r.page } : {}) }))));
     }
+    // plans/24 step 4: only files/ (`onespace search` and `get` name an upload by its path; files/ paths
+    // never collide with another folder's, so they are the same as a full listing's).
+    if (filesOnly) continue;
     // lists/<name>.csv
     for (const it of await folderItems(ctx, w, space, "lists")) {
       const list = it.doc as Doc<"lists">;
@@ -141,6 +145,7 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
     }
   }
 
+  if (filesOnly) return { entries: finalizePaths(out), readme: { spaces: spaces.map((s) => diskSeg(s.name)), me: !shared, memory, chat: !!meta }, spaceIds: spaces.map((s) => s.space._id as string), sensitiveSpaceIds: spaces.filter((s) => s.space.sensitive).map((s) => s.space._id as string) };
   // me/: never in a shared chat.
   if (!shared) {
     if (memory) {
@@ -169,10 +174,10 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
   };
 }
 
-async function heldOf(ctx: QueryCtx, userId: Id<"users">, key: string | undefined): Promise<HeldEntry[]> {
-  if (!key) return [];
+async function heldOf(ctx: QueryCtx, userId: Id<"users">, key: string | undefined): Promise<{ held: HeldEntry[]; fetched: string[] }> {
+  if (!key) return { held: [], fetched: [] };
   const row = await ctx.db.query("sandboxSessions").withIndex("by_key", (q) => q.eq("key", key)).unique();
-  return row && row.userId === userId && !row.ended && row.workspace ? row.workspace.entries : [];
+  return row && row.userId === userId && !row.ended && row.workspace ? { held: row.workspace.entries, fetched: row.workspace.fetched ?? [] } : { held: [], fetched: [] };
 }
 
 /**
@@ -183,9 +188,9 @@ async function heldOf(ctx: QueryCtx, userId: Id<"users">, key: string | undefine
 export const list = internalQuery({
   args: { ...scopeArgs, sessionKey: v.optional(v.string()) },
   handler: async (ctx, { sessionKey, ...a }) => {
-    const held = await heldOf(ctx, a.userId, sessionKey);
+    const { held, fetched } = await heldOf(ctx, a.userId, sessionKey);
     const built = await buildWorkspace(ctx, a, new Map(held.map((h) => [h.path, h])), null);
-    return { ...built, held };
+    return { ...built, held, fetched };
   },
 });
 
@@ -224,7 +229,10 @@ export const synced = internalMutation({
     if (row && a.session === "new" && !row.ended && (row.runs > 0 || row.workspace)) await writeAudit(ctx, { userId: a.userId, action: "sandbox.session.end", resourceType: "sandboxSession", resourceId: a.key, detail: { reason: "gone", runs: row.runs } });
     if (a.session === "new") await writeAudit(ctx, { userId: a.userId, action: "sandbox.session.start", resourceType: "sandboxSession", resourceId: a.key, detail: { restarted, by: "sync" } });
     const fresh = a.session === "new" || !row;
-    const workspace = { entries: a.entries.length <= HELD_MAX ? a.entries : [], skipped: a.skipped, bytes: a.bytes, syncedAt: now };
+    // Fetched uploads (onespace get) stay pinned while the session lasts and they are still sent.
+    const sent = new Set(a.entries.map((e) => e.path));
+    const fetched = fresh ? [] : (row!.workspace?.fetched ?? []).filter((p) => sent.has(p));
+    const workspace = { entries: a.entries.length <= HELD_MAX ? a.entries : [], skipped: a.skipped, ...(fetched.length ? { fetched } : {}), bytes: a.bytes, syncedAt: now };
     const spaceIds = fresh ? [...new Set(a.spaceIds)] : [...new Set([...row!.spaceIds, ...a.spaceIds])];
     if (row) await ctx.db.patch(row._id, { spaceIds, workspace, lastRunAt: now, ended: undefined, ...(fresh ? { startedAt: now, files: [], runs: 0 } : {}) });
     else {
@@ -257,5 +265,67 @@ export const record = internalQuery({
     const row = await ctx.db.query("sandboxSessions").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (!row || row.userId !== userId) return null;
     return { spaceIds: row.spaceIds as string[], runs: row.runs, ended: row.ended ?? null, workspace: row.workspace ? { paths: row.workspace.entries.map((e) => e.path), skipped: row.workspace.skipped, bytes: row.workspace.bytes } : null };
+  },
+});
+
+// ---------------------------------------------------------------- onespace search / get (plans/24 step 4)
+
+/**
+ * The uploads (and the text beside them) of /workspace for this scope, by their paths there: what
+ * `onespace search` names its results by and what `onespace get` may fetch. Access as for a sync.
+ */
+export const files = internalQuery({
+  args: scopeArgs,
+  handler: async (ctx, a) => {
+    const built = await buildWorkspace(ctx, a, new Map(), null, true);
+    return {
+      entries: built.entries.map((e) => ({ path: e.path, kind: e.kind, source: e.source, size: e.size, sha256: e.sha256, ...(e.spaceId ? { spaceId: e.spaceId } : {}), ...(e.storageId ? { storageId: e.storageId } : {}), ...(e.key ? { key: e.key } : {}) })),
+      sensitiveSpaceIds: built.sensitiveSpaceIds,
+      spaces: built.spaceIds.map((id, i) => ({ id, name: built.readme.spaces[i] ?? "" })),
+    };
+  },
+});
+
+/** What the session record says about /workspace now: its bytes, and the paths it holds or left out. */
+export const held = internalQuery({
+  args: { userId: v.id("users"), key: v.string() },
+  handler: async (ctx, { userId, key }) => {
+    const row = await ctx.db.query("sandboxSessions").withIndex("by_key", (q) => q.eq("key", key)).unique();
+    if (!row || row.userId !== userId || row.ended || !row.workspace) return null;
+    return { bytes: row.workspace.bytes, skipped: row.workspace.skipped, entries: row.workspace.entries.map((e) => ({ path: e.path, size: e.size })), fetched: row.workspace.fetched ?? [] };
+  },
+});
+
+/** `onespace get` found no room during the command: the next sync keeps this upload first (and loads it). */
+export const pinFile = internalMutation({
+  args: { userId: v.id("users"), key: v.string(), path: v.string() },
+  handler: async (ctx, a) => {
+    const row = await ctx.db.query("sandboxSessions").withIndex("by_key", (q) => q.eq("key", a.key)).unique();
+    if (!row || row.userId !== a.userId || !row.workspace) return;
+    await ctx.db.patch(row._id, { workspace: { ...row.workspace, fetched: [...new Set([...(row.workspace.fetched ?? []), a.path])] } });
+  },
+});
+
+/**
+ * `onespace get` served a file whole: the session holds it now (so the next sync neither sends its
+ * bytes again nor leaves it out), and loading a sensitive space's file is audited, as a sync's is.
+ */
+export const fetchedFile = internalMutation({
+  args: { userId: v.id("users"), key: v.string(), entry: v.object({ path: v.string(), sha256: v.string(), size: v.number(), key: v.optional(v.string()) }), spaceId: v.optional(v.id("spaces")), sensitive: v.boolean() },
+  handler: async (ctx, a) => {
+    const row = await ctx.db.query("sandboxSessions").withIndex("by_key", (q) => q.eq("key", a.key)).unique();
+    if (!row || row.userId !== a.userId || !row.workspace) return;
+    const w = row.workspace;
+    const had = w.entries.find((e) => e.path === a.entry.path);
+    await ctx.db.patch(row._id, {
+      workspace: {
+        ...w,
+        entries: [...w.entries.filter((e) => e.path !== a.entry.path), a.entry],
+        skipped: w.skipped.filter((p) => p !== a.entry.path),
+        fetched: [...new Set([...(w.fetched ?? []), a.entry.path])],
+        bytes: w.bytes - (had?.size ?? 0) + a.entry.size,
+      },
+    });
+    if (a.sensitive && a.spaceId) await writeAudit(ctx, { userId: a.userId, action: "sandbox.workspace.load", resourceType: "space", resourceId: a.spaceId, spaceId: a.spaceId, detail: { sessionKey: a.key, files: 1, paths: a.entry.path, by: "onespace get" } });
   },
 });

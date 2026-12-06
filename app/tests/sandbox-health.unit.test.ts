@@ -8,7 +8,7 @@ import { callSandbox, callSession, SandboxUnavailable, SessionFilesMissing } fro
 import { unkey } from "../src/i18n/msg";
 import { arabic, msg, wordIn } from "../src/i18n/msg";
 
-const current = { ok: true, docker: true, image: true, runtime: "runsc", runner: EXPECTED_RUNNER, imageVersion: EXPECTED_IMAGE, features: ["checks", "bridge", "sessions", "exec"], checks: true };
+const current = { ok: true, docker: true, image: true, runtime: "runsc", runner: EXPECTED_RUNNER, imageVersion: EXPECTED_IMAGE, features: ["checks", "bridge", "sessions", "exec", "cli"], checks: true };
 const on = { configured: true };
 
 describe("judgeHealth", () => {
@@ -36,7 +36,7 @@ describe("judgeHealth", () => {
     expect(judgeHealth({ ...current, imageVersion: 6, features: ["checks", "bridge"] }, on)).toMatchObject({ old: ["image", "sessions", "shell"], sessions: false, bridge: true });
     // The current pair: sessions.
     expect(judgeHealth(current, on)).toMatchObject({ state: "working", sessions: true, old: [] });
-    expect([EXPECTED_RUNNER, EXPECTED_IMAGE]).toEqual([3, 8]);
+    expect([EXPECTED_RUNNER, EXPECTED_IMAGE]).toEqual([3, 9]);
   });
 
   test("plans/24: a runner and image from before the shell (protocol 2, image 7): out of date for the shell only", () => {
@@ -46,6 +46,11 @@ describe("judgeHealth", () => {
     expect(judgeHealth({ ...current, imageVersion: 7, features: ["checks", "bridge", "sessions"] }, on)).toMatchObject({ old: ["image", "shell"], shell: false, sessions: true });
     expect(judgeHealth(current, on)).toMatchObject({ state: "working", shell: true });
     for (const lang of ["ar", "en"] as const) expect(wordIn(lang, msg("sandbox.old.shell")).length).toBeGreaterThan(3);
+  });
+
+  test("plans/24 step 4: image 8 (a shell without the onespace command): out of date for the shell", () => {
+    const s = judgeHealth({ ...current, imageVersion: 8, features: ["checks", "bridge", "sessions", "exec"] }, on);
+    expect(s).toMatchObject({ state: "outOfDate", old: ["image", "shell"], bridge: true, sessions: true, shell: false });
   });
 
   test("an older image: out of date (image); the bridge still works when it has it", () => {

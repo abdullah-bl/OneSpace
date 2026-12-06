@@ -11,7 +11,7 @@ import { workspacePathError } from "../src/sessions";
 import { startServer } from "../src/server";
 
 const SECRET = "exec-secret-" + crypto.randomUUID();
-const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:8";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:9";
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
 const canRun = (await dockerAvailable()) && (await imagePresent(IMAGE)) && !!(await imageInfo(IMAGE))?.features.includes("exec");
@@ -81,12 +81,12 @@ describe.skipIf(!canRun)("exec (POST /sessions/:key/exec, PUT /sessions/:key/fil
   });
 
   test(
-    "health: protocol 3, image 8 with exec",
+    "health: protocol 3, image 9 with exec and cli",
     async () => {
       const h = await r.health();
       expect(h.runner).toBe(3);
-      expect(h.imageVersion).toBe(8);
-      expect(h.features).toEqual(expect.arrayContaining(["checks", "bridge", "sessions", "exec"]));
+      expect(h.imageVersion).toBe(9);
+      expect(h.features).toEqual(expect.arrayContaining(["checks", "bridge", "sessions", "exec", "cli"]));
     },
     T,
   );

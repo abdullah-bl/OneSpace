@@ -13,8 +13,8 @@ import { sandboxConfig } from "./sandboxClient";
  *  step 3). 3: the shell (exec and /workspace sync, plans/24 step 1). */
 export const EXPECTED_RUNNER = 3;
 /** The run image this app needs (sandbox-runner/image/Dockerfile, label onespace.sandbox.version). 7:
- *  sessions. 8: the shell (feature "exec"). */
-export const EXPECTED_IMAGE = 8;
+ *  sessions. 8: the shell (feature "exec"). 9: the `onespace` command in the shell (feature "cli"). */
+export const EXPECTED_IMAGE = 9;
 /** The runner protocol that has sessions; with an image that lists the "sessions" feature. */
 export const SESSIONS_RUNNER = 2;
 /** The runner protocol that has the shell and /workspace (plans/24); with an image that lists "exec". */
@@ -82,7 +82,8 @@ export function judgeHealth(body: unknown, opts: { configured: boolean; now?: nu
   if (!bridge) old.push("bridge");
   const sessions = (runner ?? 0) >= SESSIONS_RUNNER && checks && features.includes("sessions");
   if (!sessions) old.push("sessions");
-  const shell = (runner ?? 0) >= SHELL_RUNNER && checks && features.includes("exec");
+  // plans/24 step 4: the shell includes the `onespace` command (image 9, feature "cli").
+  const shell = (runner ?? 0) >= SHELL_RUNNER && checks && features.includes("exec") && features.includes("cli");
   if (!shell) old.push("shell");
   const runtime = h.runtime;
   // plans/23 step 2 (a runner from before it sends neither field: not required, nothing known).

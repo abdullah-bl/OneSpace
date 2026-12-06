@@ -404,6 +404,8 @@ export default defineSchema({
         entries: v.array(v.object({ path: v.string(), sha256: v.string(), size: v.number(), key: v.optional(v.string()) })),
         /** Uploads the size cap left out (README.md lists them). */
         skipped: v.array(v.string()),
+        /** plans/24 step 4: uploads `onespace get` fetched into this session; the cap keeps them first. */
+        fetched: v.optional(v.array(v.string())),
         bytes: v.number(),
         syncedAt: v.number(),
       }),
@@ -710,9 +712,12 @@ export default defineSchema({
   // plans/21 §6: one run of a made tool. While it runs, `tokenHash` is the bridge's one-run token
   // (only its hash is kept); the token is refused once `state` is not "open" or after `expiresAt`.
   // `ctx`: who runs it and this turn's limits, fixed when it starts (never from the script).
+  // plans/24 step 4: a shell command's bridge is a run too (no skill; `command` holds the session and
+  // the turn's file scope, which `onespace search` and `onespace get` need).
   toolRuns: defineTable({
     userId: v.id("users"),
-    skillId: v.id("skills"),
+    skillId: v.optional(v.id("skills")),
+    command: v.optional(v.object({ sessionKey: v.string(), fileIds: v.optional(v.array(v.string())), memory: v.optional(v.boolean()) })),
     skillName: v.string(),
     tool: v.string(),
     version: v.number(),
@@ -732,6 +737,8 @@ export default defineSchema({
     }),
     // Each call through the bridge, as decided: ran, refused, or waiting for approval.
     calls: v.array(v.object({ op: v.string(), tool: v.string(), outcome: v.union(v.literal("ran"), v.literal("refused"), v.literal("needs_approval"), v.literal("error")), detail: v.optional(v.string()), at: v.number() })),
+    // plans/24 step 4: bytes `onespace get` served this run (each file counts against /workspace's cap).
+    fetched: v.optional(v.number()),
     // Writes that need a person's «نفّذ»: shown as cards after the run.
     pending: v.array(v.object({ tool: v.string(), label: v.string(), args: v.any(), tier: v.number(), approvalSpaceId: v.optional(v.string()) })),
     // Writes that ran at once (tier 1), with their «تراجع».
