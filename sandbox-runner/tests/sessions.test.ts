@@ -23,12 +23,13 @@ const T = 90_000;
 type Srv = Awaited<ReturnType<typeof startServer>>;
 const servers: Srv[] = [];
 
-/** A runner of its own (own port, own instance label) with these settings. */
+/** A runner of its own (own port, own instance label) with these settings. No warm pool unless asked
+ *  (SANDBOX_WARM): the tests before the pool's own count containers as sessions. */
 async function runner(env: Record<string, string> = {}) {
   const port = 30000 + Math.floor(Math.random() * 20000);
   const instance = env.SANDBOX_INSTANCE ?? `sess-${port}`;
   const srv = await startServer(
-    loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: instance, SANDBOX_MAX_CONCURRENCY: "4", ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}), ...env }),
+    loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: instance, SANDBOX_MAX_CONCURRENCY: "4", SANDBOX_WARM: "0", ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}), ...env }),
   );
   servers.push(srv);
   const base = `http://127.0.0.1:${port}`;
@@ -56,6 +57,9 @@ async function runner(env: Record<string, string> = {}) {
     async del(key: string) {
       return fetch(`${base}/sessions/${key}`, { method: "DELETE", headers: auth });
     },
+    async health() {
+      return (await (await fetch(`${base}/health`)).json()) as any;
+    },
   };
 }
 
@@ -78,10 +82,14 @@ const lastJson = (stdout: string) => JSON.parse(stdout.trim().split("\n").pop()!
 describe("sessions: settings and parts", () => {
   test("defaults: 20 minutes idle, 2 hours of age, 8 sessions; each settable", () => {
     const d = loadConfig({ SANDBOX_SECRET: SECRET });
-    expect(d.sessions).toMatchObject({ idleMs: 20 * 60_000, maxAgeMs: 2 * 60 * 60_000, max: 8 });
+    expect(d.sessions).toMatchObject({ idleMs: 20 * 60_000, maxAgeMs: 2 * 60 * 60_000, max: 8, warm: 2 });
     expect(d.sessions.diskMb).toBe(d.maxInputMb + d.ceilings.outputMb);
     const c = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_SESSION_IDLE_MS: "1000", SANDBOX_SESSION_MAX_AGE_MS: "5000", SANDBOX_MAX_SESSIONS: "3", SANDBOX_SESSION_DISK_MB: "7" });
-    expect(c.sessions).toEqual({ idleMs: 1000, maxAgeMs: 5000, max: 3, diskMb: 7 });
+    expect(c.sessions).toEqual({ idleMs: 1000, maxAgeMs: 5000, max: 3, diskMb: 7, warm: 2 });
+    // SANDBOX_WARM: 0 turns the pool off; a bad value keeps the default.
+    expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "0" }).sessions.warm).toBe(0);
+    expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "5" }).sessions.warm).toBe(5);
+    expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "-1" }).sessions.warm).toBe(2);
     expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_INSTANCE: "a b/c" }).instance).toBe("a_b_c");
   });
   test("a session key is an opaque hash, nothing else", () => {
@@ -609,3 +617,241 @@ describe.skipIf(!canRun)("sessions: the isolation check runs once, before any ce
   );
 });
 
+
+describe.skipIf(!canRun)("sessions: the warm pool (SANDBOX_WARM)", () => {
+  /** The instance's containers by name, with the image each runs. */
+  async function named(instance: string): Promise<Map<string, string>> {
+    const p = Bun.spawn(["docker", "ps", "-a", "--filter", `label=onespace.sandbox=${instance}`, "--format", "{{.Names}}\t{{.Image}}"], { stdout: "pipe", env: dockerEnv() });
+    const out = await new Response(p.stdout).text();
+    return new Map(out.split("\n").filter(Boolean).map((l) => l.split("\t") as [string, string]));
+  }
+  async function until<T>(what: string, fn: () => Promise<T | false | null | undefined>, ms = 60_000): Promise<T> {
+    const end = Date.now() + ms;
+    for (;;) {
+      const v = await fn();
+      if (v) return v;
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+      await Bun.sleep(150);
+    }
+  }
+  type R = Awaited<ReturnType<typeof runner>>;
+  const ready = (r: R, n: number) =>
+    until(`${n} warm`, async () => {
+      const w = (await r.health()).warm;
+      return w.ready === n && w.starting === 0;
+    });
+  /** The session folders whose /input holds this file. */
+  const foldersWith = (r: R, file: string) => readdirSync(r.srv.sessions.root).filter((d) => readdirSync(join(r.srv.sessions.root, d, "input")).includes(file));
+
+  test(
+    "a new session takes a warm container (its folder and all) and the pool refills; GET /sessions doesn't list warm ones",
+    async () => {
+      const r = await runner({ SANDBOX_WARM: "2" });
+      await ready(r, 2);
+      const before = new Set(readdirSync(r.srv.sessions.root));
+      const beforeNames = new Set((await named(r.instance)).keys());
+      expect(before.size).toBe(2);
+      expect(beforeNames.size).toBe(2);
+      expect(await r.list()).toMatchObject({ sessions: [], warm: { wanted: 2, ready: 2, starting: 0 } });
+      const k = key("warm");
+      const first = await r.run(k, "import os\nv = 7\nprint(sorted(os.listdir('/input')))", { files: [{ name: "a.txt", content: "A" }] });
+      expect(first.body).toMatchObject({ ok: true, session: "new", stdout: "['a.txt']\n" });
+      // The session runs in one of the warm containers, in that container's folder.
+      const [folder] = foldersWith(r, "a.txt");
+      expect(before.has(folder!)).toBe(true);
+      expect((await r.run(k, "print(v)")).body).toMatchObject({ session: "continued", stdout: "7\n" });
+      await ready(r, 2);
+      const names = new Set((await named(r.instance)).keys());
+      expect(names.size).toBe(3);
+      expect([...beforeNames].filter((n) => names.has(n)).length).toBe(2);
+      const list = await r.list();
+      expect(list.sessions.map((s: any) => s.key)).toEqual([k]);
+      expect(list.sessions[0].runs).toBe(2);
+      expect(list.warm).toMatchObject({ ready: 2 });
+    },
+    T,
+  );
+
+  test(
+    "two sessions never share a container; a session sees no files or variables but its own; an ended one's container never comes back",
+    async () => {
+      const r = await runner({ SANDBOX_WARM: "2" });
+      await ready(r, 2);
+      const [a, b] = [key("wa"), key("wb")];
+      const [ra, rb] = await Promise.all([
+        r.run(a!, "secret = 'A'\nopen('/output/a.out', 'w').write('a')", { files: [{ name: "a.txt", content: "A" }] }),
+        r.run(b!, "secret = 'B'", { files: [{ name: "b.txt", content: "B" }] }),
+      ]);
+      expect(ra.body).toMatchObject({ ok: true, session: "new" });
+      expect(rb.body).toMatchObject({ ok: true, session: "new" });
+      const fa = foldersWith(r, "a.txt");
+      const fb = foldersWith(r, "b.txt");
+      expect(fa.length).toBe(1);
+      expect(fb.length).toBe(1);
+      expect(fa[0]).not.toBe(fb[0]);
+      const look = "import os\nprint(sorted(os.listdir('/input')), sorted(os.listdir('/output')), globals().get('secret'), sorted(k for k in os.environ if k.startswith('SANDBOX')))";
+      expect((await r.run(b!, look)).body.stdout).toBe("['b.txt'] [] B []\n");
+      // A ends: its container and folder go, and the next session gets another container.
+      const withA = new Set((await named(r.instance)).keys());
+      await r.del(a!);
+      expect(foldersWith(r, "a.txt")).toEqual([]);
+      const withoutA = new Set((await named(r.instance)).keys());
+      const aName = [...withA].filter((n) => !withoutA.has(n));
+      expect(aName.length).toBe(1);
+      await ready(r, 2);
+      const rc = await r.run(key("wc"), look);
+      expect(rc.body).toMatchObject({ ok: true, session: "new", stdout: "[] [] None []\n" });
+      expect((await named(r.instance)).has(aName[0]!)).toBe(false);
+      expect((await r.run(b!, "print(secret)")).body.stdout).toBe("B\n");
+    },
+    T,
+  );
+
+  test(
+    "SANDBOX_WARM=0: no warm containers, a session starts cold as before",
+    async () => {
+      const r = await runner({ SANDBOX_WARM: "0" });
+      expect((await r.health()).warm).toEqual({ wanted: 0, ready: 0, starting: 0 });
+      await Bun.sleep(500);
+      expect(await containers(r.instance)).toEqual([]);
+      expect((await r.run(key("cold"), "print(1)")).body).toMatchObject({ ok: true, session: "new" });
+      await Bun.sleep(500);
+      expect((await containers(r.instance)).length).toBe(1);
+    },
+    T,
+  );
+
+  test(
+    "sessions + warm stay within SANDBOX_MAX_SESSIONS: the pool fills only free room, warm ones go first",
+    async () => {
+      const r = await runner({ SANDBOX_WARM: "2", SANDBOX_MAX_SESSIONS: "2" });
+      let most = 0;
+      let watching = true;
+      const watch = (async () => {
+        while (watching) {
+          most = Math.max(most, (await containers(r.instance)).length);
+          await Bun.sleep(100);
+        }
+      })();
+      try {
+        await ready(r, 2);
+        const [s1, s2, s3] = ["m1", "m2", "m3"].map(key);
+        await r.run(s1!, "v = 1");
+        await ready(r, 1); // one session, one warm: full
+        await r.run(s2!, "v = 2");
+        await Bun.sleep(1000);
+        expect((await r.health()).warm).toMatchObject({ ready: 0, starting: 0 });
+        expect((await r.list()).sessions.length).toBe(2);
+        // Full of sessions: a third ends the longest-idle one (as before), and still no warm one.
+        expect((await r.run(s3!, "print(1)")).body.session).toBe("new");
+        expect((await r.list()).sessions.map((s: any) => s.key).sort()).toEqual([s2, s3].sort());
+        // Room again: one warm. A session with other limits: no warm one fits; the warm one goes
+        // first, and the total stays within the max.
+        await r.del(s2!);
+        await ready(r, 1);
+        const other = await r.run(key("m4"), "print(1)", { limits: { memoryMb: 256 } });
+        expect(other.body).toMatchObject({ ok: true, session: "new", limits: { memoryMb: 256 } });
+        await Bun.sleep(1500);
+        expect((await r.list()).sessions.length).toBe(2);
+        expect((await r.health()).warm).toMatchObject({ ready: 0, starting: 0 });
+      } finally {
+        watching = false;
+        await watch;
+      }
+      expect(most).toBeLessThanOrEqual(2);
+    },
+    T,
+  );
+
+  test(
+    "a runner restart removes warm containers and their folders",
+    async () => {
+      const instance = `warm-restart-${process.pid}-${Date.now()}`;
+      const one = await runner({ SANDBOX_INSTANCE: instance, SANDBOX_WARM: "2" });
+      await ready(one, 2);
+      expect((await containers(instance)).length).toBe(2);
+      const folders = one.srv.sessions.root;
+      expect(readdirSync(folders).length).toBe(2);
+      // As if the process died.
+      one.srv.sessions.forget();
+      one.srv.stop(true);
+      const two = await runner({ SANDBOX_INSTANCE: instance });
+      expect(await containers(instance)).toEqual([]);
+      expect(readdirSync(folders)).toEqual([]);
+      expect((await two.run(key("after"), "print(1)")).body).toMatchObject({ ok: true, session: "new" });
+    },
+    T,
+  );
+
+  test(
+    "a clean stop ends warm containers too",
+    async () => {
+      const r = await runner({ SANDBOX_WARM: "2" });
+      await ready(r, 2);
+      await r.srv.sessions.endAll();
+      expect(await containers(r.instance)).toEqual([]);
+      expect(readdirSync(r.srv.sessions.root)).toEqual([]);
+    },
+    T,
+  );
+
+  test(
+    "a warm container that dies is replaced, after a pause, and /health says so",
+    async () => {
+      const r = await runner({ SANDBOX_WARM: "1" });
+      await ready(r, 1);
+      const [dead] = [...(await named(r.instance)).keys()];
+      await Bun.spawn(["docker", "rm", "-f", dead!], { stdout: "ignore", stderr: "ignore", env: dockerEnv() }).exited;
+      const h = await until("the death to show", async () => {
+        const w = (await r.health()).warm;
+        return w.failures ? w : null;
+      });
+      expect(h).toMatchObject({ failures: 1, error: expect.stringContaining("ended") });
+      await ready(r, 1);
+      const names = [...(await named(r.instance)).keys()];
+      expect(names.length).toBe(1);
+      expect(names).not.toContain(dead);
+      expect((await r.health()).warm.error).toBeUndefined();
+      expect((await r.run(key("after-death"), "print(2)")).body).toMatchObject({ ok: true, session: "new", stdout: "2\n" });
+    },
+    T,
+  );
+
+  test(
+    "warm containers are replaced at the session age limit",
+    async () => {
+      const r = await runner({ SANDBOX_WARM: "1", SANDBOX_SESSION_MAX_AGE_MS: "3000" });
+      await ready(r, 1);
+      const [first] = [...(await named(r.instance)).keys()];
+      await until("a replacement", async () => {
+        const names = [...(await named(r.instance)).keys()];
+        return names.length === 1 && names[0] !== first && (await r.health()).warm.ready === 1;
+      });
+    },
+    T,
+  );
+
+  test(
+    "a rebuilt image (same tag, new id) replaces the warm containers",
+    async () => {
+      const tag = `onespace-sandbox:warm-test-${process.pid}`;
+      const sh = (args: string[], stdin?: string) =>
+        Bun.spawn(["docker", ...args], { stdin: stdin ? new Blob([stdin]) : "ignore", stdout: "ignore", stderr: "ignore", env: dockerEnv() }).exited;
+      await sh(["tag", IMAGE, tag]);
+      try {
+        const r = await runner({ SANDBOX_IMAGE: tag, SANDBOX_WARM: "1", SANDBOX_SESSION_IDLE_MS: "4000" });
+        await ready(r, 1);
+        const [old] = [...(await named(r.instance)).keys()];
+        expect(await sh(["build", "-q", "-t", tag, "-"], `FROM ${IMAGE}\nLABEL onespace.test.rebuild="${crypto.randomUUID()}"\n`)).toBe(0);
+        await until("a warm container of the new image", async () => {
+          const names = [...(await named(r.instance)).keys()];
+          return names.length === 1 && names[0] !== old && (await r.health()).warm.ready === 1;
+        });
+        await r.srv.sessions.endAll();
+      } finally {
+        await sh(["rmi", "-f", tag]);
+      }
+    },
+    T,
+  );
+});

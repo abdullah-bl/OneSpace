@@ -40,6 +40,7 @@ its own systemd service; OneBase's user should not be in the `docker` group.
 | `SANDBOX_INSTANCE` | `1` | this runner's container label (runs and sessions); give each runner on one Docker host its own |
 | `SANDBOX_MAX_SESSIONS` | `8` | sessions at once; a new one ends the longest-idle session, never a busy one; all busy: 503 `sessionsFull` |
 | `SANDBOX_SESSION_IDLE_MS` / `SANDBOX_SESSION_MAX_AGE_MS` | 1200000 / 7200000 | a session ends after 20 min without a run, or 2 h after it started (never during a run) |
+| `SANDBOX_WARM` | `2` | session containers started ahead (no files, no owner, past the isolation check); they count toward `SANDBOX_MAX_SESSIONS`; `0` turns the pool off |
 | `SANDBOX_SESSION_DISK_MB` | `SANDBOX_MAX_INPUT_MB` + `SANDBOX_MAX_OUTPUT_MB` | a session's `/input` and `/output` together |
 | `SANDBOX_MAX_TIMEOUT_MS` / `_MEMORY_MB` / `_CPUS` / `_PIDS` / `_OUTPUT_MB` | 120000 / 2048 / 2 / 256 / 50 | ceilings; request limits are clamped to them |
 | `SANDBOX_MAX_INPUT_MB` | `100` | total input bytes per run |
@@ -139,9 +140,24 @@ time limit. Mounted read-only: `/input` (the session's files), `/bridge` and `/s
   its instance label (`SANDBOX_INSTANCE`), sessions included, and its session folders
   (`$SANDBOX_WORKDIR/sessions-<instance>`); a clean stop (SIGTERM) ends them first. The next run says
   `session: "new"`.
+- **The warm pool** (`SANDBOX_WARM`, default 2). The runner keeps that many session containers
+  started ahead, each with its own fresh folder (`input`, `bridge`, `session`) and socket, the same
+  `docker run` as a session (limits, labels, runtime, `--network none`), and already past its
+  isolation check. A new session takes a ready one whose limits, runtime and image match: the folder
+  becomes the session's and its files are written into `/input` after start, as for any session (bind
+  mounts show them live). Otherwise it starts cold. Either way a replacement starts in the background.
+  A container serves one session only and is removed when that session ends. Warm containers count
+  toward `SANDBOX_MAX_SESSIONS`: the pool fills only free room (never ends a session for it), and a new
+  session that finds none ready drops warm ones before it ends an idle session. They are replaced past
+  the age limit, when the image changes (its id, so a rebuild under the same tag counts), when new
+  sessions ask for other limits (the pool follows the last limits asked for), and when one dies; a
+  failed start or a death backs off (1 s, doubling up to 5 min). `/health` and `GET /sessions` report
+  `warm: { wanted, ready, starting, error?, failures? }`; warm containers are never listed as sessions.
+  Restart cleanup and a clean stop remove them like sessions.
 
-Measured on the development machine under runsc: the first run of a session ~0.4 s, a continued run
-a few ms (a one-shot run ~0.6 s).
+Measured on the development machine under runsc: the first run of a session ~0.4 s cold, ~18 ms from
+a warm container (median of 10, `print(1)`; with `import pandas` + a CSV read: 836 ms cold, 461 ms
+warm), a continued run a few ms (a one-shot run ~0.6 s).
 
 ## Isolation (every run)
 

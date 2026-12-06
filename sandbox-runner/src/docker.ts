@@ -155,10 +155,12 @@ export type ImageInfo = { version: number | null; features: string[] };
 
 /** Reads the run image's own version and features from its labels, not from its tag; null when the
  *  image isn't there. An image built before the labels existed has neither: version null, no features. */
-export async function imageInfo(image: string): Promise<ImageInfo | null> {
-  const r = await docker(["image", "inspect", "--format", "{{json .Config.Labels}}", image]);
+export async function imageInfo(image: string): Promise<(ImageInfo & { id: string }) | null> {
+  const r = await docker(["image", "inspect", "--format", "{{.Id}}\t{{json .Config.Labels}}", image]);
   if (r.code !== 0) return null;
-  return parseImageLabels(r.stdout);
+  const tab = r.stdout.indexOf("\t");
+  // The image's id too: a rebuild under the same tag is a new image (warm containers of the old one go).
+  return { id: r.stdout.slice(0, Math.max(0, tab)).trim(), ...parseImageLabels(r.stdout.slice(tab + 1)) };
 }
 
 export function parseImageLabels(json: string): ImageInfo {

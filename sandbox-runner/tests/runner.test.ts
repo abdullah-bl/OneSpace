@@ -16,6 +16,8 @@ const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:7";
 // This file's own runner instance: start-up cleanup removes only containers with its label, so the
 // tests never touch the containers of a runner already running on this host (instance "1").
 const INSTANCE = `runner-test-${process.pid}`;
+// The runners started here have no warm pool (SANDBOX_WARM=0): these tests are about one-shot runs,
+// and they stop their runners without ending sessions. The pool is tested in sessions.test.ts.
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
 const hasDocker = await dockerAvailable();
@@ -56,7 +58,7 @@ let base = "";
 beforeAll(async () => {
   if (!canRun) return;
   const port = 30000 + Math.floor(Math.random() * 20000);
-  server = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: INSTANCE, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
+  server = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "0", SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_INSTANCE: INSTANCE, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
   base = `http://127.0.0.1:${port}`;
 });
 
@@ -119,7 +121,9 @@ describe.skipIf(!canRun)("HTTP service", () => {
     expect(h.features).toEqual(expect.arrayContaining(["checks", "bridge", "sessions"]));
     expect(h.checks).toBe(true);
     // Secret-free: nothing but these fields.
-    expect(Object.keys(h).sort()).toEqual(["checks", "docker", "features", "gvisor", "image", "imageVersion", "ok", "requireGvisor", "runner", "runtime"]);
+    expect(Object.keys(h).sort()).toEqual(["checks", "docker", "features", "gvisor", "image", "imageVersion", "ok", "requireGvisor", "runner", "runtime", "warm"]);
+    // The pool: counts only, no container names (this runner has SANDBOX_WARM=0).
+    expect(h.warm).toEqual({ wanted: 0, ready: 0, starting: 0 });
     expect(h.requireGvisor).toBe(false);
     // Under runsc: whether the bridge works there; otherwise nothing to say.
     if (h.runtime === "runsc") expect(h.gvisor).toMatchObject({ bridge: true });
@@ -138,7 +142,7 @@ describe("health without the container parts", () => {
   });
   test("a runner whose image is missing still answers /health with its protocol", async () => {
     const port = 30000 + Math.floor(Math.random() * 20000);
-    const srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: "onespace-sandbox:no-such-tag", SANDBOX_INSTANCE: `health-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
+    const srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "0", SANDBOX_PORT: String(port), SANDBOX_IMAGE: "onespace-sandbox:no-such-tag", SANDBOX_INSTANCE: `health-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
     try {
       const h: any = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
       expect(h).toMatchObject({ ok: false, image: false, runner: RUNNER_PROTOCOL, imageVersion: null, features: [], checks: false });
@@ -202,7 +206,7 @@ describe("gVisor: the setting and the bridge check (plans/23 step 2)", () => {
     if (hasRunsc) return; // this host has gVisor: nothing to refuse
     const port = 30000 + Math.floor(Math.random() * 20000);
     let checked = 0;
-    const srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_INSTANCE: `require-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }), {
+    const srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "0", SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_INSTANCE: `require-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }), {
       checkGvisor: async () => (checked++, { bridge: true, hostUds: "open", by: "runtimeArgs" }),
     });
     try {
@@ -226,7 +230,7 @@ describe.skipIf(!canRun || !hasRunsc)("under gVisor (runsc)", () => {
   let url = "";
   beforeAll(async () => {
     const port = 30000 + Math.floor(Math.random() * 20000);
-    srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_RUNTIME: "runsc", SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_INSTANCE: `gvisor-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
+    srv = await startServer(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "0", SANDBOX_PORT: String(port), SANDBOX_IMAGE: IMAGE, SANDBOX_RUNTIME: "runsc", SANDBOX_REQUIRE_GVISOR: "on", SANDBOX_INSTANCE: `gvisor-${port}`, ...(ENGINE ? { SANDBOX_DOCKER_HOST: ENGINE } : {}) }));
     url = `http://127.0.0.1:${port}`;
   });
   afterAll(() => srv?.stop(true));

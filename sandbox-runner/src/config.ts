@@ -47,7 +47,16 @@ export type Config = {
     maxAgeMs: number;
     /** SANDBOX_SESSION_DISK_MB: a session's /input and /output together. */
     diskMb: number;
+    /** SANDBOX_WARM (default 2; 0 turns it off): session containers started ahead, with no files and no
+     *  owner, already past the isolation check. They count toward `max` like sessions (sessions.ts). */
+    warm: number;
   };
+};
+
+/** A whole number, 0 allowed (unset, empty or not a number: the default). */
+const count = (v: string | undefined, d: number) => {
+  const n = Number(v);
+  return v !== undefined && v.trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : d;
 };
 
 const num = (v: string | undefined, d: number) => {
@@ -98,6 +107,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       idleMs: num(env.SANDBOX_SESSION_IDLE_MS, 20 * 60_000),
       maxAgeMs: num(env.SANDBOX_SESSION_MAX_AGE_MS, 2 * 60 * 60_000),
       diskMb: num(env.SANDBOX_SESSION_DISK_MB, num(env.SANDBOX_MAX_INPUT_MB, 100) + ceilings.outputMb),
+      warm: count(env.SANDBOX_WARM, 2),
     },
   };
 }
