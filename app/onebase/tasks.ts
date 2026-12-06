@@ -17,6 +17,7 @@
 //   reader          ✓       –        –          –                              –                    –
 //   everyone/admin/others: nothing (not even existence)
 
+import { workspaceOffsetMin } from "./lib/workspaceFiles";
 import { OneBaseError, v } from "onebase/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -266,7 +267,8 @@ export async function tasksText(ctx: QueryCtx, a: { userId: Id<"users">; scopeSp
   }
   if (!rows.length) return a.includeDone ? "لا مهام مسندة إليه في مساحاته." : "لا مهام مفتوحة مسندة إليه في مساحاته.";
   rows.sort((x, y) => Number(x.task.status === "done") - Number(y.task.status === "done") || (x.task.due ?? Infinity) - (y.task.due ?? Infinity) || (x.task._creationTime - y.task._creationTime));
-  const day = (t?: number) => (t ? new Date(t).toISOString().slice(0, 10) : null);
+  // Days in workspace time, not UTC (lib/workspaceFiles.workspaceOffsetMin).
+  const day = (t?: number) => (t ? new Date(t + workspaceOffsetMin() * 60_000).toISOString().slice(0, 10) : null);
   const lines = rows.slice(0, 60).map(({ task, space }) =>
     [`- ${task.title}`, STATUS_AR[task.status], `الأولوية ${PRIORITY_AR[task.priority]}`, day(task.due) ? `الاستحقاق ${day(task.due)}` : null, `المساحة «${space}»`, assigneesOf(task).includes(a.userId) ? "مسندة إليه" : "في مساحة يديرها", `taskId=${task._id}`].filter(Boolean).join(" · "),
   );

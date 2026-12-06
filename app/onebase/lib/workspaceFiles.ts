@@ -197,12 +197,16 @@ export function chatMarkdown(msgs: { role: string; text: string }[]): string {
 /** One fact a line. */
 export const memoryText = (lines: string[]) => (lines.length ? lines.map((l) => l.replace(/\s*\n\s*/g, " ").trim()).join("\n") + "\n" : "");
 
+/** The workspace's offset from UTC in minutes (ONESPACE_TZ_OFFSET_MIN, default +180 = Asia/Riyadh), as schedules use. */
+export const workspaceOffsetMin = () => Number(process.env.ONESPACE_TZ_OFFSET_MIN ?? 180);
+
 /**
  * spaces/<s>/tasks.md: a space's tasks, plain, for grep and pandas alike. Open ones first by due date,
- * then done ones; a past due date on an open task says "overdue" (computed for `now`'s day, UTC).
+ * then done ones; a past due date on an open task says "overdue" (computed for `now`'s day in workspace time).
  */
-export function spaceTasksText(rows: { title: string; status: string; priority: string; due: number | null; assignees: string[]; id: string; created: number }[], now: number): string {
-  const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+export function spaceTasksText(rows: { title: string; status: string; priority: string; due: number | null; assignees: string[]; id: string; created: number }[], now: number, offsetMin = workspaceOffsetMin()): string {
+  // Days in workspace time (schedules.ts's ONESPACE_TZ_OFFSET_MIN), not UTC: past midnight in Riyadh is the next day.
+  const day = (t: number) => new Date(t + offsetMin * 60_000).toISOString().slice(0, 10);
   const today = day(now);
   const sorted = [...rows].sort((x, y) => Number(x.status === "done") - Number(y.status === "done") || (x.due ?? Infinity) - (y.due ?? Infinity) || x.created - y.created || (x.id < y.id ? -1 : 1));
   const open = sorted.filter((r) => r.status !== "done").length;
