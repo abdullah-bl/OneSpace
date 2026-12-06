@@ -44,6 +44,7 @@ import { AGENT_TASK_TOOLS, COMPANION_TOOLS, currentToolName, getTool, MEMORY_TOO
 import { GENERAL_TOOLS, isGeneral, simpleTools } from "./lib/paths";
 import { contextTree } from "./workspaceTree";
 import { toolModeIn } from "./account";
+import { shellV } from "./schema";
 
 /** A tool that comes with another (connector_tools with connect) is offered whenever that one is. */
 const withCompanions = (list: string[]) => [...list, ...Object.entries(COMPANION_TOOLS).filter(([c, of]) => list.includes(of) && !list.includes(c)).map(([c]) => c)];
@@ -757,7 +758,8 @@ export const messages = query({
           skill: mm?.agentId ? { agentId: mm.agentId, name: agentNames.get(mm.agentId) ?? keyed(msg("agentAct.anAgent")), routed: !!mm.routed } : null,
           userSkill: mm?.skillName ?? null,
           attached: m.role === "user" ? (attached.get(m.id) ?? []) : [],
-          steps: (mm?.steps ?? []).map((st) => ({ ...shown(st.label), state: st.state, ms: st.ms ?? null, detail: st.detail ?? null })),
+          // plans/24 step 3: a command and its output are the asker's, like a run's previews.
+          steps: (mm?.steps ?? []).map((st) => ({ ...shown(st.label), state: st.state, ms: st.ms ?? null, detail: st.detail ?? null, shell: st.shell && mm?.userId === me.userId ? st.shell : null })),
           parts: mm?.parts ?? [],
           // plans/23 step 5: the run's unsaved outputs are the asker's (runs are private): nobody else sees them.
           previews: mm?.previews && mm.userId === me.userId ? mm.previews : [],
@@ -798,7 +800,7 @@ export const messages = query({
         error: last.error ? unkey(last.error).plain : null,
         errorMsg: last.error ? unkey(last.error).msg : null,
         ahead,
-        steps: (last.steps ?? []).map((st) => ({ ...shown(st.label), state: st.state, ms: st.ms ?? null, detail: st.detail ?? null, startedAt: st.startedAt })),
+        steps: (last.steps ?? []).map((st) => ({ ...shown(st.label), state: st.state, ms: st.ms ?? null, detail: st.detail ?? null, shell: st.shell && last.userId === me.userId ? st.shell : null, startedAt: st.startedAt })),
       };
     }
     const agent = await resolveAgent(ctx, me.userId, meta);
@@ -1553,13 +1555,13 @@ export const stepStart = internalMutation({
 });
 
 export const stepEnd = internalMutation({
-  args: { turnId: v.id("turns"), index: v.number(), ok: v.boolean(), detail: v.optional(v.string()) },
-  handler: async (ctx, { turnId, index, ok, detail }) => {
+  args: { turnId: v.id("turns"), index: v.number(), ok: v.boolean(), detail: v.optional(v.string()), shell: v.optional(shellV) },
+  handler: async (ctx, { turnId, index, ok, detail, shell }) => {
     const turn = await ctx.db.get(turnId);
     const steps = [...(turn?.steps ?? [])];
     const s = steps[index];
     if (!turn || !s) return;
-    steps[index] = { ...s, state: ok ? "done" : "failed", ms: Date.now() - s.startedAt, ...(detail ? { detail: cut(detail, 200) } : {}) };
+    steps[index] = { ...s, state: ok ? "done" : "failed", ms: Date.now() - s.startedAt, ...(detail ? { detail: cut(detail, 200) } : {}), ...(shell ? { shell } : {}) };
     await ctx.db.patch(turnId, { steps });
   },
 });
@@ -2330,7 +2332,7 @@ export const runTurn = internalAction({
             const i = await ctx.runMutation(internal.chat.stepStart, { turnId, label: toolLabel(p.tool!) });
             try {
               const out = await p.tool!.run(tctx, p.tc.args as any);
-              await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: !out.failed, ...(out.display ? { detail: out.display } : {}) });
+              await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: !out.failed, ...(out.display ? { detail: out.display } : {}), ...(out.shell ? { shell: out.shell } : {}) });
               return { out };
             } catch (err) {
               await ctx.runMutation(internal.chat.stepEnd, { turnId, index: i, ok: false });
@@ -2409,7 +2411,7 @@ export const runTurn = internalAction({
               previews.push(...(out.previews ?? []));
               for (const w of out.proposals ?? []) {
                 if (proposals.length >= MAX_PROPOSALS_PER_TURN) break;
-                proposals.push({ tool: w.tool, label: w.label, args: w.args, tier: w.tier as Tier, ...(c.asAgent && w.approvalSpaceId ? { approvalSpaceId: w.approvalSpaceId } : {}) });
+                proposals.push({ tool: w.tool, label: w.label, args: w.args, tier: w.tier as Tier, ...(w.baseVersion !== undefined ? { baseVersion: w.baseVersion } : {}), ...(c.asAgent && w.approvalSpaceId ? { approvalSpaceId: w.approvalSpaceId } : {}) });
               }
               toolRuns.push({ name: tool!.name, label: tool!.label, args: tc.args, ok: true, summary: out.content.slice(0, 200) });
             } else {

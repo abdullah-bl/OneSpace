@@ -105,6 +105,32 @@ export const begin = internalMutation({
   },
 });
 
+/**
+ * plans/24 step 3: one `bash` command's bridge token (each command gets its own, as each run does).
+ * What the command calls through it goes through bridgeCall's checks, as the person or agent, with what
+ * the turn and the session read; it is good only while the command runs.
+ */
+export const beginCommand = internalMutation({
+  args: { userId: v.id("users"), commandHash: v.string(), threadId: v.optional(v.string()), tokenHash: v.string(), expiresAt: v.number(), ctx: runCtxV },
+  handler: async (ctx, a) =>
+    (await ctx.db.insert("toolRuns", {
+      userId: a.userId,
+      skillName: "bash",
+      tool: "bash",
+      version: 0,
+      codeHash: a.commandHash,
+      ...(a.threadId ? { threadId: a.threadId } : {}),
+      state: "open",
+      tokenHash: a.tokenHash,
+      expiresAt: a.expiresAt,
+      ctx: a.ctx,
+      calls: [],
+      pending: [],
+      autoRuns: [],
+      startedAt: Date.now(),
+    })) as string,
+});
+
 /** The run behind a bridge token, if it may still call: open, in time, under the call limit, its user still active. */
 export const useToken = internalMutation({
   args: { tokenHash: v.string() },
@@ -159,6 +185,8 @@ export const finish = internalMutation({
     const run = await ctx.db.get(runId);
     if (!run) return null;
     await ctx.db.patch(run._id, { state: ok ? "done" : "failed", finishedAt: Date.now(), ok, ...(error ? { error: error.slice(0, 500) } : {}), tokenHash: `closed:${run._id}` });
+    // A shell command's own run (no skill) is audited as sandbox.exec by its tool (tools/bash.ts).
+    if (run.skillId)
     await writeAudit(ctx, {
       userId: run.userId,
       action: "tool.run",

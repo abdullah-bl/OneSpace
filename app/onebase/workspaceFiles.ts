@@ -16,7 +16,7 @@ import { actorFor, isSharedThread, readableSpaceIds, threadAllows } from "./acce
 import { appVersion } from "./apps";
 import { writeAudit } from "./audit";
 import { appJsonText, folderItems, mySkills, reachableSpaces, skillFiles, tableToCsv, type Where } from "./workspaceTree";
-import { chatMarkdown, diskSeg, extractedText, finalizePaths, hexOfStoredSha, listCsv, memoryText, sha256Hex, byteSize, syncWorkspace, type HeldEntry, type ReadmeInfo, type WorkspaceEntry, type WorkspaceSync } from "./lib/workspaceFiles";
+import { chatMarkdown, diskSeg, extractedText, finalizePaths, hexOfStoredSha, listCsv, memoryText, sha256Hex, byteSize, syncWorkspace, type HeldEntry, type ReadmeInfo, type WorkspaceEntry, type WorkspaceSpace, type WorkspaceSync } from "./lib/workspaceFiles";
 import { PLATFORM_SKILLS } from "./lib/platformSkills";
 import { threadMessages } from "./lib/threadMessages";
 import { tasksText } from "./tasks";
@@ -38,9 +38,11 @@ const scopeArgs = {
 };
 type ScopeArgs = { userId: Id<"users">; spaceIds: string[]; fileIds?: string[]; memory?: boolean; threadId?: string };
 
-type Built = { entries: WorkspaceEntry[]; readme: ReadmeInfo; spaceIds: string[]; sensitiveSpaceIds: string[] };
+/** `spaces`: each space's folder on disk, its name in plan 20's tree and its id (plans/24 step 3 maps a
+ *  command's changes back to tree paths with it). */
+type Built = { entries: WorkspaceEntry[]; readme: ReadmeInfo; spaceIds: string[]; sensitiveSpaceIds: string[]; spaces: WorkspaceSpace[] };
 
-const empty = (): Built => ({ entries: [], readme: { spaces: [], me: false, memory: false, chat: false }, spaceIds: [], sensitiveSpaceIds: [] });
+const empty = (): Built => ({ entries: [], readme: { spaces: [], me: false, memory: false, chat: false }, spaceIds: [], sensitiveSpaceIds: [], spaces: [] });
 
 /**
  * The tree as files. `known`: what the session holds (a document's text whose key matches is not read
@@ -166,6 +168,7 @@ async function buildWorkspace(ctx: QueryCtx, a: ScopeArgs, known: Map<string, He
     readme: { spaces: spaces.map((s) => diskSeg(s.name)), me: !shared, memory, chat: !!meta },
     spaceIds: spaces.map((s) => s.space._id as string),
     sensitiveSpaceIds: spaces.filter((s) => s.space.sensitive).map((s) => s.space._id as string),
+    spaces: spaces.map((s) => ({ seg: diskSeg(s.name), name: s.name, spaceId: s.space._id as string })),
   };
 }
 
@@ -247,6 +250,81 @@ export const sync = internalAction({
     if (!s) throw new Error("no such chat");
     const r = await syncWorkspace(ctx, { userId: a.userId, sessionKey: s.key, threadId: a.threadId, scope: { spaceIds: a.spaceIds, ...(a.fileIds ? { fileIds: a.fileIds } : {}), ...(a.memory !== undefined ? { memory: a.memory } : {}) } });
     return { ...r, key: s.key };
+  },
+});
+
+/**
+ * plans/24 step 3: the sensitive spaces a session has loaded since it (re)started, by name. Data from
+ * one of them may have gone anywhere in /workspace (or .tmp/), so a command's changes outside it are
+ * not kept.
+ */
+export const loadedSensitive = internalQuery({
+  args: { userId: v.id("users"), key: v.string(), spaceIds: v.array(v.string()) },
+  handler: async (ctx, { userId, key, spaceIds }) => {
+    const row = await ctx.db.query("sandboxSessions").withIndex("by_key", (q) => q.eq("key", key)).unique();
+    const ids = new Set<string>([...spaceIds, ...(row && row.userId === userId ? (row.spaceIds as string[]) : [])]);
+    const out: { spaceId: string; name: string }[] = [];
+    for (const sid of ids) {
+      const id = ctx.db.normalizeId("spaces", sid);
+      const sp = id ? await ctx.db.get(id) : null;
+      if (sp?.sensitive) out.push({ spaceId: sp._id, name: sp.name });
+    }
+    return out;
+  },
+});
+
+/**
+ * plans/24 step 3: after a shell command. The record now holds what the command left at each path it
+ * touched (so the next sync sends bytes only where OneSpace differs), a command that ended the session
+ * leaves nothing held, and the command is audited (`sandbox.exec`: the command, its exit code, each
+ * change and where it went).
+ */
+export const executed = internalMutation({
+  args: {
+    key: v.string(),
+    userId: v.id("users"),
+    command: v.string(),
+    exitCode: v.union(v.number(), v.null()),
+    timedOut: v.boolean(),
+    sessionEnded: v.optional(v.string()),
+    changes: v.array(v.object({ path: v.string(), kind: v.string(), sha256: v.union(v.string(), v.null()), size: v.union(v.number(), v.null()) })),
+    outcomes: v.array(v.object({ path: v.string(), outcome: v.string(), to: v.optional(v.string()) })),
+    spaceIds: v.array(v.id("spaces")),
+  },
+  handler: async (ctx, a) => {
+    const row = await ctx.db.query("sandboxSessions").withIndex("by_key", (q) => q.eq("key", a.key)).unique();
+    if (row && row.userId === a.userId) {
+      if (a.sessionEnded) {
+        await ctx.db.patch(row._id, { ended: a.sessionEnded, workspace: undefined, files: [], lastRunAt: Date.now() });
+        await writeAudit(ctx, { userId: a.userId, action: "sandbox.session.end", resourceType: "sandboxSession", resourceId: a.key, detail: { reason: a.sessionEnded, runs: row.runs + 1 } });
+      } else {
+        const entries = new Map((row.workspace?.entries ?? []).map((e) => [e.path, e]));
+        for (const c of a.changes) {
+          if (c.kind === "removed" || c.sha256 === null) entries.delete(c.path);
+          else entries.set(c.path, { path: c.path, sha256: c.sha256, size: c.size ?? 0 });
+        }
+        await ctx.db.patch(row._id, { runs: row.runs + 1, lastRunAt: Date.now(), ...(row.workspace ? { workspace: { ...row.workspace, entries: entries.size <= HELD_MAX ? [...entries.values()] : [] } } : {}) });
+      }
+    }
+    const count = (o: string) => a.outcomes.filter((x) => x.outcome === o).length;
+    await writeAudit(ctx, {
+      userId: a.userId,
+      action: "sandbox.exec",
+      resourceType: "sandboxSession",
+      resourceId: a.key,
+      detail: {
+        command: a.command.slice(0, 2000),
+        exitCode: a.exitCode,
+        timedOut: a.timedOut,
+        changed: a.changes.length,
+        kept: count("kept"),
+        waiting: count("waiting"),
+        refused: count("refused"),
+        notKept: count("notKept"),
+        changes: a.outcomes.slice(0, 50).map((o) => `${o.path} → ${o.outcome}${o.to ? ` (${o.to})` : ""}`).join("\n").slice(0, 4000) || null,
+        spaces: a.spaceIds.join(",") || null,
+      },
+    });
   },
 });
 

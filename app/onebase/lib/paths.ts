@@ -312,6 +312,8 @@ export function simpleTools(old: Iterable<string>): string[] {
     out.add("edit");
   }
   if (RUNS.some((t) => have.has(t))) out.add("run");
+  // plans/24 step 3: the shell comes with running code; what it changes is kept as the writes above allow.
+  if (have.has("python") || have.has("run_analysis")) out.add("bash");
   if (SHARES.some((t) => have.has(t))) out.add("share");
   for (const t of KEEP_NAMED) if (have.has(t)) out.add(t);
   return [...out];

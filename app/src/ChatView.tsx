@@ -32,7 +32,7 @@ export type Scope = { kind: "all" | "space" | "file"; id?: string; label?: strin
 type Mention = { kind: "file" | "space" | "agent" | "person" | "assistant"; id: string; name: string; spaceId?: string };
 type Citation = { n: number; fileId: string; fileName: string; page?: number; section?: string; quote: string; check?: "unrelated" | "contradicts" };
 type Proposal = { id: string; tool: string; label: string; args: any; state: string; expiresAt: number; result: string | null; display: string | null; artifactIds: string[]; tier: number | null; auto: boolean; undoable?: boolean; mine?: boolean; stale?: boolean; rule?: RuleSnapshot | null };
-type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null };
+type Step = { label: string; labelMsg?: Said | null; state: "running" | "done" | "failed"; ms: number | null; detail: string | null; shell?: { command: string; output: string; lines: string[] } | null };
 type Msg = { id: string; role: "user" | "assistant"; text: string; citations: Citation[]; toolRuns: { name: string; label: string; ok: boolean; summary: string }[]; textMsg?: Said | null; abstained: boolean; feedback: "up" | "down" | null; proposals: Proposal[]; skill: { agentId: string; name: string; routed: boolean } | null; userSkill: string | null; attached?: { kind: "file" | "space"; name: string }[]; steps: Step[]; parts?: Part[]; previews?: { runId: string; name: string; kind: "markdown" | "html" | "table" | null; size: number }[]; ms: number | null; author?: string | null; mine?: boolean; team?: { to: TeamTo[]; viaAssistant?: boolean } | null; handoffOf?: string | null; forName?: string | null };
 type Part = { agent: string; goal: string; text: string; ok: boolean; ms: number };
 
@@ -958,16 +958,50 @@ function StepList({ steps }: { steps: Step[] }) {
   return (
     <ol className="space-y-1 border-s-2 border-line ps-3">
       {steps.map((st, i) => (
-        <li key={i} className="flex animate-fade items-center gap-2 text-xs">
+        <li key={i} className="flex animate-fade flex-wrap items-center gap-2 text-xs">
           <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-full ${st.state === "failed" ? "bg-negative-soft text-negative" : st.state === "running" ? "bg-primary-soft text-primary" : "bg-positive-soft text-positive"}`}>
             {st.state === "running" ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> : <Icon name={st.state === "failed" ? "x" : "check"} size={10} />}
           </span>
           <span className={st.state === "running" ? "text-ink" : "text-muted"}>{say(st.labelMsg ?? st.label).replace(/…$/, "")}</span>
           {st.detail && <span className="truncate text-faint">{say(st.detail)}</span>}
           {st.ms !== null && <span className="meta num ms-auto">{secs(st.ms)}</span>}
+          {st.shell && <ShellRun shell={st.shell} />}
         </li>
       ))}
     </ol>
+  );
+}
+
+/** plans/24 step 3: a `bash` step's command, its output and what became of each file it changed, folded. */
+function ShellRun({ shell }: { shell: NonNullable<Step["shell"]> }) {
+  return (
+    <details className="basis-full">
+      <summary className="cursor-pointer text-faint">{t("chat.shell.show")}</summary>
+      <div className="mt-1 space-y-1">
+        <p className="text-faint">{t("chat.shell.command")}</p>
+        <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-active p-2 text-[11px]" dir="ltr">
+          {shell.command}
+        </pre>
+        {shell.output && (
+          <>
+            <p className="text-faint">{t("chat.shell.output")}</p>
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-active p-2 text-[11px]" dir="ltr">
+              {shell.output}
+            </pre>
+          </>
+        )}
+        {shell.lines.length > 0 && (
+          <>
+            <p className="text-faint">{t("chat.shell.changes")}</p>
+            <ul className="space-y-0.5">
+              {shell.lines.map((l, i) => (
+                <li key={i}>{say(l)}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </details>
   );
 }
 

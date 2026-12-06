@@ -189,6 +189,46 @@ export async function syncWorkspaceFiles(key: string, req: { files: WorkspaceFil
   )) as WorkspaceSyncResult;
 }
 
+/** A file under /workspace a command added, changed or removed (sandbox-runner/src/sessions.ts ExecChange).
+ *  `b64` holds its bytes, unless the command's changes went past the output size (`dataOmitted`). */
+export type ExecChange = { path: string; kind: "added" | "changed" | "removed"; size: number | null; sha256: string | null; b64?: string; dataOmitted?: boolean };
+
+/** The runner's answer to one shell command (sandbox-runner/src/sessions.ts ExecResult). */
+export type ExecResult = {
+  ok: boolean;
+  exitCode: number | null;
+  timedOut: boolean;
+  oomKilled: boolean;
+  durationMs: number;
+  /** The first and last ~15 KB, with a line saying how many bytes were cut between them. */
+  stdout: string;
+  stderr: string;
+  stdoutCutBytes: number;
+  stderrCutBytes: number;
+  /** At most 50, by path; `changesTotal` counts them all. */
+  changes: ExecChange[];
+  changesTotal: number;
+  changesTruncated: boolean;
+  workspaceBytes: number;
+  error?: string;
+  session: "new" | "continued";
+  /** This command ended the session (timeout, out of memory…): the next one starts a new one. */
+  sessionEnded?: string;
+};
+
+/**
+ * POST /sessions/:key/exec (plans/24 step 3): one shell command in the session's /workspace, after
+ * syncWorkspace put the files there. `bridge`: this command's own token (madeTools.beginCommand).
+ */
+export async function execInSession(key: string, req: { command: string; timeoutSeconds: number; limits: Partial<SandboxLimits>; bridge?: { url: string; token: string } }): Promise<ExecResult> {
+  // No `files`: the sync went first (PUT /files), so the runner syncs nothing here.
+  const body = { ...req, limits: { ...req.limits, timeoutMs: req.timeoutSeconds * 1000 } };
+  return (await post(`/sessions/${encodeURIComponent(key)}/exec`, body as unknown as Parameters<typeof post>[1], (status, body) => {
+    if (status === 503 && body?.reason === "sessionsFull") throw new SessionsUnavailable("sessionsFull", keyed(msg("sandbox.sessionsFull")));
+    if ((status === 503 && (body?.reason === "sessionsUnsupported" || body?.reason === "execUnsupported")) || status === 404) throw new SessionsUnavailable("sessionsUnsupported", keyed(msg("sandbox.outOfDate", { command: UPDATE_COMMAND })));
+  })) as ExecResult;
+}
+
 /** Ends a session on the runner (DELETE /sessions/:key). False when the runner can't be reached or had no such session. */
 export async function endSession(key: string): Promise<boolean> {
   const cfg = sandboxConfig();

@@ -5,6 +5,8 @@ import { agentsTables } from "./agentsSchema";
 
 /** plans/22: the screen language. Arabic is the default; English is the second. */
 export const uiLang = v.union(v.literal("ar"), v.literal("en"));
+/** plans/24 step 3: a `bash` step's command, its output (cut) and one keyed line per change, shown folded. */
+export const shellV = v.object({ command: v.string(), output: v.string(), lines: v.array(v.string()) });
 export const userStatus = v.union(v.literal("pending"), v.literal("active"), v.literal("disabled"));
 export const memberRole = v.union(v.literal("manager"), v.literal("member"), v.literal("reader"));
 export const taskStatus = v.union(v.literal("new"), v.literal("inProgress"), v.literal("review"), v.literal("done"));
@@ -635,7 +637,7 @@ export default defineSchema({
     previews: v.optional(v.array(v.object({ runId: v.string(), name: v.string(), kind: v.union(v.literal("markdown"), v.literal("html"), v.literal("table"), v.null()), size: v.number() }))),
     routed: v.optional(v.boolean()), // answered by an agent the router chose
     skillName: v.optional(v.string()), // the asker's "/name" skill applied to this answer
-    steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))),
+    steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()), shell: v.optional(shellV) }))),
     // plans/16: a message to colleagues in a shared chat (@person), not to the assistant: each
     // person named, and what they did with it (handed it to the assistant, took it, finished it).
     team: v.optional(
@@ -710,9 +712,10 @@ export default defineSchema({
   // plans/21 §6: one run of a made tool. While it runs, `tokenHash` is the bridge's one-run token
   // (only its hash is kept); the token is refused once `state` is not "open" or after `expiresAt`.
   // `ctx`: who runs it and this turn's limits, fixed when it starts (never from the script).
+  // plans/24 step 3: a `bash` command gets its own row and token too (no skill; skillName "bash").
   toolRuns: defineTable({
     userId: v.id("users"),
-    skillId: v.id("skills"),
+    skillId: v.optional(v.id("skills")),
     skillName: v.string(),
     tool: v.string(),
     version: v.number(),
@@ -771,7 +774,7 @@ export default defineSchema({
     fromOutside: v.optional(v.boolean()),
     // plans/21 «التشغيل»: a member agent's calls refused in this turn (by its delegation, its role or a connector).
     refused: v.optional(v.number()),
-    steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()) }))), // live step timeline (plans/07 §D)
+    steps: v.optional(v.array(v.object({ label: v.string(), state: v.union(v.literal("running"), v.literal("done"), v.literal("failed")), startedAt: v.number(), ms: v.optional(v.number()), detail: v.optional(v.string()), shell: v.optional(shellV) }))), // live step timeline (plans/07 §D)
     // Decision-model calls for this turn (plans/12): kind, time, the output or why code decided.
     decisions: v.optional(v.array(v.object({ kind: v.string(), ms: v.number(), ok: v.boolean(), why: v.optional(v.string()), out: v.optional(v.any()) }))),
     // The largest request this turn sent its answering model (tokens) and that model's role: how full

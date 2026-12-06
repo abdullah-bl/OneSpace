@@ -45,7 +45,15 @@ export type ToolContext = {
 };
 
 /** plans/21 §6: a write a made tool's script asked for that waits for a person's «نفّذ». */
-export type PendingWrite = { tool: string; label: string; args: unknown; tier: number; approvalSpaceId?: string };
+export type PendingWrite = {
+  tool: string;
+  label: string;
+  args: unknown;
+  tier: number;
+  approvalSpaceId?: string;
+  /** plans/18 / plans/24 step 3: an output's new version waits on the version it was made from. */
+  baseVersion?: number;
+};
 /** plans/21 §6: a write a script made at once (tier 1), shown with its «تراجع» like any other. */
 export type AutoRun = { tool: string; label: string; args: unknown; result: string; display?: string; artifactIds: string[]; undo: unknown; spaceIds: string[]; rule?: RuleSnapshot; approvalSpaceId?: string };
 
@@ -98,6 +106,8 @@ export type ToolResult = {
   autoRuns?: AutoRun[];
   /** plans/23 step 5 (python): what the run wrote to /output, unsaved; the chat shows the asker a preview. */
   previews?: { runId: string; name: string; kind: "markdown" | "html" | "table" | null; size: number }[];
+  /** plans/24 step 3 (bash): the command, its output and a line per change, shown folded in the step. */
+  shell?: { command: string; output: string; lines: string[] };
 };
 
 export type AppTool<Args = any> = {
