@@ -11,6 +11,8 @@
 // TABLE_TOOLS gives every table a search box, sortable columns and a row count: interactive pages
 // without running generated code. Kept free of React so tests can check it directly.
 
+import { appFrameCsp } from "../onebase/lib/appBundle";
+
 export const SANDBOX = "allow-scripts";
 
 /** Our only script in the frame. Its exact text is pinned by TABLE_TOOLS_HASH (tests recompute it). */
@@ -81,4 +83,24 @@ export function buildSrcDoc(generatedHtml: string): string {
 /** Attributes for the frame element. */
 export function frameAttributes(generatedHtml: string) {
   return { sandbox: SANDBOX, srcDoc: buildSrcDoc(generatedHtml), referrerPolicy: "no-referrer" as const, loading: "lazy" as const };
+}
+
+/**
+ * An app's own page (plans/13), bundled by onebase/lib/appBundle.ts, as a chat card previews it: the
+ * policy a published page's inner frame carries (its scripts by hash, `'sha256-…'`, no connection at
+ * all) before any byte of the app, and forms allowed as there. Still an opaque origin: nothing of
+ * the app's session or of the parent is reachable.
+ */
+export function appFrameAttributes(bundledHtml: string, hashes: string[]) {
+  const csp = appFrameCsp(hashes).replace(/"/g, "&quot;");
+  const srcDoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}">${bundledHtml.replace(/^\s*<!doctype[^>]*>/i, "")}`;
+  return { sandbox: `${SANDBOX} allow-forms`, srcDoc, referrerPolicy: "no-referrer" as const, loading: "lazy" as const };
+}
+
+/** `'sha256-…'` of a script's text, for an app frame's CSP. */
+export async function scriptHash(js: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(js)));
+  let bin = "";
+  for (const b of d) bin += String.fromCharCode(b);
+  return `'sha256-${btoa(bin)}'`;
 }
