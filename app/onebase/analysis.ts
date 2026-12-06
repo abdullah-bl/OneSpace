@@ -333,6 +333,40 @@ export async function pendingSources(ctx: QueryCtx | MutationCtx, run: Doc<"runs
 }
 
 /**
+ * plans/24: the files a `bash` command made in outputs/ that aren't outputs (an .xlsx, a chart .png),
+ * recorded as a finished run's unsaved outputs, so `save` keeps each one exactly as it keeps a python
+ * run's: tiers, delegation, «تراجع», and data from a sensitive space only in that space.
+ */
+export const commandOutputs = internalMutation({
+  args: {
+    userId: v.id("users"),
+    threadId: v.optional(v.string()),
+    spaceId: v.id("spaces"),
+    fromSpaceIds: v.array(v.id("spaces")),
+    command: v.string(),
+    outputs: v.array(v.object({ storageId: v.id("_storage"), name: v.string(), size: v.number(), sha256: v.string() })),
+  },
+  handler: async (ctx, a): Promise<string> => {
+    const now = Date.now();
+    const runId = await ctx.db.insert("runs", {
+      kind: "sandbox",
+      userId: a.userId,
+      spaceId: a.spaceId,
+      status: "done",
+      code: a.command.slice(0, MAX_CODE_CHARS),
+      codeHash: sha256(a.command),
+      inputs: [],
+      outputs: [],
+      threadId: a.threadId,
+      pending: a.outputs,
+      fromSpaceIds: a.fromSpaceIds,
+      createdAt: now,
+    });
+    return runId;
+  },
+});
+
+/**
  * plans/23 step 5: puts one of a `python` run's outputs in a space (the `save` tool, after delegation
  * or «نفّذ» decided it may). Write access and the placement rule are checked again now; data from a
  * sensitive space stays in that space, whoever saves it (managers too). `storageId` is a copy of the

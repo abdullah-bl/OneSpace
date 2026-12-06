@@ -23,7 +23,12 @@ export type Mapped =
   | { at: "notKept"; why: string }
   | { at: "output" | "list" | "appFile" | "skillFile" | "memory"; tree: string; spaceId?: string; app?: string }
   /** A rendered file beside an output: `tree` is the output's tree path without its extension, `output` the same on disk. */
-  | { at: "export"; tree: string; spaceId: string; format: DocFormat; output: string };
+  | { at: "export"; tree: string; spaceId: string; format: DocFormat; output: string }
+  /** A file made in outputs/ that isn't an output (an Excel file, a chart image…): kept as a file in the space, as python's `save` keeps one. */
+  | { at: "file"; spaceId: string; name: string };
+
+/** Files outputs/ keeps as files (not outputs): spreadsheets, images, documents, data. */
+export const FILE_EXTS = /\.(xlsx|xls|png|jpe?g|gif|webp|svg|pdf|docx|pptx|json|txt|zip)$/i;
 
 /** The extensions an output can have, the longest first (`.slides.md` before `.md`). */
 export const OUTPUT_EXTS = [".slides.md", ".md", ".html", ".csv"];
@@ -68,7 +73,10 @@ export function mapChange(path: string, spaces: WorkspaceSpace[]): Mapped {
       // plans/24 step 5: the export skill's script writes <name>.pdf|docx|pptx beside the output <name>.md.
       const doc = /^(.+)\.(pdf|docx|pptx)$/i.exec(inner[0]!);
       if (doc) return { at: "export", tree: `${base}/outputs/${doc[1]}`, spaceId: space.spaceId, format: doc[2]!.toLowerCase() as DocFormat, output: `${here}/outputs/${doc[1]}` };
-      if (!outputKindOf(inner[0]!)) return { at: "notKept", why: "outputs/ keeps .md, .html, .slides.md and .csv files (and the export skill's .pdf, .docx, .pptx)" };
+      if (!outputKindOf(inner[0]!)) {
+        if (FILE_EXTS.test(inner[0]!)) return { at: "file", spaceId: space.spaceId, name: inner[0]! };
+        return { at: "notKept", why: "outputs/ keeps outputs (.md, .html, .slides.md, .csv) and files (.xlsx, .png, .jpg, .svg, .pdf, .docx, .pptx, .json, .txt, .zip)" };
+      }
       return { at: "output", tree: `${base}/outputs/${inner[0]}`, spaceId: space.spaceId };
     }
     case "lists": {

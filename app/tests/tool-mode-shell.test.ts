@@ -54,7 +54,8 @@ describe("the shell set (unit)", () => {
     const spaces = [{ seg: "مساحتي", name: "مساحتي", spaceId: "P" }];
     expect(mapChange("spaces/مساحتي/outputs/تقرير.pdf", spaces)).toEqual({ at: "export", tree: "/spaces/مساحتي/outputs/تقرير", spaceId: "P", format: "pdf", output: "spaces/مساحتي/outputs/تقرير" });
     expect(mapChange("spaces/مساحتي/outputs/عرض.PPTX", spaces)).toMatchObject({ at: "export", format: "pptx" });
-    expect(mapChange("spaces/مساحتي/outputs/x.png", spaces).at).toBe("notKept");
+    expect(mapChange("spaces/مساحتي/outputs/x.png", spaces).at).toBe("file");
+    expect(mapChange("spaces/مساحتي/outputs/x.exe", spaces).at).toBe("notKept");
     expect(announcedTool("```bash\nls spaces/\n```", ["bash", "read"])).toBe(null);
     expect(announcedTool("سأشغّل bash(ls)", ["bash"])).toBe("bash");
   });

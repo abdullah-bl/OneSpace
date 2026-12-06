@@ -31,8 +31,10 @@ describe("changes as writes (unit)", () => {
     expect(mapChange("me/memory.md", spaces)).toEqual({ at: "memory", tree: "/me/memory.md" });
     expect(mapChange("me/skills/تقارير/SKILL.md", spaces)).toEqual({ at: "skillFile", tree: "/me/skills/تقارير/SKILL.md" });
     for (const p of ["spaces/مساحتي/files/x.pdf", "spaces/مساحتي/files/x.pdf.md", "skills/export/render.py", "spaces/لجنة-1/skills/a/SKILL.md", "chat/this.md", "me/tasks.md", "README.md"]) expect(mapChange(p, spaces).at).toBe("readOnly");
-    for (const p of ["notes.txt", "spaces/مساحتي/report.md", "spaces/مساحتي/outputs/a/b.md", "spaces/مساحتي/outputs/x.png", "spaces/غير-موجودة/outputs/x.md", "me/x.md", "spaces/مساحتي/other/x.md"]) expect(mapChange(p, spaces).at).toBe("notKept");
+    for (const p of ["notes.txt", "spaces/مساحتي/report.md", "spaces/مساحتي/outputs/a/b.md", "spaces/مساحتي/outputs/x.exe", "spaces/غير-موجودة/outputs/x.md", "me/x.md", "spaces/مساحتي/other/x.md"]) expect(mapChange(p, spaces).at).toBe("notKept");
     expect((mapChange("spaces/مساحتي/report.md", spaces) as { why: string }).why).toContain("spaces/مساحتي/outputs/");
+    expect(mapChange("spaces/مساحتي/outputs/x.png", spaces)).toEqual({ at: "file", spaceId: "P", name: "x.png" });
+    expect(mapChange("spaces/مساحتي/outputs/جدول.xlsx", spaces)).toEqual({ at: "file", spaceId: "P", name: "جدول.xlsx" });
     expect((mapChange("notes.txt", spaces) as { why: string }).why).toContain(".tmp/");
     expect(outcomeLine("notes.txt", "notKept", "scratch files go in .tmp/")).toBe("not kept: notes.txt (scratch files go in .tmp/)");
   });
@@ -132,6 +134,29 @@ describe.skipIf(!HAS_SANDBOX)("bash through the tool (image 9)", () => {
       const row = (await audit()).find((x) => x.action === "sandbox.exec" && x.userId === f.ids.mem);
       expect(row.detail).toMatchObject({ exitCode: 0, changed: 0 });
       expect(String(row.detail.command)).toContain("grep -rl");
+    },
+    T,
+  );
+
+  test(
+    "an .xlsx and a .png written in outputs/ are kept as files in my space; a .pdf with no output beside it too",
+    async () => {
+      const P = await personal("out");
+      const t = await thread("out");
+      const dir = `spaces/${MY}/outputs`;
+      const r = await bash(
+        "out",
+        t,
+        `mkdir -p ${sq(dir)} && cd ${sq(dir)} && python3 -c "
+import openpyxl, base64
+wb = openpyxl.Workbook(); wb.active['A1'] = 'BXFILE'; wb.save('جدول BXFILE.xlsx')
+open('رسم BXFILE.png','wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))
+open('وثيقة BXFILE.pdf','wb').write(b'%PDF-1.4\\n%%EOF\\n')
+"`,
+        [f.spaces.S_every, P],
+      );
+      for (const n of ["جدول BXFILE.xlsx", "رسم BXFILE.png", "وثيقة BXFILE.pdf"]) expect(r.content).toContain(`kept: ${dir}/${n}`);
+      expect(r.autoRuns).toEqual([expect.objectContaining({ tool: "save" }), expect.objectContaining({ tool: "save" }), expect.objectContaining({ tool: "save" })]);
     },
     T,
   );

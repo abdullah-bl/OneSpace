@@ -49,7 +49,10 @@ type Sensitive = { spaceId: string; name: string }[];
 type Decided = { outcome: "kept"; autoRun: AutoRun; spaceIds: string[] } | { outcome: "waiting"; pending: PendingWrite } | { outcome: "refused"; why: string };
 
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x ?? null));
-const may = (t: ToolContext, name: string) => !!t.allowedTools?.includes(name);
+const may = (t: ToolContext, name: string) =>
+  !!t.allowedTools?.includes(name) ||
+  // `save` keeps a command's file as python's companion does: allowed wherever python or writing an output is.
+  (name === "save" && !!t.allowedTools?.some((n) => n === "python" || n === "create_artifact"));
 
 /** A `write` / `edit` of a tree path as the existing tool that does it, as chat.ts lowers a model's call. */
 async function lowered(t: ToolContext, name: "write" | "edit" | "run", args: Record<string, unknown>): Promise<{ tool: AppTool; args: Record<string, unknown> } | { refused: string }> {
@@ -150,7 +153,7 @@ function decodeText(b64: string): string | null {
 type Work = { c: ExecChange; m: Extract<Mapped, { tree: string }>; text: string; was?: SyncedEntry };
 
 /** The command's changes as writes, one line each. */
-async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: string, read: Read, sensitive: Sensitive): Promise<{ lines: Line[]; autoRuns: AutoRun[]; proposals: PendingWrite[]; spaceIds: string[] }> {
+async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: string, read: Read, sensitive: Sensitive, commandText: string): Promise<{ lines: Line[]; autoRuns: AutoRun[]; proposals: PendingWrite[]; spaceIds: string[] }> {
   const lines: Line[] = [];
   const autoRuns: AutoRun[] = [];
   const proposals: PendingWrite[] = [];
@@ -169,7 +172,8 @@ async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: s
 
   // Where each change lands, and its text.
   const work: Work[] = [];
-  const exports: { path: string; m: Extract<Mapped, { at: "export" }> }[] = [];
+  const exports: { path: string; m: Extract<Mapped, { at: "export" }>; c: ExecChange }[] = [];
+  const files: { path: string; spaceId: string; name: string; c: ExecChange }[] = [];
   for (const c of res.changes) {
     if (c.kind !== "removed" && c.sha256 && fetched.get(c.path) === c.sha256) continue;
     const m = mapChange(c.path, sync.spaces);
@@ -183,7 +187,13 @@ async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: s
     }
     // The export skill's file: its bytes aren't needed, the output's saved version is rendered again (below).
     if (m.at === "export" && c.kind !== "removed") {
-      exports.push({ path: c.path, m });
+      exports.push({ path: c.path, m, c });
+      continue;
+    }
+    // A file (an .xlsx, a chart): kept through `save`, below.
+    if (m.at === "file") {
+      if (c.kind === "removed") note(c.path, "notKept", "files are deleted by people on their pages; it is back on the next command");
+      else files.push({ path: c.path, spaceId: m.spaceId, name: m.name, c });
       continue;
     }
     if (c.kind === "removed" && m.at !== "memory") {
@@ -357,10 +367,32 @@ async function keep(t: ToolContext, res: ExecResult, sync: WorkspaceSync, key: s
   for (const e of exports) {
     const ext = OUTPUT_EXTS.find((x) => synced.has(`${e.m.output}${x}`) || changed.has(`${e.m.output}${x}`));
     if (!ext) {
-      note(e.path, "notKept", `there is no output ${e.m.output}.md (or .slides.md, .html, .csv) to export`);
+      // No output of that name: a document the command made itself, kept as a file.
+      files.push({ path: e.path, spaceId: e.m.spaceId, name: e.path.split("/").pop()!, c: e.c });
       continue;
     }
     await apply([e.path], await lowered(t, "run", { path: "/skills/export/render.py", inputs: [`${e.m.tree}${ext}`, e.m.format] }));
+  }
+  // Files: stored, recorded as this command's unsaved outputs (one run), then each one is `save`d
+  // into its space like a python run's file.
+  const sendable = files.filter((f) => {
+    if (f.c.dataOmitted || f.c.b64 === undefined) {
+      note(f.path, "notKept", `${((f.c.size ?? 0) / 1048576).toFixed(1)} MB: over the ${RUN_LIMITS.outputMb} MB one command may keep in all; write it again in a command of its own`);
+      return false;
+    }
+    return true;
+  });
+  const bySpace = new Map<string, typeof sendable>();
+  for (const f of sendable) bySpace.set(f.spaceId, [...(bySpace.get(f.spaceId) ?? []), f]);
+  for (const [spaceId, group] of bySpace) {
+    const outputs = [];
+    for (const f of group) {
+      const bytes = Buffer.from(f.c.b64!, "base64");
+      const storageId = await t.ctx.storage.store(new Blob([bytes]));
+      outputs.push({ storageId, name: f.name, size: bytes.length, sha256: f.c.sha256 ?? sha256Hex(bytes.toString("binary")) });
+    }
+    const runId = (await t.ctx.runMutation(internal.analysis.commandOutputs, { userId: t.userId, ...(t.threadId ? { threadId: t.threadId } : {}), spaceId: spaceId as Id<"spaces">, fromSpaceIds: sync.spaceIds as Id<"spaces">[], command: commandText, outputs })) as string;
+    for (const f of group) await apply([f.path], await named(t, "save", { output: f.name, runId, spaceId }));
   }
   if (res.changesTruncated) note(`${res.changesTotal - res.changes.length} more`, "notKept", `a command keeps at most ${res.changes.length} changes; change fewer files at a time`);
   return { lines, autoRuns, proposals, spaceIds: [...touched] };
@@ -401,7 +433,8 @@ export const bash: AppTool<Args> = {
     "Each command starts fresh: no shell or Python state is kept between commands, only files. Put scratch files in /workspace/.tmp/ (never kept). Run scripts as `bash x.sh` or `python x.py`. " +
     "Files you write under /workspace are kept to OneSpace right after the command, as writes: outputs/<name>.md|.html|.slides.md|.csv (a new output or version), " +
     "lists/<name>.csv (rows by their id; an empty id adds a row; a new .csv makes a list), apps/<app>/…, memory.md, me/skills/<name>/…, " +
-    "and outputs/<name>.pdf|.docx|.pptx beside an output (the export skill's script) as that output's file. " +
+    "outputs/<name>.pdf|.docx|.pptx beside an output (the export skill's script) as that output's file, " +
+    "and any other file in outputs/ (.xlsx, .png, .jpg, .svg, a .pdf/.docx you made, .json, .zip) as a file saved in that space. " +
     "Read only (changes there are dropped): files/, the .md text beside documents, skills/, a space's tasks.md, chat/, me/tasks.md, README.md. " +
     "A change in a shared space may wait for approval; the result says what was kept, what waits and what wasn't. " +
     "Compute data with code (python, awk), not from text you read. timeoutSeconds: 60 by default, at most 120.",
@@ -463,7 +496,7 @@ export const bash: AppTool<Args> = {
     // The token is refused from here on; what its calls did comes back with the command.
     const bridged = await bridge.finish(!!res.ok, res.error);
 
-    const kept = await keep(t, res, sync, s.key, read, sensitive);
+    const kept = await keep(t, res, sync, s.key, read, sensitive, command);
     // Writes the command made through the bridge (onespace connector, a script's onespace calls) come back like a made tool's.
     const autoRuns = [...kept.autoRuns, ...bridged.autoRuns];
     const proposals = [...kept.proposals, ...bridged.proposals];
