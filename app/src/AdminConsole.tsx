@@ -472,7 +472,7 @@ function SandboxNotice({ s, again }: { s: SandboxStatus | null; again: () => voi
           <>
             <p className="mt-1 text-muted">{tt("sandbox.outOfDate", { command: ltr(s.command) })}</p>
             <p className="mt-1 text-muted">
-              {tt("sandbox.oldList", { list: s.old.map((o) => tt(`sandbox.old.${o}`)).join(tt("common.sep")) })} {!s.bridge && tt("sandbox.plainStillWork")}
+              {tt("sandbox.oldList", { list: s.old.map((o) => tt(`sandbox.old.${o}`)).join(tt("common.sep")) })} {!s.bridge ? tt("sandbox.plainStillWork") : s.sessions && !s.shell && s.old.every((o) => o === "runner" || o === "image" || o === "shell") ? tt("sandbox.shellOnly") : null}
             </p>
             <Command text={s.command} />
           </>

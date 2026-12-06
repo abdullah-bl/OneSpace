@@ -240,33 +240,39 @@ const PRIORITY_AR = { low: "منخفضة", normal: "عادية", high: "عالي
  */
 export const readForTool = internalQuery({
   args: { userId: v.id("users"), scopeSpaceIds: v.array(v.string()), sharedSpaceId: v.optional(v.string()), includeDone: v.optional(v.boolean()) },
-  handler: async (ctx, a): Promise<string> => {
-    const memberships = await ctx.db.query("spaceMembers").withIndex("by_user", (q) => q.eq("userId", a.userId)).collect();
-    const rows: { task: Doc<"tasks">; space: string }[] = [];
-    for (const m of memberships) {
-      if (!a.scopeSpaceIds.includes(m.spaceId)) continue;
-      if (a.sharedSpaceId && m.spaceId !== a.sharedSpaceId) continue;
-      let access;
-      try {
-        access = await assertTaskCan(ctx, a.userId, m.spaceId, "view");
-      } catch {
-        continue;
-      }
-      // Mine, and in a space I manage every task (so «وش وضع مهام الفريق؟» and update_task work there).
-      const manages = taskRoleAllows(access.role, "manage");
-      for (const task of await ctx.db.query("tasks").withIndex("by_space", (q) => q.eq("spaceId", access.space._id)).collect())
-        if ((manages || assigneesOf(task).includes(a.userId)) && (a.includeDone || task.status !== "done")) rows.push({ task, space: access.space.name });
-    }
-    if (!rows.length) return a.includeDone ? "لا مهام مسندة إليه في مساحاته." : "لا مهام مفتوحة مسندة إليه في مساحاته.";
-    rows.sort((x, y) => Number(x.task.status === "done") - Number(y.task.status === "done") || (x.task.due ?? Infinity) - (y.task.due ?? Infinity));
-    const day = (t?: number) => (t ? new Date(t).toISOString().slice(0, 10) : null);
-    const lines = rows.slice(0, 60).map(({ task, space }) =>
-      [`- ${task.title}`, STATUS_AR[task.status], `الأولوية ${PRIORITY_AR[task.priority]}`, day(task.due) ? `الاستحقاق ${day(task.due)}` : null, `المساحة «${space}»`, assigneesOf(task).includes(a.userId) ? "مسندة إليه" : "في مساحة يديرها", `taskId=${task._id}`].filter(Boolean).join(" · "),
-    );
-    const open = rows.filter((r) => r.task.status !== "done").length;
-    return `مهامه ومهام المساحات التي يديرها (${open} مفتوحة${a.includeDone ? `، ${rows.length - open} منجزة` : ""}${rows.length > 60 ? `، تُعرض أول 60` : ""}). اليوم ${day(Date.now())}:\n${lines.join("\n")}`;
-  },
+  handler: async (ctx, a): Promise<string> => await tasksText(ctx, a),
 });
+
+/**
+ * read_tasks' text, also /workspace/me/tasks.md (plans/24 step 2). `today: false` leaves out the day's
+ * date, so the file is the same between turns until a task changes.
+ */
+export async function tasksText(ctx: QueryCtx, a: { userId: Id<"users">; scopeSpaceIds: string[]; sharedSpaceId?: string; includeDone?: boolean; today?: boolean }): Promise<string> {
+  const memberships = await ctx.db.query("spaceMembers").withIndex("by_user", (q) => q.eq("userId", a.userId)).collect();
+  const rows: { task: Doc<"tasks">; space: string }[] = [];
+  for (const m of memberships) {
+    if (!a.scopeSpaceIds.includes(m.spaceId)) continue;
+    if (a.sharedSpaceId && m.spaceId !== a.sharedSpaceId) continue;
+    let access;
+    try {
+      access = await assertTaskCan(ctx, a.userId, m.spaceId, "view");
+    } catch {
+      continue;
+    }
+    // Mine, and in a space I manage every task (so «وش وضع مهام الفريق؟» and update_task work there).
+    const manages = taskRoleAllows(access.role, "manage");
+    for (const task of await ctx.db.query("tasks").withIndex("by_space", (q) => q.eq("spaceId", access.space._id)).collect())
+      if ((manages || assigneesOf(task).includes(a.userId)) && (a.includeDone || task.status !== "done")) rows.push({ task, space: access.space.name });
+  }
+  if (!rows.length) return a.includeDone ? "لا مهام مسندة إليه في مساحاته." : "لا مهام مفتوحة مسندة إليه في مساحاته.";
+  rows.sort((x, y) => Number(x.task.status === "done") - Number(y.task.status === "done") || (x.task.due ?? Infinity) - (y.task.due ?? Infinity) || (x.task._creationTime - y.task._creationTime));
+  const day = (t?: number) => (t ? new Date(t).toISOString().slice(0, 10) : null);
+  const lines = rows.slice(0, 60).map(({ task, space }) =>
+    [`- ${task.title}`, STATUS_AR[task.status], `الأولوية ${PRIORITY_AR[task.priority]}`, day(task.due) ? `الاستحقاق ${day(task.due)}` : null, `المساحة «${space}»`, assigneesOf(task).includes(a.userId) ? "مسندة إليه" : "في مساحة يديرها", `taskId=${task._id}`].filter(Boolean).join(" · "),
+  );
+  const open = rows.filter((r) => r.task.status !== "done").length;
+  return `مهامه ومهام المساحات التي يديرها (${open} مفتوحة${a.includeDone ? `، ${rows.length - open} منجزة` : ""}${rows.length > 60 ? `، تُعرض أول 60` : ""})${a.today === false ? "" : `. اليوم ${day(Date.now())}`}:\n${lines.join("\n")}`;
+}
 
 /** A space's task board: every task in it, for its named members. */
 export const board = query({

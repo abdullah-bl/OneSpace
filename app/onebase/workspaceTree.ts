@@ -93,9 +93,10 @@ export async function hereSpace(ctx: Ctx, w: Where, spaces: { space: Doc<"spaces
 
 // ---------------------------------------------------------------- what is in a folder
 
-type Item = { id: string; name: string; at: number; size?: string; doc?: unknown };
+export type Item = { id: string; name: string; at: number; size?: string; doc?: unknown };
 
-async function folderItems(ctx: Ctx, w: Where, space: Doc<"spaces">, folder: string): Promise<Item[]> {
+/** A space's folder as the tree names it (each name unique with " (2)"); also /workspace's (lib/workspaceFiles.ts). */
+export async function folderItems(ctx: Ctx, w: Where, space: Doc<"spaces">, folder: string): Promise<Item[]> {
   const sid = space._id;
   switch (folder) {
     case "files": {
@@ -134,7 +135,7 @@ async function folderItems(ctx: Ctx, w: Where, space: Doc<"spaces">, folder: str
   return [];
 }
 
-async function mySkills(ctx: Ctx, userId: Id<"users">) {
+export async function mySkills(ctx: Ctx, userId: Id<"users">) {
   return (await ctx.db.query("skills").withIndex("by_owner", (q) => q.eq("ownerId", userId)).collect()).filter((s) => !s.spaceId);
 }
 
@@ -439,17 +440,22 @@ export const appForPath = internalQuery({
     if (!art || art.kind !== "app") return null;
     await assertCan(ctx, userId, art.spaceId, "read");
     const app = (await appVersion(ctx, art._id, art.currentVersion))!;
-    const data: Record<string, unknown> = {};
-    for (const [alias, g] of Object.entries(app.data)) {
-      const lid = ctx.db.normalizeId("lists", g.listId);
-      const list = lid ? await ctx.db.get(lid) : null;
-      const sp = list ? await ctx.db.get(list.spaceId) : null;
-      const where = !sp ? "" : sp._id === art.spaceId ? "" : `/spaces/${sp.kind === "personal" ? PERSONAL_NAME : sp.name}/`;
-      data[alias] = { list: list ? `${where}lists/${segName(list.title)}.table` : "(محذوفة)", write: g.write, read: g.read, ...(g.columns ? { columns: g.columns } : {}), ...(g.sender ? { sender: g.sender } : {}) };
-    }
-    return { title: art.title, version: art.currentVersion, files: app.files, appJson: JSON.stringify({ data, ...(app.uses ? { uses: app.uses } : {}) }, null, 2) };
+    return { title: art.title, version: art.currentVersion, files: app.files, appJson: await appJsonText(ctx, art, app) };
   },
 });
+
+/** An app's app.json as read shows it: its list grants by path, not id, and what it uses. */
+export async function appJsonText(ctx: Ctx, art: Doc<"artifacts">, app: NonNullable<Awaited<ReturnType<typeof appVersion>>>): Promise<string> {
+  const data: Record<string, unknown> = {};
+  for (const [alias, g] of Object.entries(app.data)) {
+    const lid = ctx.db.normalizeId("lists", g.listId);
+    const list = lid ? await ctx.db.get(lid) : null;
+    const sp = list ? await ctx.db.get(list.spaceId) : null;
+    const where = !sp ? "" : sp._id === art.spaceId ? "" : `/spaces/${sp.kind === "personal" ? PERSONAL_NAME : sp.name}/`;
+    data[alias] = { list: list ? `${where}lists/${segName(list.title)}.table` : "(محذوفة)", write: g.write, read: g.read, ...(g.columns ? { columns: g.columns } : {}), ...(g.sender ? { sender: g.sender } : {}) };
+  }
+  return JSON.stringify({ data, ...(app.uses ? { uses: app.uses } : {}) }, null, 2);
+}
 
 /** A template's fields, for read (fill_template fills it). */
 export const templateText = internalQuery({

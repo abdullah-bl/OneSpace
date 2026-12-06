@@ -3,12 +3,12 @@
 // asks before a run that needs the bridge). A fake runner answers /health; no Docker needed.
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { bridgeReady, EXPECTED_IMAGE, EXPECTED_RUNNER, forgetSandboxStatus, GVISOR_DOC, judgeHealth, sandboxStatus, UPDATE_COMMAND } from "../onebase/lib/sandboxHealth";
+import { bridgeReady, EXPECTED_IMAGE, EXPECTED_RUNNER, forgetSandboxStatus, GVISOR_DOC, judgeHealth, sandboxStatus, shellReady, UPDATE_COMMAND } from "../onebase/lib/sandboxHealth";
 import { callSandbox, callSession, SandboxUnavailable, SessionFilesMissing } from "../onebase/lib/sandboxClient";
 import { unkey } from "../src/i18n/msg";
 import { arabic, msg, wordIn } from "../src/i18n/msg";
 
-const current = { ok: true, docker: true, image: true, runtime: "runsc", runner: EXPECTED_RUNNER, imageVersion: EXPECTED_IMAGE, features: ["checks", "bridge", "sessions"], checks: true };
+const current = { ok: true, docker: true, image: true, runtime: "runsc", runner: EXPECTED_RUNNER, imageVersion: EXPECTED_IMAGE, features: ["checks", "bridge", "sessions", "exec"], checks: true };
 const on = { configured: true };
 
 describe("judgeHealth", () => {
@@ -25,18 +25,27 @@ describe("judgeHealth", () => {
   test("a runner from before the bridge (protocol 0): out of date (runner), no bridge, no sessions", () => {
     const s = judgeHealth({ ...current, runner: 0 }, on);
     expect(s.state).toBe("outOfDate");
-    expect(s.old).toEqual(["runner", "bridge", "sessions"]);
+    expect(s.old).toEqual(["runner", "bridge", "sessions", "shell"]);
     expect(s).toMatchObject({ bridge: false, sessions: false });
   });
 
   test("a runner and image from before sessions (protocol 1, image 6): out of date; made tools still run", () => {
     const s = judgeHealth({ ...current, runner: 1, imageVersion: 6, features: ["checks", "bridge"] }, on);
-    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "sessions"], bridge: true, sessions: false });
+    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "sessions", "shell"], bridge: true, sessions: false });
     // A new runner on the old image: still no sessions.
-    expect(judgeHealth({ ...current, imageVersion: 6, features: ["checks", "bridge"] }, on)).toMatchObject({ old: ["image", "sessions"], sessions: false, bridge: true });
+    expect(judgeHealth({ ...current, imageVersion: 6, features: ["checks", "bridge"] }, on)).toMatchObject({ old: ["image", "sessions", "shell"], sessions: false, bridge: true });
     // The current pair: sessions.
     expect(judgeHealth(current, on)).toMatchObject({ state: "working", sessions: true, old: [] });
-    expect([EXPECTED_RUNNER, EXPECTED_IMAGE]).toEqual([2, 7]);
+    expect([EXPECTED_RUNNER, EXPECTED_IMAGE]).toEqual([3, 8]);
+  });
+
+  test("plans/24: a runner and image from before the shell (protocol 2, image 7): out of date for the shell only", () => {
+    const s = judgeHealth({ ...current, runner: 2, imageVersion: 7, features: ["checks", "bridge", "sessions"] }, on);
+    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "shell"], bridge: true, sessions: true, shell: false });
+    // The new runner on image 7: still no shell; the current pair has it.
+    expect(judgeHealth({ ...current, imageVersion: 7, features: ["checks", "bridge", "sessions"] }, on)).toMatchObject({ old: ["image", "shell"], shell: false, sessions: true });
+    expect(judgeHealth(current, on)).toMatchObject({ state: "working", shell: true });
+    for (const lang of ["ar", "en"] as const) expect(wordIn(lang, msg("sandbox.old.shell")).length).toBeGreaterThan(3);
   });
 
   test("an older image: out of date (image); the bridge still works when it has it", () => {
@@ -47,18 +56,18 @@ describe("judgeHealth", () => {
   test("an image built before the labels: out of date on image, check and bridge", () => {
     const s = judgeHealth({ ...current, imageVersion: null, features: [], checks: false }, on);
     expect(s.state).toBe("outOfDate");
-    expect(s.old).toEqual(["image", "checks", "bridge", "sessions"]);
+    expect(s.old).toEqual(["image", "checks", "bridge", "sessions", "shell"]);
   });
 
   test("no isolation check: out of date, and no bridge (runs there are refused anyway)", () => {
     const s = judgeHealth({ ...current, checks: false }, on);
-    expect(s.old).toEqual(["checks", "bridge", "sessions"]);
+    expect(s.old).toEqual(["checks", "bridge", "sessions", "shell"]);
     expect(s.bridge).toBe(false);
   });
 
   test("a runner from before the versions (2026-12-05): out of date on every count", () => {
     const s = judgeHealth({ ok: true, docker: true, image: true, runtime: "runc" }, on);
-    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "checks", "bridge", "sessions"], bridge: false, sessions: false, runner: null, imageVersion: null, weak: true });
+    expect(s).toMatchObject({ state: "outOfDate", old: ["runner", "image", "checks", "bridge", "sessions", "shell"], bridge: false, sessions: false, shell: false, runner: null, imageVersion: null, weak: true });
   });
 
   test("the image is missing: out of date (image)", () => {
@@ -165,6 +174,12 @@ describe("sandboxStatus and bridgeReady against a fake runner", () => {
     // An old image that still has the bridge: made tools run.
     forgetSandboxStatus();
     reply = { ...current, imageVersion: EXPECTED_IMAGE - 1 };
+    expect(await bridgeReady()).toBe(true);
+    // plans/24: the same runner has no shell, so syncing /workspace refuses up front.
+    expect(await shellReady()).toBe(true);
+    forgetSandboxStatus();
+    reply = { ...current, runner: 2, imageVersion: 7, features: ["checks", "bridge", "sessions"] };
+    expect(await shellReady()).toBe(false);
     expect(await bridgeReady()).toBe(true);
   });
 
