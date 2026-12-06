@@ -8,6 +8,10 @@
 //        body: { code, files: [{ name, b64 }], limits?: { timeoutMs, memoryMb, cpus, pids, outputMb }, bridge? }
 //   POST   /sessions/:key/run → SessionRunResult (RunResult + session: "new"|"continued", …)   (secret)
 //        body: as /run; a file the session already has may be sent as { name, sha256 } (sessions.ts)
+//   POST   /sessions/:key/exec → ExecResult (a shell command in /workspace, plus `changes`)        (secret)
+//        body: { command, timeoutSeconds?, files?, remove?, complete?, limits?, bridge? } (sessions.ts)
+//   PUT    /sessions/:key/files → SyncResult (sync /workspace by path and sha256)              (secret)
+//        body: { files: [{ path, sha256?, b64? }], remove?: [path], complete? }
 //   DELETE /sessions/:key     → { ended }                                                       (secret)
 //   GET    /sessions          → { sessions: [{ key, ageMs, idleMs, busy, runs, memoryBytes, memoryLimitBytes }], max,
 //                                  warm: { wanted, ready, starting, … } } (secret; warm containers are not sessions)
@@ -22,9 +26,10 @@ import { SESSION_KEY, SessionRefused, Sessions } from "./sessions";
  * This runner's API version. Bump it whenever the API changes (a route, or a request or result field
  * the app relies on); the app (app/onebase/lib/sandboxHealth.ts) holds the version it needs and says
  * "out of date" below it. 1: /health reports the versions; /run takes `bridge`. 2: sessions
- * (/sessions/:key/run, DELETE /sessions/:key, GET /sessions; plans/23 step 3).
+ * (/sessions/:key/run, DELETE /sessions/:key, GET /sessions; plans/23 step 3). 3: the shell
+ * (POST /sessions/:key/exec, PUT /sessions/:key/files; plans/24 step 1; needs an image with "exec").
  */
-export const RUNNER_PROTOCOL = 2;
+export const RUNNER_PROTOCOL = 3;
 
 function authorized(req: Request, secret: string): boolean {
   const header = req.headers.get("authorization") ?? "";
@@ -89,7 +94,8 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
   sessions.resetFolder();
   // plans/23 step 6: session containers started ahead (SANDBOX_WARM), in the background.
   sessions.fillPool();
-  const maxBody = Math.ceil(cfg.maxInputMb * 1024 * 1024 * 1.4) + 2 * 1024 * 1024;
+  // A sync may carry up to the whole workspace (SANDBOX_WORKSPACE_MB) in base64.
+  const maxBody = Math.ceil(Math.max(cfg.maxInputMb, cfg.sessions.workspaceMb) * 1024 * 1024 * 1.4) + 2 * 1024 * 1024;
   const failure = (e: unknown) => {
     if (e instanceof BadRequest) return json({ error: e.message }, 400);
     if (e instanceof SessionRefused) return json({ error: e.message, reason: e.reason, ...e.extra }, e.status);
@@ -158,8 +164,9 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
         if (!authorized(req, cfg.secret)) return json({ error: "unauthorized" }, 401);
         return json({ sessions: await sessions.list(), max: cfg.sessions.max, warm: sessions.poolStatus() });
       }
-      const m = /^\/sessions\/([^/]+)(\/run)?$/.exec(url.pathname);
-      if (m && ((m[2] && req.method === "POST") || (!m[2] && req.method === "DELETE"))) {
+      const m = /^\/sessions\/([^/]+)(\/run|\/exec|\/files)?$/.exec(url.pathname);
+      const route = m?.[2] ?? "";
+      if (m && (((route === "/run" || route === "/exec") && req.method === "POST") || (route === "/files" && req.method === "PUT") || (!route && req.method === "DELETE"))) {
         if (!authorized(req, cfg.secret)) return json({ error: "unauthorized" }, 401);
         let key = "";
         try {
@@ -174,6 +181,8 @@ export async function startServer(cfg: Config = loadConfig(), opts: { checkGviso
           return json({ error: "invalid JSON" }, 400);
         }
         try {
+          if (route === "/exec") return json(await sessions.exec(key, body));
+          if (route === "/files") return json(await sessions.sync(key, body));
           return json(await sessions.run(key, body));
         } catch (e) {
           return failure(e);

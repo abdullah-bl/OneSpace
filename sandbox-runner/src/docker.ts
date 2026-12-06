@@ -214,8 +214,10 @@ export async function readCapped(stream: ReadableStream<Uint8Array>, max: number
 }
 
 /** What the container must find applied before it runs user code (checked by image/entry.py). */
-export function expectations(limits: Limits, runtime: string) {
+export function expectations(limits: Limits, runtime: string, workspaceBytes?: number) {
   return {
+    // A session's /workspace tmpfs (image 8); a one-shot run has none.
+    ...(workspaceBytes ? { workspaceBytes } : {}),
     uid: 10001,
     gid: 10001,
     memoryBytes: limits.memoryMb * 1024 * 1024,
@@ -235,14 +237,17 @@ export function expectations(limits: Limits, runtime: string) {
  * `docker run` arguments, the same isolation for a one-shot run and a session: every mount read-only
  * (`mounts`: container path → host directory), tmpfs /tmp, /output and /dev/shm with size caps, the
  * label of this runner instance, and what entry.py must find applied (SANDBOX_EXPECT). `command`
- * follows the image (a session passes `--session`).
+ * follows the image (a session passes `--session`). `workspaceMb`: a session's /workspace (plans/24),
+ * a writable tmpfs of that size inside the container (never a host folder: the runner never writes
+ * where the code can put links; files go in and out through the session socket).
  */
 export function containerArgs(
   cfg: Pick<Config, "image" | "instance">,
-  o: { name: string; limits: Limits; runtime: string; mounts: Record<string, string>; labels?: string[]; command?: string[] },
+  o: { name: string; limits: Limits; runtime: string; mounts: Record<string, string>; labels?: string[]; command?: string[]; workspaceMb?: number },
 ): string[] {
   const outputBytes = o.limits.outputMb * 1024 * 1024;
   const { limits, runtime } = o;
+  const workspaceBytes = o.workspaceMb ? o.workspaceMb * 1024 * 1024 : 0;
   return [
     "run",
     "--name", o.name,
@@ -268,10 +273,11 @@ export function containerArgs(
     "--tmpfs", `/output:rw,nosuid,nodev,noexec,size=${limits.outputMb}m,mode=1777`,
     // Some engines (kiri) still give a 64 MB /dev/shm with --ipc none: replace it with a 1 MB one.
     "--tmpfs", "/dev/shm:rw,nosuid,nodev,noexec,size=1m,mode=1777",
+    ...(workspaceBytes ? ["--tmpfs", `/workspace:rw,nosuid,nodev,noexec,size=${o.workspaceMb}m,mode=1777`, "--env", `SANDBOX_WORKSPACE_MAX=${workspaceBytes}`] : []),
     ...Object.entries(o.mounts).flatMap(([target, source]) => ["--mount", `type=bind,source=${source},target=${target},readonly`]),
     "--env", `SANDBOX_TIMEOUT_MS=${limits.timeoutMs}`,
     "--env", `SANDBOX_OUTPUT_MAX=${outputBytes}`,
-    "--env", `SANDBOX_EXPECT=${JSON.stringify(expectations(limits, runtime))}`,
+    "--env", `SANDBOX_EXPECT=${JSON.stringify(expectations(limits, runtime, workspaceBytes || undefined))}`,
     cfg.image,
     ...(o.command ?? []),
   ];

@@ -15,7 +15,7 @@ name: onespace
 
 # The run image's tag, in one place: the image sandbox-image builds and the one the runner starts.
 # (The runner reads the image's real version from its labels; the admin console says when it's old.)
-x-sandbox-image: &sandbox-image onespace-sandbox:7
+x-sandbox-image: &sandbox-image onespace-sandbox:8
 
 services:
   app:
@@ -61,6 +61,9 @@ services:
       # Session containers started ahead (no files, no owner) so a chat's first run skips the start.
       # They count toward SANDBOX_MAX_SESSIONS. 0 turns it off.
       SANDBOX_WARM: ${SANDBOX_WARM:-2}
+      # The shell's /workspace in a session (plans/24): what it may hold of the chat's files, in MB. It
+      # lives in the session's memory (a tmpfs) as it fills.
+      SANDBOX_WORKSPACE_MB: ${SANDBOX_WORKSPACE_MB:-200}
       # Run inputs are written here and bind-mounted into each run's container by the host's
       # Docker, so the path must be the same inside this container and on the host.
       SANDBOX_WORKDIR: /var/lib/onespace-sandbox

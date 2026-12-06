@@ -11,10 +11,13 @@ ENV PIP_NO_CACHE_DIR=1 \
     PYTHONUNBUFFERED=1 \
     MPLBACKEND=Agg
 
+# The shell's tools (image 8, plans/24): bash, coreutils, grep, sed, findutils are in the base already;
+# gawk, jq, file, unzip and sqlite3 are added. No pager, no editor, no network tools (curl, wget).
 # Arabic-capable fonts: Amiri (Naskh), KACST, DejaVu (sans with Arabic glyphs, matplotlib default),
 # Noto (Naskh/Sans Arabic for documents). Pango + HarfBuzz: WeasyPrint's text shaping (Arabic joining).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends fonts-hosny-amiri fonts-kacst fonts-dejavu-core fonts-noto-core fontconfig \
+      gawk jq file unzip sqlite3 \
       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
  && rm -rf /var/lib/apt/lists/* \
  && fc-cache -f
@@ -57,10 +60,11 @@ RUN chmod -R a+rX /opt/sandbox
 # What this image is, read by the runner from the image itself (`docker image inspect`), not from its
 # tag: the version (bump it when the image's contract with the runner changes) and what it can do
 # ("checks": entry.py's isolation check; "bridge": the /bridge socket for made tools; "sessions":
-# `entry.py --session`, a container that keeps its variables between runs, plans/23 step 3). /health
+# `entry.py --session`, a container that keeps its variables between runs, plans/23 step 3; "exec": a
+# session also runs shell commands in its /workspace and syncs files there, plans/24 step 1). /health
 # reports both, and the app says "out of date" when they are older than it needs.
-LABEL onespace.sandbox.version="7" \
-      onespace.sandbox.features="checks bridge sessions"
+LABEL onespace.sandbox.version="8" \
+      onespace.sandbox.features="checks bridge sessions exec"
 
 USER 10001:10001
 WORKDIR /tmp

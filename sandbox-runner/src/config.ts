@@ -50,6 +50,10 @@ export type Config = {
     /** SANDBOX_WARM (default 2; 0 turns it off): session containers started ahead, with no files and no
      *  owner, already past the isolation check. They count toward `max` like sessions (sessions.ts). */
     warm: number;
+    /** SANDBOX_WORKSPACE_MB (default 200; plans/24): what a session's /workspace may hold from the app
+     *  (PUT /sessions/:key/files refuses more). Its tmpfs is this plus the output size, so a command
+     *  has room to write; it takes the session's memory as it fills. */
+    workspaceMb: number;
   };
 };
 
@@ -92,7 +96,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     secret,
     host: env.SANDBOX_HOST ?? "127.0.0.1",
     port: num(env.SANDBOX_PORT, 8787),
-    image: env.SANDBOX_IMAGE ?? "onespace-sandbox:7",
+    image: env.SANDBOX_IMAGE ?? "onespace-sandbox:8",
     dockerHost: env.SANDBOX_DOCKER_HOST || undefined,
     runtime,
     requireGvisor,
@@ -108,6 +112,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       maxAgeMs: num(env.SANDBOX_SESSION_MAX_AGE_MS, 2 * 60 * 60_000),
       diskMb: num(env.SANDBOX_SESSION_DISK_MB, num(env.SANDBOX_MAX_INPUT_MB, 100) + ceilings.outputMb),
       warm: count(env.SANDBOX_WARM, 2),
+      workspaceMb: num(env.SANDBOX_WORKSPACE_MB, 200),
     },
   };
 }

@@ -13,7 +13,7 @@ import { SESSION_KEY, parseMemUsage } from "../src/sessions";
 import { startServer } from "../src/server";
 
 const SECRET = "sessions-secret-" + crypto.randomUUID();
-const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:7";
+const IMAGE = process.env.SANDBOX_IMAGE ?? "onespace-sandbox:8";
 const ENGINE = process.env.SANDBOX_DOCKER_HOST || undefined;
 setDockerHost(ENGINE);
 const canRun = (await dockerAvailable()) && (await imagePresent(IMAGE));
@@ -84,8 +84,10 @@ describe("sessions: settings and parts", () => {
     const d = loadConfig({ SANDBOX_SECRET: SECRET });
     expect(d.sessions).toMatchObject({ idleMs: 20 * 60_000, maxAgeMs: 2 * 60 * 60_000, max: 8, warm: 2 });
     expect(d.sessions.diskMb).toBe(d.maxInputMb + d.ceilings.outputMb);
-    const c = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_SESSION_IDLE_MS: "1000", SANDBOX_SESSION_MAX_AGE_MS: "5000", SANDBOX_MAX_SESSIONS: "3", SANDBOX_SESSION_DISK_MB: "7" });
-    expect(c.sessions).toEqual({ idleMs: 1000, maxAgeMs: 5000, max: 3, diskMb: 7, warm: 2 });
+    const c = loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_SESSION_IDLE_MS: "1000", SANDBOX_SESSION_MAX_AGE_MS: "5000", SANDBOX_MAX_SESSIONS: "3", SANDBOX_SESSION_DISK_MB: "7", SANDBOX_WORKSPACE_MB: "50" });
+    expect(c.sessions).toEqual({ idleMs: 1000, maxAgeMs: 5000, max: 3, diskMb: 7, warm: 2, workspaceMb: 50 });
+    // plans/24: /workspace holds up to 200 MB from the app by default.
+    expect(d.sessions.workspaceMb).toBe(200);
     // SANDBOX_WARM: 0 turns the pool off; a bad value keeps the default.
     expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "0" }).sessions.warm).toBe(0);
     expect(loadConfig({ SANDBOX_SECRET: SECRET, SANDBOX_WARM: "5" }).sessions.warm).toBe(5);
