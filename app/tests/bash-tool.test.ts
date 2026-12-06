@@ -1,11 +1,15 @@
 // plans/24 step 3: `bash` and its changes as writes. The pure side (where a path lands, a list's CSV
 // diffed by id, memory by line) as unit tests; then the tool against a real onebase server and the real
-// sandbox-runner with image 8 (tests/sandbox.ts): through the tool harness (what a command sees and
+// sandbox-runner with image 9 (tests/sandbox.ts): through the tool harness (what a command sees and
 // what became of each file it changed), and through chats with the deterministic fake model (CALL_TOOL
 // lines in an agent's instructions) for «تراجع», a card's «نفّذ» and an agent member's delegation.
 // The runner tests are skipped without Docker or the image.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Server, must } from "./harness";
 import { buildFixture, FILE_NAMES, SPACE_NAMES, type Fixture } from "./fixture";
 import { sandboxAvailable, startRunner, type Runner } from "./sandbox";
@@ -57,7 +61,7 @@ describe("changes as writes (unit)", () => {
 // ---------------------------------------------------------------- against the runner
 
 const HAS_SANDBOX = await sandboxAvailable();
-if (!HAS_SANDBOX) console.warn("[bash-tool] Docker or the onespace-sandbox:8 image missing: runner tests skipped");
+if (!HAS_SANDBOX) console.warn("[bash-tool] Docker or the onespace-sandbox:9 image missing: runner tests skipped");
 
 let s: Server;
 let f: Fixture;
@@ -111,7 +115,7 @@ async function until<T>(fn: () => Promise<T | null | undefined | false>, what: s
   throw new Error("timeout: " + what);
 }
 
-describe.skipIf(!HAS_SANDBOX)("bash through the tool (image 8)", () => {
+describe.skipIf(!HAS_SANDBOX)("bash through the tool (image 9)", () => {
   test(
     "ls and grep see only the scope; the command and where its changes went are audited",
     async () => {
@@ -249,6 +253,50 @@ describe.skipIf(!HAS_SANDBOX)("bash through the tool (image 8)", () => {
     },
     T,
   );
+
+  test(
+    "steps 3 and 4 together: a connector write that asks is a card line beside a kept output line; the command's token is closed after it",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "bash-bridge-"));
+      const db = new Database(join(dir, "hr.db"));
+      db.run("create table emp(id integer primary key, name text)");
+      db.run("insert into emp values (1,'سارة-BXB')");
+      db.close();
+      const name = "موارد-BXB";
+      const sourceId = must(await s.call("mutation", "dataSources:save", { name, kind: "sqlite", description: "الموظفون", url: `sqlite://${join(dir, "hr.db")}`, schemaHint: "", rowLimit: 50, writeLimit: 5, visibility: { kind: "workspace", spaceIds: [] }, enabled: true }, tok("admin")));
+      must(await s.call("action", "dataSources:check", { sourceId }, tok("admin")));
+      must(await s.call("mutation", "dataSources:setTools", { sourceId, tools: [{ name: "add_rows:emp", permission: "ask" }] }, tok("admin")));
+      const tools = { allowedTools: [...ALLOWED, "connect"] };
+      const P = await personal("mem");
+      const t = await thread("mem");
+      const file = `spaces/${MY}/outputs/تقرير BXB.md`;
+      const r = await bash("mem", t, `onespace connector ${sq(name)} add_rows:emp '{"rows": [{"name": "جديد-BXB"}]}' && mkdir -p spaces/${MY}/outputs && printf 'BXB-1\\n' > ${sq(file)}`, [P], tools);
+      expect(r.content).toContain("exit code: 0");
+      expect(r.content).toContain(`kept: ${file}`);
+      expect(r.content).toContain("onespace calls:");
+      expect(r.content).toContain("cards to approve");
+      // Both under the answer: the file's kept line and the connector call's card line.
+      expect(r.shell!.lines.filter((l) => l.includes('"srv.bash.kept"'))).toHaveLength(1);
+      expect(r.shell!.lines.filter((l) => l.includes('"srv.bash.callWaiting"'))).toHaveLength(1);
+      expect(r.autoRuns).toEqual([expect.objectContaining({ tool: "create_artifact", undo: expect.anything() })]);
+      expect(r.proposals).toEqual([expect.objectContaining({ tool: "connect", args: expect.objectContaining({ tool: "add_rows:emp" }) })]);
+      expect(await artifactsIn(P, "mem")).toContain("تقرير BXB");
+      // sandbox.exec links the bridge run; its token is closed, so no later command can use it.
+      const row = (await audit()).find((x) => x.action === "sandbox.exec" && x.userId === f.ids.mem && String(x.detail.command).includes("جديد-BXB"));
+      expect(row.detail).toMatchObject({ kept: 1, bridgeCalls: 1, bridgeWaiting: 1 });
+      const first = must(await s.adminRun("toolHarness:bridgeRun", { runId: row.detail.bridgeRun }));
+      expect(first).toEqual({ state: "done", closed: true, calls: ["connect:needs_approval"] });
+      const later = await bash("mem", t, "onespace connector list >/dev/null && echo OK-BXB", [P], tools);
+      expect(later.content).toContain("OK-BXB");
+      const second = (await audit()).find((x) => x.action === "sandbox.exec" && x.userId === f.ids.mem && String(x.detail.command).includes("OK-BXB"));
+      expect(second.detail.bridgeRun).not.toBe(row.detail.bridgeRun);
+      expect(must(await s.adminRun("toolHarness:bridgeRun", { runId: row.detail.bridgeRun }))).toEqual(first);
+      // What the card holds hasn't happened.
+      const n = await bash("mem", t, `onespace connector ${sq(name)} query '{"sql": "select count(*) as n from emp"}' --text`, [P], tools);
+      expect(n.content).toContain("n\n1");
+    },
+    T,
+  );
 });
 
 // ---------------------------------------------------------------- through a chat
@@ -261,7 +309,7 @@ async function agentChat(who: string, name: string, line: string) {
 }
 const bashCall = (command: string) => `CALL_TOOL bash ${JSON.stringify({ command })}`;
 
-describe.skipIf(!HAS_SANDBOX)("bash in a chat (image 8)", () => {
+describe.skipIf(!HAS_SANDBOX)("bash in a chat (image 9)", () => {
   test(
     "my own space: kept with «تراجع», and «تراجع» removes it; the step shows the command to the asker",
     async () => {

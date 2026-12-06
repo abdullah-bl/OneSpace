@@ -19,6 +19,16 @@ export const readableFor = internalQuery({
   handler: (ctx, { userId }) => readableSpaceIds(ctx, userId),
 });
 
+/** A command's bridge run as tests check it: its state, whether any token still finds it, its calls. */
+export const bridgeRun = internalQuery({
+  args: { runId: v.string() },
+  handler: async (ctx, { runId }) => {
+    const id = ctx.db.normalizeId("toolRuns", runId);
+    const r = id ? await ctx.db.get(id) : null;
+    return r ? { state: r.state, closed: r.tokenHash.startsWith("closed:"), calls: r.calls.map((c) => `${c.tool}:${c.outcome}`) } : null;
+  },
+});
+
 export const run = internalAction({
   args: {
     userId: v.id("users"),
